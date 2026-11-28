@@ -4,7 +4,7 @@ extern Buffer* Base64_RSAspki;
 
 extern EVP_CIPHER* CRYPT_Type;
 extern Buffer* CRYPT_SharedKey;
-extern DH*     DHkey;
+extern JBXL_DH*  DHkey;
 
 extern Buffer* User_ID;
 extern Buffer* User_Passwd;

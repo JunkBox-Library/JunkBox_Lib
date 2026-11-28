@@ -4,7 +4,7 @@ Buffer* Base64_RSAspki  = NULL;
 
 Buffer* CRYPT_SharedKey = NULL;
 EVP_CIPHER* CRYPT_Type  = NULL;
-DH*     DHkey           = NULL;
+JBXL_DH* DHkey          = NULL;
 
 Buffer* User_ID         = NULL;
 Buffer* User_Passwd     = NULL;
