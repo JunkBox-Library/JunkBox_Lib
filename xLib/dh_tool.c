@@ -1,6 +1,6 @@
-﻿/**
+/**
 @brief   Diffie-Hellman用 ライブラリ
-@file    ssl_tool.c
+@file    dh_tool.c
 @author  Fumi.Iseki (C)
 
 @par ライブラリ
@@ -38,85 +38,220 @@ see https://github.com/eugen15/diffie-hellman-cpp
 
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
 
+#include <openssl/param_build.h>
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////
-//  Diffie-Hellman 鍵交換法 
+//  Diffie-Hellman 鍵交換法
 //     OpenSSL v3.x
 //
+
+/**
+static OSSL_PARAM*  jbxl_dh_build_params(BIGNUM* p, BIGNUM* g, BIGNUM* pub, BIGNUM* priv)
+
+BIGNUM から DH鍵用の OSSL_PARAM 配列を作成する．for OpenSSL3
+
+OSSL_PARAM_BN() マクロはネイティブエンディアンのバイト列へのポインタを要求するため，
+BIGNUM* を直接渡すことはできない．そのため OSSL_PARAM_BLD を使用する．
+
+@param  p     P鍵．必須．
+@param  g     G鍵．必須．
+@param  pub   公開鍵(Y鍵)．NULL可．
+@param  priv  秘密鍵．NULL可．priv を指定する場合は pub も必須．
+@return OSSL_PARAM 配列へのポインタ．要 OSSL_PARAM_free(). エラーの場合は NULL．
+*/
+static OSSL_PARAM*  jbxl_dh_build_params(BIGNUM* p, BIGNUM* g, BIGNUM* pub, BIGNUM* priv)
+{
+    OSSL_PARAM*     prm = NULL;
+    OSSL_PARAM_BLD* bld = NULL;
+
+    if (p==NULL || g==NULL) return NULL;
+
+    bld = OSSL_PARAM_BLD_new();
+    if (bld==NULL) return NULL;
+
+    if (OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_FFC_P, p) &&
+        OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_FFC_G, g) &&
+        (pub ==NULL || OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_PUB_KEY,  pub)) &&
+        (priv==NULL || OSSL_PARAM_BLD_push_BN(bld, OSSL_PKEY_PARAM_PRIV_KEY, priv))) {
+        prm = OSSL_PARAM_BLD_to_param(bld);
+    }
+    OSSL_PARAM_BLD_free(bld);
+
+    return prm;
+}
+
+
+/**
+static EVP_PKEY*  jbxl_dh_keygen(EVP_PKEY* param_key)
+
+ドメインパラメータ(P,G)を持つ EVP_PKEY から鍵ペア（公開鍵，秘密鍵）を生成する．for OpenSSL3
+
+@param  param_key  ドメインパラメータを持つ EVP_PKEY．この関数内では解放しない．
+@return 鍵ペアを持つ EVP_PKEY へのポインタ．要 EVP_PKEY_free(). エラーの場合は NULL．
+*/
+static EVP_PKEY*  jbxl_dh_keygen(EVP_PKEY* param_key)
+{
+    EVP_PKEY*     dhkey = NULL;
+    EVP_PKEY_CTX* ctx   = NULL;
+
+    if (param_key==NULL) return NULL;
+
+    ctx = EVP_PKEY_CTX_new_from_pkey(NULL, param_key, NULL);
+    if (ctx==NULL) return NULL;
+
+    if (EVP_PKEY_keygen_init(ctx)<=0 || EVP_PKEY_keygen(ctx, &dhkey)<=0) {
+        dhkey = NULL;
+    }
+    EVP_PKEY_CTX_free(ctx);
+
+    return dhkey;
+}
+
 
 /**
 EVP_PKEY*  JBXL_DH_new(OSSL_PARAM* params, int mode)
 
 DH Key の生成．for OpenSSL3
 
-@param  params  DHの鍵パラメータ.
-@param  mode    モード(0: from parameters, 1: from data)．params==NULLの場合は 鍵長(Bit)．512/1024/2048 を指定．
-@return EVP_PLEY へのポインタ．
+@param  params  DHの鍵パラメータ．NULL の場合は新たにパラメータ(P,G)を生成する．
+@param  mode    params!=NULL の場合
+                - 1: params の内容（P,G,公開鍵[,秘密鍵]）をそのまま取り込む．
+                - 2: params の P,G をドメインパラメータとして取り込み，新たに鍵ペアを生成する．
+                params==NULL の場合は 鍵長(Bit)．512/1024/2048 を指定．その他の値は 2048 とする．
+@return EVP_PKEY へのポインタ．要 EVP_PKEY_free(). エラーの場合は NULL．
 */
 EVP_PKEY*  JBXL_DH_new(OSSL_PARAM* params, int mode)
 {
-    EVP_PKEY *dhkey  = NULL;
-    EVP_PKEY *param_key = NULL;
+    EVP_PKEY*     dhkey     = NULL;
+    EVP_PKEY*     param_key = NULL;
+    EVP_PKEY_CTX* ctx       = NULL;
 
-    EVP_PKEY_CTX* ctx = NULL;
+    //
+    // params の取り込み
+    if (params!=NULL) {
+        int selection;
+        if      (mode==1) selection = EVP_PKEY_KEYPAIR;
+        else if (mode==2) selection = EVP_PKEY_KEY_PARAMETERS;
+        else return NULL;
 
-    if (params!=NULL &&  mode>0) {  // params!=NULL, mode>0
         ctx = EVP_PKEY_CTX_new_from_name(NULL, "DH", NULL);
-        if (!ctx) return NULL; 
+        if (ctx==NULL) return NULL;
 
-        if (EVP_PKEY_fromdata_init(ctx) <= 0) {
-            EVP_PKEY_CTX_free(ctx);
-            return NULL;
-        }
-
-        if (EVP_PKEY_fromdata(ctx, &dhkey, EVP_PKEY_KEYPAIR, params) <= 0) {
+        if (EVP_PKEY_fromdata_init(ctx)<=0 || EVP_PKEY_fromdata(ctx, &dhkey, selection, params)<=0) {
             dhkey = NULL;
-        }
-    }
-
-    else {
-        ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_DH, NULL);
-        if (!ctx) return NULL;
-
-        if (EVP_PKEY_paramgen_init(ctx) <= 0) {
-            EVP_PKEY_CTX_free(ctx);
-            return NULL;
-        }
-
-        if (params==NULL) {         // params==NULL, mode==0/512/1024/2048
-            if (mode!=512 && mode!=1024) mode = 2048;
-            if (EVP_PKEY_CTX_set_dh_paramgen_prime_len(ctx, mode) <= 0) {
-                EVP_PKEY_CTX_free(ctx);
-                return NULL;
-            }
-        }
-        else {                      // params!=NULL, mode==0
-            if (EVP_PKEY_CTX_set_params(ctx, params) <= 0) {
-                EVP_PKEY_CTX_free(ctx);
-                return NULL;
-            }
-        }
-
-        if (EVP_PKEY_paramgen(ctx, &param_key) <= 0) {
-            EVP_PKEY_CTX_free(ctx);
-            return NULL;
         }
         EVP_PKEY_CTX_free(ctx);
+        if (dhkey==NULL || mode==1) return dhkey;
 
-        EVP_PKEY_CTX *key_ctx = EVP_PKEY_CTX_new(param_key, NULL);
-        if (!key_ctx) {
-            EVP_PKEY_free(param_key);
-            return NULL;
+        // mode==2: P,G から鍵ペアを生成
+        param_key = dhkey;
+        dhkey = jbxl_dh_keygen(param_key);
+        EVP_PKEY_free(param_key);
+        return dhkey;
+    }
+
+    //
+    // パラメータ(P,G)の生成
+    if (mode!=512 && mode!=1024) mode = 2048;
+
+    ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_DH, NULL);
+    if (ctx==NULL) return NULL;
+
+    if (EVP_PKEY_paramgen_init(ctx)<=0 ||
+        EVP_PKEY_CTX_set_dh_paramgen_prime_len(ctx, mode)<=0 ||
+        EVP_PKEY_CTX_set_dh_paramgen_generator(ctx, DH_GENERATOR_2)<=0 ||
+        EVP_PKEY_paramgen(ctx, &param_key)<=0) {
+        EVP_PKEY_CTX_free(ctx);
+        return NULL;
+    }
+    EVP_PKEY_CTX_free(ctx);
+
+    // 鍵ペアの生成
+    dhkey = jbxl_dh_keygen(param_key);
+    EVP_PKEY_free(param_key);
+
+    return dhkey;
+}
+
+
+/**
+static Buffer  jbxl_dh_spki(EVP_PKEY** p_dhkey)
+
+DH鍵から公開鍵の完全な情報（X.509の SubjectPublicKeyInfo）のDER形式を作成する．for OpenSSL3
+
+OpenSSL v1.x 版と同じく join_DHpubkey() で作成し，バージョンによらず同じ形式の SPKI を出力する．
+i2d_PUBKEY() の出力とは次の点が異なる．
+  - DHパラメータに [INT P-keysize - 1] が付く．
+  - Y鍵の INTEGER に符号用の 0x00 が付かない．
+
+失敗した場合は *p_dhkey を解放し，NULL を設定する．
+
+@param  p_dhkey  DH鍵へのポインタ．
+@return DER形式の公開鍵情報．
+*/
+static Buffer  jbxl_dh_spki(EVP_PKEY** p_dhkey)
+{
+    int       sz;
+    Buffer    pk = init_Buffer();
+    Buffer    pp = init_Buffer();               // DHパラメタ(P,G鍵)の DER形式
+    Buffer    px = init_Buffer();               // Y鍵（バイナリ）
+    BIGNUM*   dhp_bn = NULL;
+    BIGNUM*   dhg_bn = NULL;
+    BIGNUM*   pub_bn = NULL;
+    EVP_PKEY* param_key = NULL;
+
+    if (p_dhkey==NULL || *p_dhkey==NULL) return pk;
+
+    EVP_PKEY_get_bn_param(*p_dhkey, OSSL_PKEY_PARAM_FFC_P,   &dhp_bn);
+    EVP_PKEY_get_bn_param(*p_dhkey, OSSL_PKEY_PARAM_FFC_G,   &dhg_bn);
+    EVP_PKEY_get_bn_param(*p_dhkey, OSSL_PKEY_PARAM_PUB_KEY, &pub_bn);
+
+    // P,G だけを持つ鍵を作り，i2d_DHparams() 相当の [SEQ [INT P][INT G]] を得る
+    if (dhp_bn!=NULL && dhg_bn!=NULL) {
+        OSSL_PARAM* prm = jbxl_dh_build_params(dhp_bn, dhg_bn, NULL, NULL);
+        if (prm!=NULL) {
+            EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_from_name(NULL, "DH", NULL);
+            if (ctx!=NULL && EVP_PKEY_fromdata_init(ctx)>0) {
+                if (EVP_PKEY_fromdata(ctx, &param_key, EVP_PKEY_KEY_PARAMETERS, prm)<=0) param_key = NULL;
+            }
+            EVP_PKEY_CTX_free(ctx);
+            OSSL_PARAM_free(prm);
         }
-
-        if (EVP_PKEY_keygen_init(key_ctx) <= 0 || EVP_PKEY_keygen(key_ctx, &dhkey) <= 0) {
-            dhkey = NULL;
+    }
+    if (param_key!=NULL) {
+        sz = i2d_KeyParams(param_key, NULL);
+        if (sz>0) pp = make_Buffer(sz);
+        if (pp.buf!=NULL) {
+            unsigned char* p = pp.buf;
+            pp.vldsz = i2d_KeyParams(param_key, &p);
         }
-
-        EVP_PKEY_CTX_free(key_ctx);
         EVP_PKEY_free(param_key);
     }
 
-    return dhkey;
+    // Y鍵
+    if (pub_bn!=NULL) {
+        px = make_Buffer(BN_num_bytes(pub_bn));
+        if (px.buf!=NULL) px.vldsz = BN_bn2bin(pub_bn, px.buf);
+    }
+
+    if (pp.buf!=NULL && pp.vldsz>0 && px.buf!=NULL && px.vldsz>0) {
+        pk = join_DHpubkey(pp, px);                 // pp -> DHパラメタ(P,G鍵),  px-> Y鍵
+        if (pk.buf!=NULL && pk.vldsz<=0) free_Buffer(&pk);
+    }
+
+    free_Buffer(&pp);
+    free_Buffer(&px);
+    BN_free(dhp_bn);
+    BN_free(dhg_bn);
+    BN_free(pub_bn);
+
+    if (pk.buf==NULL) {
+        pk = init_Buffer();
+        EVP_PKEY_free(*p_dhkey);
+        *p_dhkey = NULL;
+    }
+
+    return pk;
 }
 
 
@@ -134,34 +269,21 @@ for OpenSSL3
 */
 Buffer  gen_DHspki(int ks, EVP_PKEY** p_dhkey)
 {
-    int    sz;
-    Buffer pk;
+    Buffer pk = init_Buffer();
 
-    pk = init_Buffer();
     if (p_dhkey==NULL) return pk;
-    if (*p_dhkey!=NULL) EVP_PKEY_free(*p_dhkey);
-    if (ks<=0) ks = 2048;
-
-    //DEBUG_MODE PRINT_MESG("Load /dev/urandom.\n");
-    //if (!RAND_load_file("/dev/urandom", 1024)) return pk;
-
-    //DEBUG_MODE PRINT_MESG("Generate parameters.\n");
-    *p_dhkey = JBXL_DH_new(NULL, ks);
-    if (*p_dhkey==NULL) {
-        return pk;
-    }
-
-    //DEBUG_MODE PRINT_MESG("Check key size.\n");
-    sz = i2d_PUBKEY(*p_dhkey, NULL);
-    if (sz<=0) {
+    if (*p_dhkey!=NULL) {
         EVP_PKEY_free(*p_dhkey);
         *p_dhkey = NULL;
-        return pk;
     }
-    pk = make_Buffer(sz);                      // パラメタを入れるメモリを確保 
+    if (ks<=0) ks = 2048;
 
-    unsigned char *p = pk.buf;
-    pk.vldsz = i2d_PUBKEY(*p_dhkey, &p);
+    //DEBUG_MODE PRINT_MESG("Generate parameters and key.\n");
+    *p_dhkey = JBXL_DH_new(NULL, ks);
+    if (*p_dhkey==NULL) return pk;
+
+    //DEBUG_MODE PRINT_MESG("Make SPKI.\n");
+    pk = jbxl_dh_spki(p_dhkey);
 
     return pk;
 }
@@ -175,63 +297,45 @@ Generate DH SPKI from Server's SPKI.
 サーバの公開鍵の情報（X.509の SubjectPublicKeyInfo, DER形式）の中の P,G鍵から
 自分の公開鍵情報（X.509 SPKI, DER形式）を作り出す．@n
 
+for OpenSSL3
+
 @param  pki     相手の公開鍵情報（DER形式）
 @param  p_dhkey DHの鍵パラメータが返る．要 JBXL_DH_free().
 @return 自分の公開鍵の情報（X.509の SubjectPublicKeyInfo, DER形式）
 */
 Buffer  gen_DHspki_fs(Buffer pki, EVP_PKEY** p_dhkey)
 {
-    Buffer pk;
-    Buffer pkey, gkey;
+    Buffer      pk  = init_Buffer();
+    Buffer      pkey, gkey;
+    BIGNUM*     dhp_bn = NULL;
+    BIGNUM*     dhg_bn = NULL;
+    OSSL_PARAM* prm    = NULL;
 
-    //
-    pk = init_Buffer();
     if (p_dhkey==NULL) return pk;
-    if (*p_dhkey != NULL) EVP_PKEY_free(*p_dhkey);
+    if (*p_dhkey!=NULL) {
+        JBXL_DH_free(*p_dhkey);
+        *p_dhkey = NULL;
+    }
 
     pkey = get_DHPkey(pki);
     gkey = get_DHGkey(pki);
-    if (pkey.buf==NULL || gkey.buf==NULL) {
-        free_Buffer(&pkey);
-        free_Buffer(&gkey);
-        JBXL_DH_free(*p_dhkey);
-        *p_dhkey = NULL;
-        return pk;
+    if (pkey.buf!=NULL && gkey.buf!=NULL) {
+        dhp_bn = BN_bin2bn((const unsigned char*)(pkey.buf), pkey.vldsz, NULL);
+        dhg_bn = BN_bin2bn((const unsigned char*)(gkey.buf), gkey.vldsz, NULL);
     }
-
-    BIGNUM* dhp_bn = BN_bin2bn((const unsigned char*)(pkey.buf), pkey.vldsz, NULL);
-    BIGNUM* dhg_bn = BN_bin2bn((const unsigned char*)(gkey.buf), gkey.vldsz, NULL);
-    //
-    if (dhp_bn==NULL || dhg_bn==NULL) {
-        free_Buffer(&pkey);
-        free_Buffer(&gkey);
-        if (dhp_bn!=NULL) BN_free(dhp_bn);
-        if (dhg_bn!=NULL) BN_free(dhg_bn);
-        return pk;
-    }
-
-    OSSL_PARAM params[] = {
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_FFC_P, dhp_bn, BN_num_bytes(dhp_bn)),
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_FFC_G, dhg_bn, BN_num_bytes(dhg_bn)),
-        OSSL_PARAM_END
-    };
-    *p_dhkey = JBXL_DH_new(params, 1);
-
     free_Buffer(&pkey);
     free_Buffer(&gkey);
-    BN_free(dhp_bn);
-    BN_free(dhg_bn); 
-    //
-    
-    int sz = i2d_PUBKEY(*p_dhkey, NULL);
-    pk = make_Buffer(sz);                          // パラメタを入れるメモリを確保 
-    if (pk.buf==NULL) {
-        JBXL_DH_free(*p_dhkey);
-        *p_dhkey = NULL;
-        return pk;
-    }
-    unsigned char* p = pk.buf;
-    pk.vldsz = i2d_PUBKEY(*p_dhkey, &p);
+
+    prm = jbxl_dh_build_params(dhp_bn, dhg_bn, NULL, NULL);
+    BN_free(dhp_bn);                                // BN_free(NULL) は何もしない
+    BN_free(dhg_bn);
+    if (prm==NULL) return pk;
+
+    *p_dhkey = JBXL_DH_new(prm, 2);                 // P,G を取り込んで鍵ペアを生成
+    OSSL_PARAM_free(prm);
+    if (*p_dhkey==NULL) return pk;
+
+    pk = jbxl_dh_spki(p_dhkey);
 
     return pk;
 }
@@ -242,19 +346,28 @@ Buffer  read_DHspki_with_private(FILE* fp, EVP_PKEY** p_dhkey)
 
 Diffie-Hellman の公開鍵情報（X.509の SubjectPublicKeyInfo）とプライペート鍵をファイルから読み込む．
 
-@param  fp      ファイルポインタ 
+@param  fp      ファイルポインタ
 @param  p_dhkey DHの鍵パラメータが返る．要 JBXL_DH_free(). OpenSSL3 の場合は EVP_PKEY**
-@return 読み込んだ鍵情報．
+@return 読み込んだ鍵情報．失敗した場合は buf が NULL の Buffer．
 */
 Buffer  read_DHspki_with_private(FILE* fp, EVP_PKEY** p_dhkey)
 {
     unsigned int  md;
     Buffer  pp, pv, pk, gk, yk;
+    BIGNUM* dhp_bn = NULL;
+    BIGNUM* dhg_bn = NULL;
+    BIGNUM* dhy_bn = NULL;
+    BIGNUM* prv_bn = NULL;
+    OSSL_PARAM* prm = NULL;
 
     pp = init_Buffer();
-    if (fp==NULL) return pp;
-    if (*p_dhkey!=NULL) JBXL_DH_free(*p_dhkey);
+    if (fp==NULL || p_dhkey==NULL) return pp;
+    if (*p_dhkey!=NULL) {
+        JBXL_DH_free(*p_dhkey);
+        *p_dhkey = NULL;
+    }
 
+    // SPKI の読み込み
     md = JBXL_FIO_SPKI | JBXL_FIO_ORIGINAL;
     pp = read_tagged_Buffer(fp, &md);
     if (pp.buf==NULL) return pp;
@@ -262,42 +375,44 @@ Buffer  read_DHspki_with_private(FILE* fp, EVP_PKEY** p_dhkey)
     pk = get_DHPkey(pp);
     gk = get_DHGkey(pp);
     yk = get_DHYkey(pp);
-
-    BIGNUM* dhp_bn = BN_bin2bn((const unsigned char*)(pk.buf), pk.vldsz, NULL);
-    BIGNUM* dhg_bn = BN_bin2bn((const unsigned char*)(gk.buf), gk.vldsz, NULL);
-    BIGNUM* dhy_bn = BN_bin2bn((const unsigned char*)(yk.buf), yk.vldsz, NULL);
-
-    // Private KEY の読み込み
-    md = JBXL_FIO_PRIV_KEY | JBXL_FIO_ORIGINAL;
-    pv = read_tagged_Buffer(fp, &md);
-    if (pv.buf==NULL) {
-        free_Buffer(&pk);
-        free_Buffer(&gk);
-        free_Buffer(&yk);
-        if (*p_dhkey!=NULL) JBXL_DH_free(*p_dhkey);
-        free_Buffer(&pp);
-        return pp;
+    if (pk.buf!=NULL && gk.buf!=NULL && yk.buf!=NULL) {
+        dhp_bn = BN_bin2bn((const unsigned char*)(pk.buf), pk.vldsz, NULL);
+        dhg_bn = BN_bin2bn((const unsigned char*)(gk.buf), gk.vldsz, NULL);
+        dhy_bn = BN_bin2bn((const unsigned char*)(yk.buf), yk.vldsz, NULL);
     }
-    BIGNUM* prv_bn = BN_bin2bn((const unsigned char*)(pv.buf), pv.vldsz, NULL);
-    free_Buffer(&pv);
-
-    OSSL_PARAM params[] = {
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_FFC_P,    dhp_bn, BN_num_bytes(dhp_bn)),
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_FFC_G,    dhg_bn, BN_num_bytes(dhg_bn)),
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_PUB_KEY,  dhy_bn, BN_num_bytes(dhy_bn)),
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_PRIV_KEY, prv_bn, BN_num_bytes(prv_bn)),
-        OSSL_PARAM_END
-    };
-    *p_dhkey = JBXL_DH_new(params, 1);
-
     free_Buffer(&pk);
     free_Buffer(&gk);
     free_Buffer(&yk);
 
-    if (dhp_bn!=NULL) BN_free(dhp_bn);
-    if (dhg_bn!=NULL) BN_free(dhg_bn);
-    if (dhy_bn!=NULL) BN_free(dhy_bn);
-    if (prv_bn!=NULL) BN_free(prv_bn);
+    // Private KEY の読み込み
+    if (dhp_bn!=NULL && dhg_bn!=NULL && dhy_bn!=NULL) {
+        md = JBXL_FIO_PRIV_KEY | JBXL_FIO_ORIGINAL;
+        pv = read_tagged_Buffer(fp, &md);
+        if (pv.buf!=NULL) {
+            prv_bn = BN_bin2bn((const unsigned char*)(pv.buf), pv.vldsz, NULL);
+            OPENSSL_cleanse(pv.buf, pv.bufsz);      // 秘密鍵をメモリ上から消去
+        }
+        free_Buffer(&pv);
+    }
+
+    // 鍵の作成
+    if (prv_bn!=NULL) {
+        prm = jbxl_dh_build_params(dhp_bn, dhg_bn, dhy_bn, prv_bn);
+        if (prm!=NULL) {
+            *p_dhkey = JBXL_DH_new(prm, 1);
+            OSSL_PARAM_free(prm);
+        }
+    }
+
+    BN_free(dhp_bn);
+    BN_free(dhg_bn);
+    BN_free(dhy_bn);
+    BN_clear_free(prv_bn);
+
+    if (*p_dhkey==NULL) {
+        free_Buffer(&pp);
+        pp = init_Buffer();
+    }
 
     return  pp;
 }
@@ -313,22 +428,22 @@ DH鍵 dh からプライベート鍵を取り出して返す．
 */
 Buffer  get_DHprivatekey(EVP_PKEY* dhkey)
 {
-    Buffer pv = init_Buffer();
+    Buffer  pv = init_Buffer();
     BIGNUM* priv_key = NULL;
 
-    if (dhkey == NULL) return pv;
+    if (dhkey==NULL) return pv;
 
-    if (EVP_PKEY_get_bn_param(dhkey, OSSL_PKEY_PARAM_PRIV_KEY, &priv_key) <= 0 || priv_key == NULL) {
+    if (EVP_PKEY_get_bn_param(dhkey, OSSL_PKEY_PARAM_PRIV_KEY, &priv_key)<=0 || priv_key==NULL) {
         return pv;
     }
 
     int sz = BN_num_bytes(priv_key);
     pv = make_Buffer(sz);
-    if (pv.buf != NULL) {
+    if (pv.buf!=NULL) {
         pv.vldsz = BN_bn2bin(priv_key, pv.buf);
     }
 
-    BN_free(priv_key);
+    BN_clear_free(priv_key);
     return pv;
 }
 
@@ -338,8 +453,10 @@ Buffer  get_DHsharedkey_fY(Buffer ykey, JBXL_DH* dhkey)
 
 相手の（Diffie-Hellman の）Y鍵とDH Key（自分の鍵情報）を元に共通鍵を作り出す．
 
-dhkkey には DH_generate_key(DHkey)（gen_DHspki() または gen_DHspki_fs()でも可）によって全てのパラメータ
-（P,G,Y,秘密鍵）が設定されていなければならない． 
+dhkkey には gen_DHspki(), gen_DHspki_fs() または get_DHspki_ff() によって全てのパラメータ
+（P,G,Y,秘密鍵）が設定されていなければならない．
+
+共通鍵の先頭の 0x00 は詰められる（v1 の DH_compute_key() と同じ動作）．
 
 @param  ykey   相手の Y鍵（公開鍵）
 @param  dhkey  自分の DH鍵
@@ -349,87 +466,62 @@ dhkkey には DH_generate_key(DHkey)（gen_DHspki() または gen_DHspki_fs()で
 */
 Buffer get_DHsharedkey_fY(Buffer ykey, JBXL_DH* dhkey)
 {
-    Buffer buf = init_Buffer();
-    if (dhkey == NULL || ykey.buf == NULL || ykey.vldsz <= 0) return buf;
+    Buffer        buf     = init_Buffer();
+    EVP_PKEY_CTX* ctx     = NULL;
+    EVP_PKEY*     peerkey = NULL;
+    BIGNUM*       dhp_bn  = NULL;
+    BIGNUM*       dhg_bn  = NULL;
+    BIGNUM*       dhy_bn  = NULL;
+    OSSL_PARAM*   prm     = NULL;
+    size_t        sz      = 0;
 
-    EVP_PKEY_CTX* ctx = NULL;
-    EVP_PKEY* peerkey = NULL;
-    BIGNUM*   dhy_bn  = NULL;
+    if (dhkey==NULL || ykey.buf==NULL || ykey.vldsz<=0) return buf;
 
-    // 相手の Y鍵から EVP_PKEY を作成
+    // 相手の Y鍵と 自分の P,G鍵から 相手の EVP_PKEY を作成
     dhy_bn = BN_bin2bn((const unsigned char*)ykey.buf, ykey.vldsz, NULL);
-    if (dhy_bn == NULL) return buf;
-
-    BIGNUM* dhp_bn = NULL;
-    BIGNUM* dhg_bn = NULL;
-
     EVP_PKEY_get_bn_param(dhkey, OSSL_PKEY_PARAM_FFC_P, &dhp_bn);
     EVP_PKEY_get_bn_param(dhkey, OSSL_PKEY_PARAM_FFC_G, &dhg_bn);
 
-    if (dhp_bn==NULL || dhg_bn==NULL) {
-        if (dhp_bn!=NULL) BN_free(dhp_bn);
-        if (dhg_bn!=NULL) BN_free(dhg_bn);
-        BN_free(dhy_bn);
-        return buf;
+    if (dhy_bn!=NULL) {
+        prm = jbxl_dh_build_params(dhp_bn, dhg_bn, dhy_bn, NULL);
+        if (prm!=NULL) {
+            peerkey = JBXL_DH_new(prm, 1);
+            OSSL_PARAM_free(prm);
+        }
     }
-
-    OSSL_PARAM peer_params[] = {
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_FFC_P,   dhp_bn, BN_num_bytes(dhp_bn)),
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_FFC_G,   dhg_bn, BN_num_bytes(dhg_bn)),
-        OSSL_PARAM_BN(OSSL_PKEY_PARAM_PUB_KEY, dhy_bn, BN_num_bytes(dhy_bn)),
-        OSSL_PARAM_END
-    };
-    peerkey = JBXL_DH_new(peer_params, 1);
-
     BN_free(dhp_bn);
     BN_free(dhg_bn);
-
-    if (peerkey == NULL) {
-        BN_free(dhy_bn);
-        return buf;
-    }
-
-    ctx = EVP_PKEY_CTX_new(dhkey, NULL);
-    if (ctx == NULL) {
-        EVP_PKEY_free(peerkey);
-        return buf;
-    }
-
-    if (EVP_PKEY_derive_init(ctx) <= 0 || EVP_PKEY_derive_set_peer(ctx, peerkey) <= 0) {
-        EVP_PKEY_CTX_free(ctx);
-        EVP_PKEY_free(peerkey);
-        return buf;
-    }
-
-    size_t sz = 0;
-    if (EVP_PKEY_derive(ctx, NULL, &sz) <= 0) {
-        EVP_PKEY_CTX_free(ctx);
-        EVP_PKEY_free(peerkey);
-        return buf;
-    }
-
-    buf = make_Buffer((int)sz);
-    if (buf.buf == NULL) {
-        EVP_PKEY_CTX_free(ctx);
-        EVP_PKEY_free(peerkey);
-        return buf;
-    }
-
-    if (EVP_PKEY_derive(ctx, buf.buf, &sz) <= 0) {
-        free_Buffer(&buf);
-        buf = init_Buffer();
-    }
-    else {
-        buf.vldsz = (int)sz;
-    }
-
-    EVP_PKEY_CTX_free(ctx);
-    EVP_PKEY_free(peerkey);
     BN_free(dhy_bn);
+    if (peerkey==NULL) return buf;
+
+    // 共通鍵の計算
+    ctx = EVP_PKEY_CTX_new(dhkey, NULL);
+    if (ctx!=NULL &&
+        EVP_PKEY_derive_init(ctx)>0 &&
+        EVP_PKEY_CTX_set_dh_pad(ctx, 0)>0 &&            // v1 の DH_compute_key() と同じく 0x00 を詰める
+        EVP_PKEY_derive_set_peer(ctx, peerkey)>0 &&
+        EVP_PKEY_derive(ctx, NULL, &sz)>0 && sz>0) {
+
+        buf = make_Buffer((int)sz);
+        if (buf.buf!=NULL) {
+            if (EVP_PKEY_derive(ctx, buf.buf, &sz)>0) {
+                buf.vldsz = (int)sz;
+            }
+            else {
+                free_Buffer(&buf);
+                buf = init_Buffer();
+            }
+        }
+        else {
+            buf = init_Buffer();
+        }
+    }
+
+    EVP_PKEY_CTX_free(ctx);                             // EVP_PKEY_CTX_free(NULL) は何もしない
+    EVP_PKEY_free(peerkey);
 
     return buf;
 }
-
 
 #else
 
@@ -848,7 +940,10 @@ Buffer  get_DHspki_ff(char* filename, int ks, JBXL_DH** p_dhkey)
         //DEBUG_MODE PRINT_MESG("... done.\n");
         if (pki.buf!=NULL) {
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L
-            // NOP  No Check
+            BIGNUM* priv_key = NULL;
+            if (*p_dhkey!=NULL) EVP_PKEY_get_bn_param(*p_dhkey, OSSL_PKEY_PARAM_PRIV_KEY, &priv_key);
+            if (*p_dhkey==NULL || JBXL_DH_size(*p_dhkey)<(ks+7)/8 || priv_key==NULL) free_Buffer(&pki);
+            BN_clear_free(priv_key);
 #elif OPENSSL_VERSION_NUMBER >= 0x10101000L
             const BIGNUM* priv_key = DH_get0_priv_key(*p_dhkey);
             if (DH_size(*p_dhkey)<(ks+7)/8 || priv_key==NULL) free_Buffer(&pki);              // v1.1.0
@@ -908,8 +1003,9 @@ int  save_DHspki_with_private(Buffer pki, FILE* fp, JBXL_DH* dhkey)
     if (pv.buf==NULL) return FALSE;
 
     md = JBXL_FIO_PRIV_KEY | JBXL_FIO_ORIGINAL;
-    if (!save_tagged_Buffer(pv,  fp, md, FALSE)) return FALSE;
+    int ret = save_tagged_Buffer(pv,  fp, md, FALSE);
     free_Buffer(&pv);
+    if (!ret) return FALSE;
 
     return  TRUE;
 }
