@@ -4,7 +4,9 @@
 @author  Fumi.Iseki (C)
 */
 
-#include "matrix.h" 
+#include "matrix.h"
+#include <limits.h>
+#include <stdint.h>
 
 
 /**
@@ -176,6 +178,20 @@ vector  ex_vector(vector a, vector b)
 }
 
 
+static int matrix_element_count(int n, const int* sz)
+{
+    int count = 1;
+
+    if (n<0 || (n>0 && sz==NULL)) return -1;
+    for (int i=n; i>0; i--) {
+        int extent = sz[i-1];
+        if (extent<0 || (extent>0 && count>INT_MAX/extent)) return -1;
+        count *= extent;
+    }
+    return count;
+}
+
+
 /**
 matrix  make_matrix1(int n)
 
@@ -187,26 +203,7 @@ matrix  make_matrix1(int n)
 */
 matrix  make_matrix1(int n)
 {
-    int i;
-    matrix a;
-
-    a.n = a.r = 0;
-    a.mx = NULL;
-    a.sz = (int*)malloc(sizeof(int));
-    if (a.sz==NULL) return a;
-    a.sz[0] = n;
-
-    a.mx = (double*)malloc(n*sizeof(double));
-    if (a.mx==NULL) {
-        free(a.sz);
-        a.sz = NULL;
-        return a;
-    }
-
-    a.n = 1;
-    a.r = n;
-    for (i=0; i<n; i++) a.mx[i] = 0.0;
-    return a;
+    return make_matrix(1, &n);
 }
 
 
@@ -221,26 +218,7 @@ imatrix  make_imatrix1(int n)
 */
 imatrix  make_imatrix1(int n)
 {
-    int i;
-    imatrix a;
-
-    a.n = a.r = 0;
-    a.mx = NULL;
-    a.sz = (int*)malloc(sizeof(int));
-    if (a.sz==NULL) return a;
-    a.sz[0] = n;
-
-    a.mx = (int*)malloc(n*sizeof(int));
-    if (a.mx==NULL) {
-        free(a.sz);
-        a.sz = NULL;
-        return a;
-    }
-
-    a.n = 1;
-    a.r = n;
-    for (i=0; i<n; i++) a.mx[i] = 0;
-    return a;
+    return make_imatrix(1, &n);
 }
 
 
@@ -256,28 +234,8 @@ matrix  make_matrix2(int n, int m)
 */
 matrix  make_matrix2(int n, int m)
 {
-    int i, s;
-    matrix a;
-
-    a.n = a.r = 0;
-    a.mx = NULL;
-    a.sz = (int*)malloc(2*sizeof(int));
-    if (a.sz==NULL)  return a;
-    a.sz[0] = n;
-    a.sz[1] = m;
-    s = n*m;
-
-    a.mx = (double*)malloc(s*sizeof(double));
-    if (a.mx==NULL) {
-        free(a.sz);
-        a.sz = NULL;
-        return a;
-    }
-
-    a.n = 2;
-    a.r = s;
-    for (i=0; i<s; i++) a.mx[i] = 0.0;
-    return a;
+    int sz[] = {n, m};
+    return make_matrix(2, sz);
 }
 
 
@@ -293,28 +251,8 @@ imatrix  make_imatrix2(int n, int m)
 */
 imatrix  make_imatrix2(int n, int m)
 {
-    int i, s;
-    imatrix a;
-
-    a.n = a.r = 0;
-    a.mx = NULL;
-    a.sz = (int*)malloc(2*sizeof(int));
-    if (a.sz==NULL)  return a;
-    a.sz[0] = n;
-    a.sz[1] = m;
-    s = n*m;
-
-    a.mx = (int*)malloc(s*sizeof(int));
-    if (a.mx==NULL) {
-        free(a.sz);
-        a.sz = NULL;
-        return a;
-    }
-
-    a.n = 2;
-    a.r = s;
-    for (i=0; i<s; i++) a.mx[i] = 0;
-    return a;
+    int sz[] = {n, m};
+    return make_imatrix(2, sz);
 }
 
 
@@ -330,21 +268,19 @@ matrix  make_matrix(int n, int* sz)
 */
 matrix  make_matrix(int n, int* sz)
 {
-    int i, s;
-    matrix a;
+    matrix a = {0};
+    int count = matrix_element_count(n, sz);
+    if (count<0 || (size_t)count>SIZE_MAX/sizeof(double)) return a;
 
-    a.n = a.r = 0;
-    a.sz = (int*)malloc(n*sizeof(int));
-    if (a.sz==NULL) {
-        a.mx = NULL;
-        return a;
-    }
-    for (s=1,i=0; i<n; i++) {
-        a.sz[i] = sz[i];
-        s = s*sz[i];
+    if (n>0) {
+        if ((size_t)n>SIZE_MAX/sizeof(int)) return a;
+        a.sz = (int*)malloc((size_t)n*sizeof(int));
+        if (a.sz==NULL) return a;
+        memcpy(a.sz, sz, (size_t)n*sizeof(int));
     }
 
-    a.mx = (double*)malloc(s*sizeof(double));
+    size_t capacity = count>0 ? (size_t)count : 1;
+    a.mx = (double*)malloc(capacity*sizeof(double));
     if (a.mx==NULL) {
         free(a.sz);
         a.sz = NULL;
@@ -352,8 +288,8 @@ matrix  make_matrix(int n, int* sz)
     }
 
     a.n = n;
-    a.r = s;
-    for (i=0; i<s; i++) a.mx[i] = 0.0;
+    a.r = count;
+    for (int i=0; i<count; i++) a.mx[i] = 0.0;
     return a;
 }
 
@@ -370,21 +306,19 @@ imatrix  make_imatrix(int n, int* sz)
 */
 imatrix  make_imatrix(int n, int* sz)
 {
-    int i, s;
-    imatrix a;
+    imatrix a = {0};
+    int count = matrix_element_count(n, sz);
+    if (count<0 || (size_t)count>SIZE_MAX/sizeof(int)) return a;
 
-    a.n = a.r = 0;
-    a.sz = (int*)malloc(n*sizeof(int));
-    if (a.sz==NULL) {
-        a.mx = NULL;
-        return a;
-    }
-    for (s=1,i=0; i<n; i++) {
-        a.sz[i] = sz[i];
-        s = s*sz[i];
+    if (n>0) {
+        if ((size_t)n>SIZE_MAX/sizeof(int)) return a;
+        a.sz = (int*)malloc((size_t)n*sizeof(int));
+        if (a.sz==NULL) return a;
+        memcpy(a.sz, sz, (size_t)n*sizeof(int));
     }
 
-    a.mx = (int*)malloc(s*sizeof(int));
+    size_t capacity = count>0 ? (size_t)count : 1;
+    a.mx = (int*)malloc(capacity*sizeof(int));
     if (a.mx==NULL) {
         free(a.sz);
         a.sz = NULL;
@@ -392,8 +326,8 @@ imatrix  make_imatrix(int n, int* sz)
     }
 
     a.n = n;
-    a.r = s;
-    for (i=0; i<s; i++) a.mx[i] = 0;
+    a.r = count;
+    for (int i=0; i<count; i++) a.mx[i] = 0;
     return a;
 }
 
@@ -452,6 +386,7 @@ double*  get_matrix(matrix mtx, ...)
     int*  args;
     va_list argsptr;
         
+    if (mtx.n==0 && mtx.r==1) return mtx.mx;
     if (mtx.n<1) return NULL;
     args = (int*)malloc(mtx.n*sizeof(int));
     if (args==NULL) return NULL;
@@ -491,6 +426,7 @@ int*  get_imatrix(imatrix mtx, ...)
     int*  args;
     va_list argsptr;
         
+    if (mtx.n==0 && mtx.r==1) return mtx.mx;
     if (mtx.n<1) return NULL;
     args = (int*)malloc(mtx.n*sizeof(int));
     if (args==NULL) return NULL;
@@ -665,7 +601,7 @@ imatrix   sub_imatrix(imatrix a, imatrix b)
 /**
 matrix   mlt_matrix(matrix a, matrix b)
 
-マトリックスのかけ算．
+マトリックスのかけ算．1次元同士の積は，内積を1要素持つ0次元の結果を返す．
 実数マトリックス a, bをかけ算して,結果の実数マトリックスを返す．
 
 @param  a  かけられるマトリックス．
@@ -682,10 +618,19 @@ matrix   mlt_matrix(matrix a, matrix b)
     c.n = c.r = 0;
     c.sz = NULL;
     c.mx = NULL;
-    if (a.mx==NULL || b.mx==NULL) return c;
+    if (a.mx==NULL || b.mx==NULL || a.n<1 || b.n<1) return c;
     if (a.sz[a.n-1]!=b.sz[0])     return c;
 
-    n  = a.n + b.n - 2;
+    if (a.n==1 && b.n==1) {
+        c = make_matrix(0, NULL);
+        if (c.mx==NULL) return c;
+        for (k=0; k<a.sz[0]; k++) c.mx[0] += a.mx[k]*b.mx[k];
+        return c;
+    }
+
+    if (a.n-1>INT_MAX-(b.n-1)) return c;
+    n = (a.n-1) + (b.n-1);
+    if ((size_t)n>SIZE_MAX/sizeof(int)) return c;
     sz = (int*)malloc(n*sizeof(int));
     if (sz==NULL) return c;
     sa = (int*)malloc(a.n*sizeof(int));
@@ -706,12 +651,13 @@ matrix   mlt_matrix(matrix a, matrix b)
     for (i=0; i<a.n-1; i++) sz[i] = a.sz[i];
     for (i=1; i<b.n; i++)   sz[a.n-2+i] = b.sz[i];
 
+    c = make_matrix(n, sz);
+    if (c.r==0) goto cleanup;
+
     sa[a.n-1] = sb[b.n-1] = sc[n-1] = 1;
     for (i=a.n-2; i>=0; i--) sa[i] = sa[i+1]*a.sz[i+1];
     for (i=b.n-2; i>=0; i--) sb[i] = sb[i+1]*b.sz[i+1];
     for (i=n-2;   i>=0; i--) sc[i] = sc[i+1]*sz[i+1];
-
-    c = make_matrix(n, sz);
 
     for (i=0; i<c.r; i++) {
         ii = i;
@@ -728,6 +674,7 @@ matrix   mlt_matrix(matrix a, matrix b)
         c.mx[i] = st;
     }
         
+cleanup:
     free(sz);
     free(sa);
     free(sb);
@@ -741,7 +688,7 @@ matrix   mlt_matrix(matrix a, matrix b)
 /**
 imatrix   mlt_imatrix(imatrix a, imatrix b)
 
-マトリックスのかけ算．
+マトリックスのかけ算．1次元同士の積は，内積を1要素持つ0次元の結果を返す．
 整数マトリックス a, bをかけ算して,結果の整数マトリックスを返す．
 
 @param  a  かけられるマトリックス．
@@ -757,10 +704,19 @@ imatrix   mlt_imatrix(imatrix a, imatrix b)
     c.n = c.r = 0;
     c.sz = NULL;
     c.mx = NULL;
-    if (a.mx==NULL || b.mx==NULL) return c;
+    if (a.mx==NULL || b.mx==NULL || a.n<1 || b.n<1) return c;
     if (a.sz[a.n-1]!=b.sz[0])     return c;
 
-    n  = a.n + b.n - 2;
+    if (a.n==1 && b.n==1) {
+        c = make_imatrix(0, NULL);
+        if (c.mx==NULL) return c;
+        for (k=0; k<a.sz[0]; k++) c.mx[0] += a.mx[k]*b.mx[k];
+        return c;
+    }
+
+    if (a.n-1>INT_MAX-(b.n-1)) return c;
+    n = (a.n-1) + (b.n-1);
+    if ((size_t)n>SIZE_MAX/sizeof(int)) return c;
     sz = (int*)malloc(n*sizeof(int));
     if (sz==NULL) return c;
     sa = (int*)malloc(a.n*sizeof(int));
@@ -781,12 +737,13 @@ imatrix   mlt_imatrix(imatrix a, imatrix b)
     for (i=0; i<a.n-1; i++) sz[i] = a.sz[i];
     for (i=1; i<b.n; i++)   sz[a.n-2+i] = b.sz[i];
 
+    c = make_imatrix(n, sz);
+    if (c.r==0) goto cleanup;
+
     sa[a.n-1] = sb[b.n-1] = sc[n-1] = 1;
     for (i=a.n-2; i>=0; i--) sa[i] = sa[i+1]*a.sz[i+1];
     for (i=b.n-2; i>=0; i--) sb[i] = sb[i+1]*b.sz[i+1];
     for (i=n-2;   i>=0; i--) sc[i] = sc[i+1]*sz[i+1];
-
-    c = make_imatrix(n, sz);
 
     for (i=0; i<c.r; i++) {
         ii = i;
@@ -803,6 +760,7 @@ imatrix   mlt_imatrix(imatrix a, imatrix b)
         c.mx[i] = st;
     }
         
+cleanup:
     free(sz);
     free(sa);
     free(sb);

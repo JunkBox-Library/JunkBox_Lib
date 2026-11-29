@@ -206,14 +206,19 @@ Buffer  dup_Buffer(Buffer buf)
 Buffer型変数のコピーをつくる．
 
 @param  buf  コピーする変数．
-@return 新しく作られた Buffer型データ．
+@return 新しく作られた Buffer型データ．メモリ確保に失敗した場合は buf == NULL，state == JBXL_ERROR．
 */
 Buffer  dup_Buffer(Buffer buf)
 {
     Buffer  str = buf;
 
     if (buf.bufsz>=0 && buf.buf!=NULL) {
-        str.buf = (unsigned char*)malloc(buf.bufsz+1);
+        str.buf = (unsigned char*)malloc((size_t)buf.bufsz+1);
+        if (str.buf==NULL) {
+            str = init_Buffer();
+            str.state = JBXL_ERROR;
+            return str;
+        }
         memcpy(str.buf, buf.buf, buf.bufsz);
         str.buf[buf.bufsz] = '\0';
     }
@@ -835,12 +840,11 @@ Buffer  decode_base64_Buffer(Buffer str)
 
 strのバッファを Base64からデコードする．
 
-変換は str.bufの先頭から順次行われる．A-Za-z0-9+/ 以外は無視する(例えば改行コード)．@n
-入力バッファ部が 4byte(6bit*4)の場合, 出力バッファ部は 3byte (8bit*3)となる．@n
-入力バッファ部のバイト数が 4の倍数でない場合(不正なデータ), 足りない入力バッファ部には '='が挿入されているものとみなす．
+ASCII の空白文字は読み飛ばす．末尾の '=' パディングは省略できる．
 
-@param  str  Base64からデコードする文字列．
-@return Base64からデコードされたデータ(Buffer型)
+@param  str  Base64からデコードする NUL 終端文字列を持つ Buffer．
+@return デコードされたデータ．入力が不正な場合は空の Buffer を返す．
+@see decode_base64()
 
 @par 例
 @code

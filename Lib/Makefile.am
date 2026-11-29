@@ -13,8 +13,8 @@ SRC = buffer.c tools.c matrix.c mt.c tlist.c ttree.c txml.c xtools.c jbxl_state_
 
 
 if DISABLE_WIN
-#    SRC += network.c c password.c cipher.c
-    SRC += network.c c password.c 
+#    SRC += network.c password.c cipher.c
+    SRC += network.c password.c
 else
     EXEC = c2doc.exe
 endif

@@ -12,6 +12,7 @@
 
 #include "tools.h"
 #include "jbxl_state.h"
+#include <limits.h>
 
 
 int   DebugMode     = OFF;
@@ -2768,16 +2769,12 @@ unsigned char*  decode_base64(unsigned char* buf, int* sz)
 
 bufを base64からデコードする．
 
-変換は bufの先頭から順次行われる．A-Za-z0-9+/ 以外は無視する(例えば改行コード)．@n
-入力バッファ部が 4byte(6bit*4)の場合, 出力バッファ部は 3byte(8bit*3)となる．
-入力バッファ部のバイト数が 4の倍数でない場合(不正なデータ), 足りない入力バッファ部には '='が挿入されているものとみなす．
+ASCII の空白文字は読み飛ばす．末尾の '=' パディングは省略できる．
+不正な文字，文字数，またはパディングを検出した場合は NULL を返す．
 
-返されたデータは free()する必要がある．
-
-@param         buf  base64からデコードする文字列．
-@param[in,out] sz   in:  sz デコードされたデータの長さを格納する intへのポインタ．NULLでも良い．@n
-                    out: デコードされたデータのサイズ．
-@return base64からデコードされたデータ．要 free
+@param  buf  Base64でエンコードされた NUL 終端文字列．
+@param[out] sz  デコードしたバイト数．失敗時は 0．NULL でもよい．
+@return デコードされたデータ．末尾は NUL 終端．要 free()．
 
 @par 例
 @code
@@ -2786,40 +2783,56 @@ bufを base64からデコードする．
 */
 unsigned char*  decode_base64(unsigned char* buf, int* sz)
 {
-    int   i, j, cc=0, bas, lt, ln;
-    unsigned char* dcd;
+    if (sz!=NULL) *sz = 0;
+    if (buf==NULL) return NULL;
 
-    lt = 0;
-    ln = (int)strlen((const char*)buf);
-    while (buf[lt]!='=' && lt<ln) {
-        lt++;
-        if (lt==ln) break;
-    }
-
-    int len = lt/4*3 + (lt%4)*3/4;
-    if (sz!=NULL) *sz = len;
-
-    dcd = (unsigned char*)malloc(len+1);
+    size_t input_len = strcspn((const char*)buf, "=");
+    size_t capacity = input_len/4*3 + (input_len%4)*3/4;
+    unsigned char* dcd = (unsigned char*)malloc(capacity+1);
     if (dcd==NULL) return NULL;
-    memset(dcd, 0, len+1);
 
-    for (i=0; i<lt; i++) {
-        if      (buf[i]>='A' && buf[i]<='Z') cc = buf[i] - 'A';
-        else if (buf[i]>='a' && buf[i]<='z') cc = buf[i] - 'a' + 26;
-        else if (buf[i]>='0' && buf[i]<='9') cc = buf[i] - '0' + 52;
-        else if (buf[i]=='+')                cc = 62;
-        else if (buf[i]=='/')                cc = 63;
+    size_t len = 0;
+    unsigned int pending = 0;
+    int bits = 0;
+    int padding = 0;
+    for (size_t i=0; buf[i]!='\0'; i++) {
+        unsigned char c = buf[i];
+        if (c==' ' || c=='\t' || c=='\n' || c=='\r' || c=='\f' || c=='\v') continue;
+        if (c=='=') {
+            if (++padding>2) goto invalid;
+            continue;
+        }
+        if (padding!=0) goto invalid;
 
-        if (cc<64) {
-            bas = 32;
-            for (j=0; j<6; j++) {
-                setBit(dcd, i*6+j, cc/bas);
-                cc = cc%bas;
-                bas = bas/2;
-            }
+        unsigned int value;
+        if      (c>='A' && c<='Z') value = c - 'A';
+        else if (c>='a' && c<='z') value = c - 'a' + 26;
+        else if (c>='0' && c<='9') value = c - '0' + 52;
+        else if (c=='+')           value = 62;
+        else if (c=='/')           value = 63;
+        else goto invalid;
+
+        pending = (pending << 6) | value;
+        bits += 6;
+        if (bits>=8) {
+            bits -= 8;
+            dcd[len++] = (unsigned char)(pending >> bits);
+            pending &= (1U << bits) - 1;
         }
     }
+
+    // 残り4ビットなら '=' が2個，残り2ビットなら1個．
+    if (bits==6 || (padding!=0 && padding!=bits/2)) goto invalid;
+    if (sz!=NULL) {
+        if (len>INT_MAX) goto invalid;
+        *sz = (int)len;
+    }
+    dcd[len] = '\0';
     return dcd;
+
+invalid:
+    free(dcd);
+    return NULL;
 }
 
 

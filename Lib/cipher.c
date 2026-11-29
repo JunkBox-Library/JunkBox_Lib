@@ -3,7 +3,8 @@
 @file    cipher.c
 @author  Fumi.Iseki (C)
 
-CentOS8 では encrypt(), setkey() が存在しない？
+旧 DES API を使った実装の記録用．現在はビルド対象外
+glibc 2.28 以降，新規リンクでは encrypt() と setkey() を利用できない．
 */
 
 #include "cipher.h"

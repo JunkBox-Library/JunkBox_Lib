@@ -407,18 +407,20 @@ tList*  add_tList_node_bydata(tList* pp, tList_data ldat)
 データ(ldat)からリスト用ノードを生成し(new),それを指定したリストの後ろに追加．@n
 
 リストポインタ ppが指すノードの後につくり出した ノードを挿入する．
-ldat は指定されたものがそのまま使用される．
+成功時は ldat の内容を複製せずにノードに格納し，その所有権をノードに移す．
 
 @param  pp    追加する場所の手前のノードへのポインタ．
 @param  ldat  追加するノードデータ．このデータがそのまま使用される．
            
 @return 追加したノードへのポインタ．
+@retval NULL ノードの確保に失敗した場合．リストは変更されず，ldat の解放は呼び出し側が行う．
 */
 tList*  add_tList_node_bydata(tList* pp, tList_data ldat) 
 {
     tList* pt;
 
     pt = new_tList_node();
+    if (pt==NULL) return NULL;
     pt->ldat = ldat;
 
     if (pp==NULL) {
@@ -466,6 +468,7 @@ tList*  add_tList_node_bystr(tList* pp, int id, int lv, const char* key, const c
 
     ldat = make_tList_data_bystr(id, lv, key, val, ptr, sz);
     pt   = add_tList_node_bydata(pp, ldat);
+    if (pt==NULL) clear_tList_data(&ldat);
 
     return pt;
 }
@@ -496,6 +499,7 @@ tList*  add_tList_node_byBuffer(tList* pp, int id, int lv, Buffer key, Buffer va
 
     ldat = make_tList_data(id, lv, key, val, ptr, sz);
     pt   = add_tList_node_bydata(pp, ldat);
+    if (pt==NULL) clear_tList_data(&ldat);
 
     return pt;
 }
