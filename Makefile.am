@@ -1,8 +1,10 @@
 
 SUBJ = all-lib
+TOOLS_DEPS = all-lib
 
 if DISABLE_WIN 
     SUBJ += all-xlib
+    TOOLS_DEPS += all-xlib
 endif
 
 if ENABLE_GLIB 
@@ -14,16 +16,16 @@ all: $(SUBJ)
 
 
 all-lib:
-	(cd Lib   && make)
+	$(MAKE) -C Lib
 
 all-glib: all-lib
-	(cd gLib  && make)
+	$(MAKE) -C gLib
 
 all-xlib: all-lib
-	(cd xLib  && make)
+	$(MAKE) -C xLib
 
-all-tools: all-lib 
-	(cd Tools && make)
+all-tools: $(TOOLS_DEPS)
+	$(MAKE) -C Tools
 
 
 
