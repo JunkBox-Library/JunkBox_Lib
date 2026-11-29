@@ -7,7 +7,7 @@
 @author   Fumi.Iseki (C)
 
 @note
-エンディアン無変換
+バイナリ読み込みはリトルエンディアン．バイナリ書き込みはホストのバイト順．
 */
 
 #include  "Brep.h"
@@ -31,7 +31,7 @@ typedef struct {
 typedef struct {
     float vect[12];
     unsigned short pad; 
-} STLData;  // 50Byte
+} STLData;  // メモリ上のサイズは ABI に依存する．
 
 
 DllExport STLData* readSTLFile (char* fname,  long int* fno);

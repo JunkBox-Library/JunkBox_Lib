@@ -3,63 +3,162 @@
 @file     STL.cpp
 @author   Fumi.Iseki (C)
 
-@note
-エンディアン無変換
+@note バイナリ読み込みはリトルエンディアンの STL に対応する．
 */
 
 #include "STL.h"
 
+#include <cmath>
+#include <limits>
+#include <stdint.h>
 
 using namespace jbxl;
 
+static const size_t stlHeaderSize = 84;
+static const size_t stlFacetSize = 50;
+
+static uint32_t readLittleUint32(const unsigned char* bytes)
+{
+    return (uint32_t)bytes[0] | ((uint32_t)bytes[1]<<8) |
+           ((uint32_t)bytes[2]<<16) | ((uint32_t)bytes[3]<<24);
+}
+
+
+static bool readBinarySTLCount(FILE* fp, uint32_t& count)
+{
+    unsigned char header[stlHeaderSize];
+    if (fread(header, 1, sizeof(header), fp)!=sizeof(header)) return false;
+    count = readLittleUint32(header+80);
+
+    struct stat st;
+    if (fstat(fileno(fp), &st)!=0 || st.st_size<0) return false;
+    return (uint64_t)st.st_size==stlHeaderSize+(uint64_t)count*stlFacetSize;
+}
+
+
+// 行頭の単語を照合し，一致したときだけ読み取り位置を進める．
+static bool takeSTLWord(const char*& text, const char* word)
+{
+    const char* start = text;
+    while (isspace((unsigned char)*start)) start++;
+    size_t length = strlen(word);
+    if (strncasecmp(start, word, length)!=0) return false;
+    if (start[length]!='\0' && !isspace((unsigned char)start[length])) return false;
+    text = start+length;
+    return true;
+}
+
+
+static bool readSTLVector(const char* text, float* vector)
+{
+    for (int i=0; i<3; i++) {
+        char* end;
+        float value = strtof(text, &end);
+        if (end==text || !std::isfinite(value) ||
+            (*end!='\0' && !isspace((unsigned char)*end))) return false;
+        vector[i] = value;
+        text = end;
+    }
+    while (isspace((unsigned char)*text)) text++;
+    return *text=='\0';
+}
+
+
+static STLData* readAsciiSTL(FILE* fp, long int* fno)
+{
+    STLData* data = NULL;
+    size_t count = 0;
+    size_t capacity = 0;
+    const size_t maxCount = Min(SIZE_MAX/sizeof(STLData), (uint64_t)LONG_MAX);
+    int vertices = -1;
+    char line[LBUF];
+
+    char* readLine;
+    while ((readLine = fgets(line, sizeof(line), fp))!=NULL) {
+        const char* text = line;
+        if (strchr(line, '\n')==NULL && !feof(fp)) break;
+
+        if (takeSTLWord(text, "facet")) {
+            if ((vertices>=0 && vertices!=3) || !takeSTLWord(text, "normal")) break;
+            STLData facet = {};
+            if (!readSTLVector(text, facet.vect) || count==maxCount) break;
+
+            if (count==capacity) {
+                size_t next = capacity==0 ? Min((size_t)16, maxCount)
+                                           : capacity+Min(capacity, maxCount-capacity);
+                STLData* resized = (STLData*)realloc(data, next*sizeof(*data));
+                if (resized==NULL) break;
+                data = resized;
+                capacity = next;
+            }
+            data[count++] = facet;
+            vertices = 0;
+        }
+        else if (takeSTLWord(text, "vertex")) {
+            if (vertices<0 || vertices>=3 ||
+                !readSTLVector(text, data[count-1].vect+3+vertices*3)) break;
+            vertices++;
+        }
+        else if (takeSTLWord(text, "endfacet")) {
+            if (vertices!=3) break;
+            vertices = -1;
+        }
+    }
+
+    if (readLine==NULL && feof(fp) && !ferror(fp) && count>0 && (vertices==-1 || vertices==3)) {
+        *fno = (long int)count;
+        return data;
+    }
+    free(data);
+    return NULL;
+}
+
+
+static STLData* readBinarySTL(FILE* fp, uint32_t count, long int* fno)
+{
+    static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559,
+                  "Binary STL requires IEEE 754 binary32 floats");
+    const uint64_t maxCount = Min(SIZE_MAX/sizeof(STLData), (uint64_t)LONG_MAX);
+    if (count>maxCount) return NULL;
+
+    STLData* data = (STLData*)calloc(count==0 ? 1 : count, sizeof(*data));
+    if (data==NULL) return NULL;
+
+    for (uint32_t i=0; i<count; i++) {
+        unsigned char facet[stlFacetSize];
+        if (fread(facet, 1, sizeof(facet), fp)!=sizeof(facet)) {
+            free(data);
+            return NULL;
+        }
+        for (int j=0; j<12; j++) {
+            uint32_t bits = readLittleUint32(facet+4*j);
+            memcpy(&data[i].vect[j], &bits, sizeof(bits));
+        }
+    }
+    *fno = (long int)count;
+    return data;
+}
+
 
 /**
-STLData*  jbxl::readSTLFile(char* fname, unsigned int* fno)
+STLData*  jbxl::readSTLFile(char* fname, long int* fno)
 
-STLファイルを読み込むラッパー関数．アスキー，バイナリを自動判別．
-
-読み込んだファセットの数(fno)を返す．
+STLファイルを読み込む．バイナリのファイル長が面数と一致するかどうかで形式を判別する．
+成功時に面数を fno に設定する．エラー時は NULL を返し，fno を 0 にする．
 */
 DllExport STLData*  jbxl::readSTLFile(char* fname, long int* fno)
 {
-    FILE*  fp;
-    struct stat stbuf;
-    STLData* stldata;
-    unsigned int temp;
+    if (fno==NULL) return NULL;
+    *fno = 0;
+    FILE* fp = fname==NULL ? NULL : fopen(fname, "rb");
+    if (fp==NULL) return NULL;
 
-    fp = fopen(fname, "rb");
-    if (fp==NULL) {
-        PRINT_MESG("JBXL::readSTLFile: ERROR: File open Error! (%s)\n", fname);
-        return NULL;
-    }
-
-    fseek(fp, 80, SEEK_SET);
-    fread(&temp, 4, 1, fp);
+    uint32_t count;
+    STLData* data = NULL;
+    if (readBinarySTLCount(fp, count)) data = readBinarySTL(fp, count, fno);
+    else if (fseek(fp, 0, SEEK_SET)==0) data = readAsciiSTL(fp, fno);
     fclose(fp);
-    *fno = (long int)temp;
-
-    stat(fname, &stbuf);
-    if (stbuf.st_size == (*fno)*50+84) {    // ファイルサイズのチェック
-        stldata = readSTLFileB(fname, fno); // バイナリファイル
-    }
-    else {
-        stldata = readSTLFileA(fname, fno); // アスキーファイル
-    }
-
-    if (stldata==NULL) {
-        if (*fno!=0) {
-            DEBUG_MODE PRINT_MESG("readSTLFile: メモリの確保に失敗．\n");
-        }
-        else {
-            DEBUG_MODE PRINT_MESG("readSTLFile: データの読み込みに失敗．\n");
-        }
-    }
-    else {
-        DEBUG_MODE PRINT_MESG("readSTLFile: file name = %s\n", fname);
-        DEBUG_MODE PRINT_MESG("readSTLFile: read facet No. = %d\n", *fno);
-    }
-
-    return  stldata;
+    return data;
 }
 
 
@@ -106,122 +205,37 @@ DllExport int  jbxl::writeSTLFile (char* fname, BREP_SOLID_LIST solid_list, bool
 /**
 STLData*  jbxl::readSTLFileA(char* fname, long int* fno)
 
-アスキー形式の STLファイルを読み込み，読み込んだファセットの数を返す．@n
-ファイル中の facet, vertex 以外は無視．
+アスキー形式の STL を読み込む．各面の法線と3頂点の座標を検証する．
 */
 DllExport STLData*  jbxl::readSTLFileA(char* fname, long int* fno)
 {
-    FILE* fp;
-    STLData*  stldata = NULL;
-    float  vect[3];
-    char   buffer[LBUF], dummy[LBUF], *pbuf;
-    int    vno=0;
-
-    // ファイルをオープンしてデータ数を数える．
+    if (fno==NULL) return NULL;
     *fno = 0;
-    fp = fopen(fname, "r");
-    if (fp==NULL) {
-        PRINT_MESG("JBXL::readSTLFileA: ERROR: File open Error! (%s)\n", fname);
-        return NULL;
-    }
+    FILE* fp = fname==NULL ? NULL : fopen(fname, "r");
+    if (fp==NULL) return NULL;
 
-    fgets(buffer, LBUF, fp);
-    while (!feof(fp)) {
-        pbuf = buffer;
-        while(*pbuf==' '||*pbuf==CHAR_TAB) pbuf++;
-
-        if (!strncasecmp(pbuf, "facet ",  6)) (*fno)++;
-        if (!strncasecmp(pbuf, "vertex ", 7)) vno++;
-        fgets(buffer, LBUF, fp);
-    }
+    STLData* data = readAsciiSTL(fp, fno);
     fclose(fp);
-
-    // メモリの確保
-    if (vno!=0 && vno==(*fno)*3) {
-        stldata = (STLData*)malloc(sizeof(STLData)*(*fno));
-        if (stldata!=NULL) memset(stldata, 0, sizeof(STLData)*(*fno));
-    }
-    if (stldata==NULL) {
-        *fno = 0;
-        return NULL;
-    }
-
-    // もう一度ファイルをオープンして，データを読み込む．
-    int i = 0, j = 0;
-    fp = fopen(fname, "r");
-    if (fp==NULL) {
-        PRINT_MESG("JBXL::readSTLFileA: ERROR: File re-open Error! (%s)\n", fname);
-        return NULL;
-    }
-
-    fgets(buffer, LBUF, fp);
-    while (!feof(fp)) {
-        pbuf = buffer;
-        while(*pbuf==' '||*pbuf==CHAR_TAB) pbuf++;
-
-        if (!strncasecmp(pbuf, "facet ", 6)) {                      // 法線ベクトル
-            sscanf(buffer, "%s %s %f %f %f", dummy, dummy, &vect[0], &vect[1], &vect[2]);
-            for (int k=0; k<3; k++) stldata[i].vect[k] = vect[k];
-            j = 3;
-        }
-        else if (!strncasecmp(pbuf, "vertex ", 7) && j>=3 && j<12) {// 座標
-            sscanf(buffer, "%s %f %f %f", dummy, &vect[0], &vect[1], &vect[2]);
-            for (int k=0; k<3; k++) stldata[i].vect[j+k] = vect[k];
-            j += 3;
-            if (j==12) i++;
-        }
-        fgets(buffer, LBUF, fp);
-    }
-    fclose(fp);
-
-    return  stldata;
+    return data;
 }
 
 
 /**
 STLData*  jbxl::readSTLFileB(char* fname, long int* fno)
 
-バイナリ形式の STLファイルを読み込み，読み込んだファセットの数を返す．
+バイナリ形式の STL を読み込む．ヘッダの面数とファイル長が一致する場合に限り確保する．
 */
 DllExport STLData*  jbxl::readSTLFileB(char* fname, long int* fno)
 {
-    FILE* fp;
-    char  message[81];          // STLのファイルメッセージ
-    tmpSTLData* tmp_stldata;
-    STLData*    stldata;
-    STLData*    exdata;
+    if (fno==NULL) return NULL;
+    *fno = 0;
+    FILE* fp = fname==NULL ? NULL : fopen(fname, "rb");
+    if (fp==NULL) return NULL;
 
-    fp = fopen(fname, "rb");
-    if (fp==NULL) {
-        PRINT_MESG("JBXL::readSTLFileB: ERROR: File open Error! (%s)\n", fname);
-        return NULL;
-    }
-    fread(message, 80, 1, fp);
-    message[80] = '\0';         // STLのファイルメッセージ(message[]）80Byteは未使用
-
-    fread(fno, 4, 1, fp);
-    tmp_stldata = (tmpSTLData*)malloc(sizeof(tmpSTLData)*(*fno));
-    if (tmp_stldata==NULL) return NULL;
-    memset(tmp_stldata, 0, sizeof(tmpSTLData)*(*fno));
-    fread(tmp_stldata, sizeof(tmpSTLData), *fno, fp);
+    uint32_t count;
+    STLData* data = readBinarySTLCount(fp, count) ? readBinarySTL(fp, count, fno) : NULL;
     fclose(fp);
-
-    stldata = (STLData*)malloc(sizeof(STLData)*(*fno));
-    if (stldata==NULL) {
-        free(tmp_stldata);
-        return NULL;
-    }
-    memset(stldata, 0, sizeof(STLData)*(*fno));
-
-    for (int i=0; i<(*fno); i++) {
-        exdata = (STLData*)(&tmp_stldata[i]);       // アドレスの読み替え（50Byteの構造体を作れないため）
-        for (int j=0; j<12; j++) {
-            stldata[i].vect[j] = exdata->vect[j];   // データの移動
-        }
-    }
-
-    free(tmp_stldata);
-    return  stldata;
+    return data;
 }
 
 
@@ -275,7 +289,7 @@ DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
     FILE* fp;
     int   fno;
     char  message[80]="STL Binary Data Program  by Fumi.Iseki";
-    STLData  stldata;
+    STLData  stldata = {};
 
     fp = fopen(fname, "wb");
     if (fp==NULL) {
@@ -363,7 +377,7 @@ DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID_LIST solid_list)
     FILE* fp;
     int   fno = 0;
     char  message[80]="STL Binary Data Program  by Fumi.Iseki";
-    STLData  stldata;
+    STLData  stldata = {};
 
     fp = fopen(fname, "wb");
     if (fp==NULL) {

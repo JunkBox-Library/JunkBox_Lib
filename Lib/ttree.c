@@ -713,20 +713,7 @@ tTree*  del_sisters_tTree(tTree** pp)
 */
 tTree*  del_sisters_tTree(tTree** pp)
 {
-    tTree* pt;
-
-    if (pp==NULL || *pp==NULL) return NULL;
-
-    pt = (*pp)->prev;
-    if (pt!=NULL) {
-        pt->next = NULL;
-        pt->yngr = NULL;
-        pt->num  = 0;
-    }
-
-    del_sisters_children_tTree(pp);
-
-    return pt;
+    return del_sisters_children_tTree(pp);
 }
 
 
@@ -739,7 +726,8 @@ tTree*  del_sisters_children_tTree(tTree** pp)
 @param  *pp  削除するツリーの起点ノード
 @return 削除したツリー郡の親ノードへのポインタ．
 
-@attention 再帰処理用．親ノードに対する処理は行わないので，別途呼び出し側で行うこと．
+親ノードがあれば，子ノードへのリンクと子ノード数を初期化する．@n
+親ノードがなければ NULL を返す．
 */
 tTree*  del_sisters_children_tTree(tTree** pp) 
 {
@@ -760,8 +748,11 @@ tTree*  del_sisters_children_tTree(tTree** pp)
     }
     *pp = NULL;
 
-    pt->next = NULL;
-    pt->yngr = NULL;
+    if (pt!=NULL) {
+        pt->next = NULL;
+        pt->yngr = NULL;
+        pt->num = 0;
+    }
 
     return pt;
 }

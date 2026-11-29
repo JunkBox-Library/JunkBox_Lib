@@ -2223,27 +2223,19 @@ char* get_file_extension(const char* str)
 フルパスからファイル名の拡張子へのポインタを取り出す．
 
 @param  str  ファイルのフルパス
-@return str中のファイル名の拡張子（.を含まない）へのポインタ
+@return str中のファイル名の拡張子（.を含まない）へのポインタ．拡張子がなければ NULL．
 */
 char* get_file_extension(const char* str)
 {
-    int   sz, len;
-    char* ext;
-
     if (str==NULL) return NULL;
 
-    char  pd  = '.';
-    char  cc1 = '\\';
-    char  cc2 = '/';
-
-    len = (int)strlen(str);
-    sz  = 0;
-    while (sz<len && str[len-1-sz]!=cc1 && str[len-1-sz]!=cc2 && str[len-1-sz]!=pd) sz++;
-
-    if (str[len-1-sz]!=pd) return NULL;
-    ext = (char*)str + len - sz; 
-
-    return ext;
+    const char* end = str + strlen(str);
+    for (const char* p=end; p!=str;) {
+        --p;
+        if (*p=='/' || *p=='\\') break;
+        if (*p=='.') return p+1==end ? NULL : (char*)(p+1);
+    }
+    return NULL;
 }
 
 

@@ -172,7 +172,7 @@ template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* ch
     CmnHead    hd;
     CVCounter* counter = NULL;
 
-    counter = GetUsableGlobalCounter();
+    if (cnt) counter = GetUsableGlobalCounter();
     if (counter!=NULL) {
         counter->SetMax(100);
         counter->MakeChildCounter(80);
@@ -185,9 +185,8 @@ template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* ch
 
     // Error
     if (hd.kind==HEADER_NONE) {
+        vp.state = hd.xsize<0 ? hd.xsize : JBXL_GRAPH_HEADER_ERROR;
         free_CmnHead(&hd);
-        if (hd.xsize<0) vp.state = hd.xsize;
-        else            vp.state = JBXL_GRAPH_HEADER_ERROR;
         return vp;
     }
 
@@ -203,9 +202,10 @@ template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* ch
     if (counter!=NULL) counter->MakeChildCounter(80);
 
     if (cnt) {
-        CVCounter* counter = GetUsableGlobalCounter();
-        if (counter!=NULL) counter->SetTitle("画像データへ変換");
-    } 
+        CVCounter* child = GetUsableGlobalCounter();
+        static char title[] = "画像データへ変換";
+        if (child!=NULL) child->SetTitle(title);
+    }
 
     if (chd!=NULL) {
         *chd = hd;
@@ -214,6 +214,7 @@ template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* ch
 
     vp = copyCmnHead2MSGraph<T>(hd, CH2MG_NORMAL, cnt);
     free_CmnHead(&hd);
+    if (counter!=NULL) counter->DeleteChildCounter();
     if (vp.gp==NULL) return vp;
 
     if (ZeroBase!=0) {
@@ -221,10 +222,7 @@ template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* ch
         for (int i=0; i<vp.xs*vp.ys*vp.zs; i++) vp.gp[i] += (T)ZeroBase;
     }
 
-    if (counter!=NULL){
-        counter->DeleteChildCounter();
-        counter->PutFill();
-    }
+    if (counter!=NULL) counter->PutFill();
 
     return  vp;
 }
@@ -291,7 +289,17 @@ template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, i
     xsize = dhd.xsize;
     ysize = dhd.ysize;
     zsize = Max(dhd.zsize, 1);
-    nsize = zsize*(Xabs(fnd - fst) + 1);
+    int64_t distance = (int64_t)fnd-fst;
+    uint64_t file_count = (uint64_t)Xabs(distance)+1;
+    uint64_t limit = (uint64_t)INT_MAX/sizeof(T);
+    uint64_t slices = (uint64_t)zsize*file_count;
+    if (xsize<=0 || ysize<=0 || slices>limit/(unsigned int)xsize/(unsigned int)ysize) {
+        free_CmnHead(&dhd);
+        vp.state = JBXL_GRAPH_HEADER_ERROR;
+        vp.zs = fst;
+        return vp;
+    }
+    nsize = (int)slices;
     psize = xsize*ysize*zsize;
     if (dhd.depth==16) gd.color = GRAPH_COLOR_MONO16;
     else               gd.color = GRAPH_COLOR_MONO;
@@ -308,7 +316,8 @@ template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, i
     }
 
     // Z軸の歪, ベース，rbound の設定
-    if (dhd.buf!=NULL && (chk==CT_DATA || chk==CT_3DM || chk==DICOM_DATA)) {
+    if (dhd.buf!=NULL && dhd.bsize>=11*sizeof(sWord) &&
+        (chk==CT_DATA || chk==CT_3DM || chk==DICOM_DATA)) {
         sWord* rz  = (sWord*)dhd.buf;
         if (rz[9]==RZXY_RATE || checkBit(dhd.kind, HAS_RZXY)) {
             double rzm = rz[8]/(double)rz[9];
@@ -328,26 +337,30 @@ template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, i
             gd.rbound.zmax = rz[3];
         }
     }
+    CmnHead_Entry entry = dhd.entry;
     free_CmnHead(&dhd);
+    dhd.entry = entry;
 
-    dhd.kind = kind;
-    if (chd!=NULL) dhd.kind |= chd->kind & 0xff00;      // オプション
-    *chd = getinfo_CmnHead(dhd);
+    if (chd!=NULL) {
+        dhd.kind |= chd->kind & 0xff00;  // オプション
+        *chd = getinfo_CmnHead(dhd);
+    }
 
     // データ読み込み（Z軸方向） 1枚目から
     gd.getm(xsize, ysize, nsize);
     if (gd.isNull()) return gd;
 
     l = 0;
-    k = fst;
-    m = Sign(fnd - fst);
-    while(k != fnd+m){
+    m = Sign(distance);
+    for (uint64_t file=0; file<file_count; file++) {
+        k = (int)((int64_t)fst+(int64_t)file*m);
         fr_name = numbering_name(fmt, k);
         hd = readCmnHeadFile(fr_name, &dhd, false); // カウンタ無効
         free(fr_name);
 
         chk = hd.kind & 0x00ff;
-        if (hd.kind==HEADER_NONE || chk==UN_KNOWN_DATA) {
+        if (hd.kind==HEADER_NONE || chk==UN_KNOWN_DATA ||
+            hd.xsize!=xsize || hd.ysize!=ysize || hd.zsize!=zsize) {
             DEBUG_MESG("readGraphicSlices: データ読み込みエラー： n = %d, kind = %d\n", k, hd.kind);
             free_CmnHead(&hd);
             if (l==0) {     // 1枚目でエラー
@@ -387,7 +400,6 @@ template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, i
         // 後始末
         free_CmnHead(&hd);
         vp.free();
-        k += m;
         l++;
 
         // カウンタ
@@ -405,12 +417,10 @@ template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, i
     gd.base += ZeroBase;
 
     if (!checkBit(kind, HAS_RBOUND)) gd.rbound.set(0, gd.xs-1, 0, gd.ys-1, 0, gd.zs-1);
-    if (chd!=NULL) {
-        if ((chd->kind&0x00ff)==USERSET_DATA) {
-            CVCounter* counter = GetUsableGlobalCounter();
-            if (counter!=NULL) counter->SetTitle("Converting Data");
-            *chd = copyMSGraph2CmnHead(gd);
-        }
+    if (chd!=NULL && (chd->kind&0x00ff)==USERSET_DATA) {
+        static char title[] = "Converting Data";
+        if (counter!=NULL) counter->SetTitle(title);
+        *chd = copyMSGraph2CmnHead(gd);
     }
     if (counter!=NULL) {
         counter->PutFill();

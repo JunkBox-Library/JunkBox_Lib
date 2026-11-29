@@ -660,6 +660,18 @@ template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int m
         return vp;
     }
 
+    if (hd.grptr==NULL || hd.xsize<=0 || hd.ysize<=0 || hd.zsize<=0 || hd.depth<=0) {
+        vp.state = JBXL_GRAPH_HEADER_ERROR;
+        return vp;
+    }
+    size_t bytes_per_pixel = hd.depth==16 ? 2 : 1;
+    size_t pixel_limit = Min((size_t)INT_MAX, SIZE_MAX/sizeof(T));
+    pixel_limit = Min(pixel_limit, hd.lsize/bytes_per_pixel);
+    if ((size_t)hd.zsize>pixel_limit/(size_t)hd.xsize/(size_t)hd.ysize) {
+        vp.state = JBXL_GRAPH_HEADER_ERROR;
+        return vp;
+    }
+
     vp.set(hd.xsize, hd.ysize, hd.zsize);
     if (vp.gp==NULL) { vp.state = JBXL_GRAPH_MEMORY_ERROR; return vp;}
 
@@ -753,7 +765,8 @@ template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int m
 
     // もし存在するなら，ヘッダ部分から Z方向の歪率, rboundを取り出す．
     if (!checkBit(mode, CH2MG_NOPARM)) {
-        if (hd.bsize>0 && (kind==CT_DATA || kind==CT_3DM || kind==CT_3D_VOL)) {
+        if (hd.buf!=NULL && hd.bsize>=11*sizeof(sWord) &&
+            (kind==CT_DATA || kind==CT_3DM || kind==CT_3D_VOL)) {
             sWord* rz = (sWord*)hd.buf;
             if (rz[9]==RZXY_RATE || checkBit(hd.kind, HAS_RZXY)) {
                 double rzm = rz[8]/(double)rz[9];

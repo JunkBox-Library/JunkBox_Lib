@@ -42,7 +42,8 @@ Buffer  gz_decode_data(Buffer enc)
     Buffer result = init_Buffer();
     if (enc.buf==NULL || enc.vldsz<=0) return result;
 
-    z_stream stream = {0};
+    z_stream stream;
+    memset(&stream, 0, sizeof(stream));
     if (inflateInit2(&stream, 47)!=Z_OK) return result;
     unsigned char output[BUFSZ];
     stream.next_in = enc.buf;
@@ -116,7 +117,8 @@ int  gz_decode_fp(FILE* infp, FILE* otfp)
 {
     if (infp==NULL || otfp==NULL) return JBXL_ARGS_ERROR;
 
-    z_stream stream = {0};
+    z_stream stream;
+    memset(&stream, 0, sizeof(stream));
     if (inflateInit2(&stream, 47)!=Z_OK) return JBXL_ERROR;
     unsigned char input[LBUF], output[BUFSZ];
     int result = JBXL_FILE_READ_ERROR;

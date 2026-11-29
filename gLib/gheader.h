@@ -55,6 +55,9 @@ Common Headeri Entry は省略可．また，ANY HEADERが無い場合もある�
 */
 
 
+#include <limits.h>
+#include <stdint.h>
+
 #include "tools.h"
 
 
@@ -140,6 +143,46 @@ typedef struct _CmnHead {
     uByte*    buf;              ///< Ture Header buffer  
     uByte*    grptr;            ///< Pointer to Data 
 } CmnHead;
+
+/** 寸法と画素深度から，パディングなしの画像データ長を計算する．不正な寸法や表現範囲外なら 0． */
+static inline unsigned int cmn_image_data_size(const CmnHead* hd)
+{
+    if (hd->xsize<=0 || hd->ysize<=0 || hd->zsize<=0 || hd->depth<=0) return 0;
+
+    unsigned int size = (unsigned int)hd->depth/8 + (hd->depth%8!=0);
+#if SIZE_MAX < UINT_MAX
+    const unsigned int limit = SIZE_MAX;
+#else
+    const unsigned int limit = UINT_MAX;
+#endif
+    const int dimensions[] = {hd->xsize, hd->ysize, hd->zsize};
+    for (size_t i=0; i<sizeof(dimensions)/sizeof(dimensions[0]); i++) {
+        unsigned int dimension = (unsigned int)dimensions[i];
+        if (size>limit/dimension) return 0;
+        size *= dimension;
+    }
+    return size;
+}
+
+
+/** 完全な16ビット語だけをバイト交換する． */
+static inline void cmn_swap_16bit_words(uByte* data, size_t size)
+{
+    for (size_t i=0; i<size/2; i++) {
+        uByte first = data[2*i];
+        data[2*i] = data[2*i+1];
+        data[2*i+1] = first;
+    }
+}
+
+
+/** 16ビット画素をファイルのバイト順からホストのバイト順に変換する． */
+static inline void cmn_convert_16bit_pixels(CmnHead* hd, int little_endian)
+{
+    if (hd->depth==16 && little_endian!=is_little_endian()) {
+        cmn_swap_16bit_words(hd->grptr, hd->lsize);
+    }
+}
 
 /*
 typedef struct _CmnHead {

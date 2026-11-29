@@ -752,8 +752,8 @@ CmnHead  read_xxx_file(const char* fn)
 拡張read関数．色々なグラフィックファイルを読み込む．
 
 サポートしているデータ形式は, 
-@b COMMON, @b CT_DATA, @b CT_3DM, @b RAS_DATA, @b USERSET_DATA, @b ANY_DATA @n
-ただし, ANY_DATAは hd->bufと hd->bsizeのみ有効．
+@b COMMON, @b CT_DATA, @b CT_3DM, @b RAS_DATA．
+ユーザ指定形式のヘッダなしデータは read_user_data() を使う．
 
 @param  fn  読み込むを行うファイル名．
 
@@ -777,10 +777,9 @@ CmnHead  read_xxx_file(const char* fn)
         seek_cmn_payload(fp, &hd, FALSE)) {
         int result = read_cmn_block(fp, &hd.buf, hd.bsize);
         if (result==0) result = read_cmn_block(fp, &hd.grptr, hd.lsize);
-        if (result==0 && hd.bsize>0) ntoh_ar((sWord*)hd.buf, hd.bsize);
-        if (result==0 && hd.depth==16 && hd.lsize>0) {
-            sWord* pixels = (sWord*)hd.grptr;
-            for (unsigned int i=0; i<hd.lsize/2; i++) pixels[i] = ntohs(pixels[i]);
+        if (result==0) {
+            if (is_little_endian()) cmn_swap_16bit_words(hd.buf, hd.bsize);
+            cmn_convert_16bit_pixels(&hd, FALSE);
         }
         if (result<0) {
             free_CmnHead(&hd);
@@ -798,9 +797,9 @@ CmnHead  read_xxx_file(const char* fn)
     }
     
     hd = read_ct_data(fp);
-    if ((uint64_t)file_size(fn) != (uint64_t)hd.lsize+hd.bsize) {
-        hd.xsize = hd.ysize = hd.depth = 0;
-        hd = read_user_data(fp, &hd);
+    if (hd.kind!=HEADER_NONE && (uint64_t)file_size(fn)!=(uint64_t)hd.bsize+hd.lsize) {
+        free_CmnHead(&hd);
+        hd.xsize = JBXL_GRAPH_HEADER_ERROR;
     }
 
     fclose(fp);
@@ -876,79 +875,46 @@ CmnHead  read_user_data(FILE* fp, CmnHead* chd)
 
 オペレータ指定のヘッダ形式にしたがってグラフィックファイルを読み込む．
 
-ヘッダ形式のチェック（ファイルサイズの整合性など）は行わないので，
-それらは呼び出し側の責任となる．@n
-リトルエンディアン対応．
+正の画像寸法と画素深度から計算したデータ長が lsize と一致することを確認する．
+16ビット画素はホストのバイト順に変換する．
 
-@param  fp   読み込むを行うファイルのファイル識別子．
-@param  chd  読み込むファイルのヘッダ情報を入れた CmnHead.  kind, bsize, lsize 必須． 
+@param  fp   読み込むファイルのファイル識別子．
+@param  chd  USERSET_DATA の形式，画像寸法，画素深度，ヘッダ長とデータ長を指定する．
 
 @return 読み込んだグラフィックデータの共通ヘッダ．
-@retval HEADER_NONE @b kindメンバ: ヘッダ種別無し
-@retval JBXL_GRAPH_HEADER_ERROR @b xsizeメンバ: オペレータ指定のヘッダがない．
+@retval JBXL_GRAPH_HEADER_ERROR @b xsizeメンバ: ヘッダまたは画像寸法が不正．
 @retval JBXL_GRAPH_MEMORY_ERROR @b xsizeメンバ: メモリエラー．
-@retval JBXL_GRAPH_CANCEL @b xsizeメンバ: キャンセル．
-
-@bug 24ビット以上のエンディアン処理は未実装
+@retval JBXL_FILE_READ_ERROR @b xsizeメンバ: ヘッダまたは画素データの読み込みに失敗．
 */
 CmnHead  read_user_data(FILE* fp, CmnHead* chd)
 {
-    int  i;
     CmnHead hd;
-    size_t rs;
-    UNUSED(rs);
-
     init_CmnHead(&hd);
 
-    if (chd==NULL) {
+    if (fp==NULL || chd==NULL || (chd->kind&0x00ff)!=USERSET_DATA ||
+        chd->lsize==0 || chd->lsize!=cmn_image_data_size(chd)) {
         hd.xsize = JBXL_GRAPH_HEADER_ERROR;
         return hd;
     }
-    else if (!checkBit(chd->kind, USERSET_DATA)) {
-        hd.xsize = JBXL_GRAPH_HEADER_ERROR;
-        return hd;
-    }
-    hd = *chd;
 
-    // ヘッダ読み込み
-    fseek(fp, 0, 0);
-    hd.buf = (uByte*)malloc(hd.bsize);
-    if (hd.buf==NULL) {
-        init_CmnHead(&hd);
-        hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
-        return hd;
+    int result = JBXL_FILE_READ_ERROR;
+    if (fseek(fp, 0, SEEK_END)==0) {
+        long length = ftell(fp);
+        if (length>=0 && (uint64_t)length>=(uint64_t)chd->bsize+chd->lsize &&
+            fseek(fp, 0, SEEK_SET)==0) {
+            hd.entry = chd->entry;
+            result = read_cmn_block(fp, &hd.buf, hd.bsize);
+            if (result==0) result = read_cmn_block(fp, &hd.grptr, hd.lsize);
+            if (result==JBXL_GRAPH_HEADER_ERROR) result = JBXL_FILE_READ_ERROR;
+        }
     }
-    memset(hd.buf, 0, hd.bsize);
-    rs = fread((void*)hd.buf, hd.bsize, 1, fp);
-
-    hd.grptr = (uByte*)malloc(hd.lsize);
-    if (hd.grptr==NULL) {
+    if (result!=0) {
         free_CmnHead(&hd);
-        hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
+        hd.xsize = result;
         return hd;
     }
-    memset(hd.grptr, 0, hd.lsize);
 
-    fseek(fp, hd.bsize, 0);
-    rs = fread(hd.grptr, hd.lsize, 1, fp);
-    //int psize = hd.xsize*hd.ysize*((hd.depth+7)/8);
-    //for (int i=0; i<hd.zsize; i++) {
-    //    rs = fread(hd.grptr+i*psize, psize, 1, fp);
-    //}
-
-    if (is_little_endian()) {
-        if (hd.depth==16 && !checkBit(chd->kind, HAS_LENDIAN)) {
-            sWord* wptr = (sWord*)hd.grptr;
-            for (i=0; i<hd.xsize*hd.ysize*hd.zsize; i++) wptr[i] = ntohs(wptr[i]);
-        }
-    }
-    else {
-        if (hd.depth==16 && checkBit(chd->kind, HAS_LENDIAN)) {
-            uWord* wptr = (uWord*)hd.grptr;
-            for (i=0; i<hd.xsize*hd.ysize*hd.zsize; i++) wptr[i] = swaps(wptr[i]);
-        }
-    }
-
+    cmn_convert_16bit_pixels(&hd, checkBit(hd.kind, HAS_LENDIAN)!=0);
     return hd;
 }
 
@@ -1035,50 +1001,43 @@ CT_DATA形式のグラフィックファイルを読み込む．
 */
 CmnHead  read_ct_data(FILE* fp)
 {
-    int i;
     CTHead chd;
     CmnHead hd;
-    sWord *wptr;
-    size_t rs;
-    UNUSED(rs);
-
     init_CmnHead(&hd);
 
-    // ヘッダ読み込み
-    fseek(fp, 0, 0);
-    hd.bsize = 64;
-    rs = fread((void*)&chd, hd.bsize, 1, fp);
-    ntoh_st(&chd, 2);
+    int result = JBXL_FILE_READ_ERROR;
+    if (fp!=NULL && fseek(fp, 0, SEEK_END)==0) {
+        long length = ftell(fp);
+        if (length>=0 && fseek(fp, 0, SEEK_SET)==0 &&
+            fread(&chd, 1, sizeof(chd), fp)==sizeof(chd)) {
+            ntoh_st(&chd, 2);
+            hd.xsize = chd.xsize - chd.cutleft - chd.cutright;
+            hd.ysize = chd.ysize - chd.cutup - chd.cutdown;
+            hd.zsize = 1;
+            hd.depth = 16;
+            hd.bsize = sizeof(chd);
+            hd.lsize = cmn_image_data_size(&hd);
 
-    hd.xsize = chd.xsize - chd.cutleft - chd.cutright;
-    hd.ysize = chd.ysize - chd.cutup   - chd.cutdown;
-    hd.zsize = 1;
-    hd.depth = 16;
-    hd.lsize = hd.xsize*hd.ysize*(hd.depth/8);
-
-    hd.buf   = (uByte*)malloc(hd.bsize);
-    if (hd.buf==NULL) {
-        init_CmnHead(&hd);
-        hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
-        return hd;
+            if (hd.lsize==0) result = JBXL_GRAPH_HEADER_ERROR;
+            else if ((uint64_t)length>=(uint64_t)hd.bsize+hd.lsize) {
+                hd.buf = (uByte*)malloc(hd.bsize);
+                if (hd.buf==NULL) result = JBXL_GRAPH_MEMORY_ERROR;
+                else {
+                    memcpy(hd.buf, &chd, hd.bsize);
+                    result = read_cmn_block(fp, &hd.grptr, hd.lsize);
+                    if (result==JBXL_GRAPH_HEADER_ERROR) result = JBXL_FILE_READ_ERROR;
+                }
+            }
+        }
     }
-    hd.kind  = CT_DATA;
-    memcpy(hd.buf, &chd, hd.bsize);
 
-    hd.grptr = (uByte*)malloc(hd.lsize);
-    if (hd.grptr==NULL) {
+    if (result!=0) {
         free_CmnHead(&hd);
-        hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
+        hd.xsize = result;
         return hd;
     }
-    memset(hd.grptr, 0, hd.lsize);
-
-    fseek(fp, hd.bsize, 0);
-    rs = fread(hd.grptr, hd.lsize, 1, fp);
-
-    wptr = (sWord*)hd.grptr;
-    for (i=0; i<hd.xsize*hd.ysize; i++) wptr[i] = ntohs(wptr[i]);
-
+    hd.kind = CT_DATA;
+    cmn_convert_16bit_pixels(&hd, FALSE);
     return hd;
 }
 

@@ -612,7 +612,7 @@ tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
             // OFFSET
             else if (tree!=NULL && !strcasecmp(cmp, BVH_STR_OFFSET)) {
                 //
-                vector offset = {0};
+                vector offset = {0.0, 0.0, 0.0, 0.0};
                 tList* lt = list->next;
                 if (lt!=NULL) {
                     if (lt->ldat.key.buf!=NULL) offset.x = atof((char*)lt->ldat.key.buf);
