@@ -3,7 +3,7 @@
 @file     STL.cpp
 @author   Fumi.Iseki (C)
 
-@note バイナリ読み込みはリトルエンディアンの STL に対応する．
+@note バイナリ STL はリトルエンディアンで読み書きする．
 */
 
 #include "STL.h"
@@ -177,7 +177,7 @@ DllExport int  jbxl::writeSTLFile (char* fname, BREP_SOLID* solid, bool ascii)
     if (ascii) nn = writeSTLFileA(fname, solid);
     else       nn = writeSTLFileB(fname, solid);
 
-    if (nn<0) DEBUG_MODE PRINT_MESG("writeSTLFile: ファイルオープンエラー．\n");
+    if (nn<0) DEBUG_MODE PRINT_MESG("writeSTLFile: 書き込みに失敗．\n");
     return nn;
 }
 
@@ -197,7 +197,7 @@ DllExport int  jbxl::writeSTLFile (char* fname, BREP_SOLID_LIST solid_list, bool
     if (ascii) nn = writeSTLFileA(fname, solid_list);
     else       nn = writeSTLFileB(fname, solid_list);
 
-    if (nn<0) DEBUG_MODE PRINT_MESG("writeSTLFile: ファイルオープンエラー．\n");
+    if (nn<0) DEBUG_MODE PRINT_MESG("writeSTLFile: 書き込みに失敗．\n");
     return nn;
 }
 
@@ -279,47 +279,71 @@ DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
 }
 
 
+static void writeLittleUint32(unsigned char* bytes, uint32_t value)
+{
+    for (int i=0; i<4; i++) bytes[i] = (unsigned char)(value>>(8*i));
+}
+
+
+static bool writeBinarySTLHeader(FILE* fp, uint32_t count)
+{
+    unsigned char header[stlHeaderSize] = "STL Binary Data Program  by Fumi.Iseki";
+    writeLittleUint32(header+80, count);
+    return fwrite(header, 1, sizeof(header), fp)==sizeof(header);
+}
+
+
+static bool writeBinarySTLFacets(FILE* fp, BREP_SOLID* solid)
+{
+    static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559,
+                  "Binary STL requires IEEE 754 binary32 floats");
+    for (BREP_CONTOUR* contour : solid->contours) {
+        float values[12];
+        values[0] = (float)contour->normal.x;
+        values[1] = (float)contour->normal.y;
+        values[2] = (float)contour->normal.z;
+
+        BREP_WING* wing = contour->wing;
+        for (int i=0; i<3; i++) {
+            const Vector<double>& point = wing->vertex->point;
+            values[3*i+3] = (float)point.x;
+            values[3*i+4] = (float)point.y;
+            values[3*i+5] = (float)point.z;
+            wing = wing->next;
+        }
+
+        unsigned char facet[stlFacetSize] = {};
+        for (int i=0; i<12; i++) {
+            uint32_t bits;
+            memcpy(&bits, &values[i], sizeof(bits));
+            writeLittleUint32(facet+4*i, bits);
+        }
+        if (fwrite(facet, 1, sizeof(facet), fp)!=sizeof(facet)) return false;
+    }
+    return true;
+}
+
+
+static const uint64_t stlWriteMaxCount = Min((uint64_t)INT_MAX, (uint64_t)UINT32_MAX);
+
+
 /**
 int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
 
-BREP_SOLID のデータをバイナリ形式の STLファイルとして書き込む
+BREP_SOLID のデータをバイナリ形式の STLファイルとして書き込む．
+成功時は面数，入出力エラーまたは表現範囲を超える面数の場合は -1 を返す．
 */
 DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
 {
-    FILE* fp;
-    int   fno;
-    char  message[80]="STL Binary Data Program  by Fumi.Iseki";
-    STLData  stldata = {};
+    size_t count = solid->contours.size();
+    if (count>stlWriteMaxCount) return -1;
 
-    fp = fopen(fname, "wb");
-    if (fp==NULL) {
-        PRINT_MESG("JBXL::writeSTLFileB: ERROR: Solid file open Error! (%s)\n", fname);
-        return -1;
-    }
+    FILE* fp = fopen(fname, "wb");
+    if (fp==NULL) return -1;
 
-    fno = (int)solid->contours.size();
-    fwrite(message, 80, 1, fp);
-    fwrite(&fno, 4, 1, fp);
-
-    BREP_CONTOUR_LIST::iterator icon;
-    for (icon=solid->contours.begin(); icon!=solid->contours.end(); icon++){
-        stldata.vect[0] = (float)(*icon)->normal.x;
-        stldata.vect[1] = (float)(*icon)->normal.y;
-        stldata.vect[2] = (float)(*icon)->normal.z;
-
-        BREP_WING* wing = (*icon)->wing;
-        for (int i=0; i<3; i++) {
-            Vector<double> vect = wing->vertex->point;
-            stldata.vect[3*i+3] = (float)vect.x;
-            stldata.vect[3*i+4] = (float)vect.y;
-            stldata.vect[3*i+5] = (float)vect.z;
-            wing = wing->next;
-        }
-        fwrite(&stldata, 50, 1, fp);
-    }
-    fclose(fp);
-
-    return fno;
+    bool ok = writeBinarySTLHeader(fp, (uint32_t)count) && writeBinarySTLFacets(fp, solid);
+    if (fclose(fp)!=0) ok = false;
+    return ok ? (int)count : -1;
 }
 
 
@@ -368,53 +392,29 @@ DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID_LIST solid_list)
 
 
 /**
-DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID_LIST solidi_list)
+int  jbxl::writeSTLFileB(char* fname, BREP_SOLID_LIST solid_list)
 
-BREP_SOLID のデータをバイナリ形式の STLファイルとして書き込む
+全ソリッドを1つのバイナリ STLファイルとして書き込む．
+成功時は面数，入出力エラーまたは表現範囲を超える面数の場合は -1 を返す．
 */
 DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID_LIST solid_list)
 {
-    FILE* fp;
-    int   fno = 0;
-    char  message[80]="STL Binary Data Program  by Fumi.Iseki";
-    STLData  stldata = {};
-
-    fp = fopen(fname, "wb");
-    if (fp==NULL) {
-        PRINT_MESG("JBXL::writeSTLFileB: ERROR: Solid list file open Error! (%s)\n", fname);
-        return -1;
+    uint64_t count = 0;
+    for (BREP_SOLID* solid : solid_list) {
+        if (solid->contours.size()>stlWriteMaxCount-count) return -1;
+        count += solid->contours.size();
     }
 
-    BREP_SOLID_LIST::iterator isolid;
-    for (isolid=solid_list.begin(); isolid!=solid_list.end(); isolid++){
-        fno += (int)((*isolid)->contours.size());
+    FILE* fp = fopen(fname, "wb");
+    if (fp==NULL) return -1;
+
+    bool ok = writeBinarySTLHeader(fp, (uint32_t)count);
+    for (BREP_SOLID* solid : solid_list) {
+        if (!ok) break;
+        ok = writeBinarySTLFacets(fp, solid);
     }
-    fwrite(message, 80, 1, fp);
-    fwrite(&fno, 4, 1, fp);
-
-    //
-    for (isolid=solid_list.begin(); isolid!=solid_list.end(); isolid++){
-        //
-        BREP_CONTOUR_LIST::iterator icon;
-        for (icon=(*isolid)->contours.begin(); icon!=(*isolid)->contours.end(); icon++){
-            stldata.vect[0] = (float)(*icon)->normal.x;
-            stldata.vect[1] = (float)(*icon)->normal.y;
-            stldata.vect[2] = (float)(*icon)->normal.z;
-
-            BREP_WING* wing = (*icon)->wing;
-            for (int i=0; i<3; i++) {
-                Vector<double> vect = wing->vertex->point;
-                stldata.vect[3*i+3] = (float)vect.x;
-                stldata.vect[3*i+4] = (float)vect.y;
-                stldata.vect[3*i+5] = (float)vect.z;
-                wing = wing->next;
-            }
-            fwrite(&stldata, 50, 1, fp);
-        }
-    }
-    fclose(fp);
-
-    return fno;
+    if (fclose(fp)!=0) ok = false;
+    return ok ? (int)count : -1;
 }
 
 
