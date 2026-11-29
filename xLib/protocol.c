@@ -57,6 +57,7 @@ Buffer  restore_protocol_header(tList* list, char* deli, int mode, int* hdsz)
     if (hdsz!=NULL) *hdsz = 0;
     if (list==NULL || deli==NULL) return init_Buffer();
 
+    int headers;
     Buffer buf = make_Buffer(RECVBUFSZ);
     if (buf.buf==NULL) return buf;
     for (; list!=NULL; list=list->next) {
@@ -79,7 +80,7 @@ Buffer  restore_protocol_header(tList* list, char* deli, int mode, int* hdsz)
         if (cat_s2Buffer("\r\n", &buf)<0) goto failed;
     }
     if (buf.vldsz>0 && cat_s2Buffer("\r\n", &buf)<0) goto failed;
-    int headers = buf.vldsz;
+    headers = buf.vldsz;
 
     if (mode==ON) {
         for (; list!=NULL; list=list->next) {

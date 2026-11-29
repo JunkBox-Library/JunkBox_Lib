@@ -20,6 +20,7 @@ AM_CXXFLAGS = $(AM_CFLAGS)
 lib_LIBRARIES = libgraphpp.a 
 
 libgraphpp_a_SOURCES = $(SRC)
+$(libgraphpp_a_OBJECTS): | gheader.c
 
 
 all:

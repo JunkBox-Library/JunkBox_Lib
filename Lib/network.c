@@ -1561,7 +1561,7 @@ struct sockaddr*  make_sockaddr_bynum(unsigned char* addr, int port, int family)
     if (addr==NULL) return NULL;
 
     if (family==AF_INET6) {
-        struct sockaddr_in6* sa = calloc(1, sizeof(*sa));
+        struct sockaddr_in6* sa = (struct sockaddr_in6*)calloc(1, sizeof(*sa));
         if (sa==NULL) return NULL;
         sa->sin6_family = AF_INET6;
         sa->sin6_port = htons(port);
@@ -1569,7 +1569,7 @@ struct sockaddr*  make_sockaddr_bynum(unsigned char* addr, int port, int family)
         return (struct sockaddr*)sa;
     }
 
-    struct sockaddr_in* sa = calloc(1, sizeof(*sa));
+    struct sockaddr_in* sa = (struct sockaddr_in*)calloc(1, sizeof(*sa));
     if (sa==NULL) return NULL;
     sa->sin_family = AF_INET;
     sa->sin_port = htons(port);
@@ -1800,7 +1800,8 @@ unsigned char*  get_ipaddr_byname_num(const char* hostname, int family)
     if (hostname==NULL) return NULL;
     if (family!=AF_INET6) family = AF_INET;
 
-    struct addrinfo hints = {0};
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
     struct addrinfo* address;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_family = family;
@@ -1818,7 +1819,7 @@ unsigned char*  get_ipaddr_byname_num(const char* hostname, int family)
         binary = &sa->sin_addr;
         size = sizeof(sa->sin_addr);
     }
-    unsigned char* result = malloc(size);
+    unsigned char* result = (unsigned char*)malloc(size);
     if (result!=NULL) memcpy(result, binary, size);
     freeaddrinfo(address);
     return result;
@@ -2040,7 +2041,8 @@ char*  _get_localip_bydest(const char* dest, int family)
 {
     if (family!=AF_INET && family!=AF_INET6) family = AF_UNSPEC;
 
-    struct addrinfo hints = {0};
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
     struct addrinfo* remote;
     hints.ai_family = family;
     hints.ai_flags = AI_PASSIVE;
@@ -2071,7 +2073,7 @@ char*  _get_localip_bydest(const char* dest, int family)
         binary = &((struct sockaddr_in*)&local)->sin_addr;
         size = LEN_IPADDR;
     }
-    char* result = malloc(size);
+    char* result = (char*)malloc(size);
     if (result!=NULL && inet_ntop(local.ss_family, binary, result, size)==NULL) {
         free(result);
         return NULL;

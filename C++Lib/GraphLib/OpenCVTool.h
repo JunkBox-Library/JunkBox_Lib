@@ -172,33 +172,18 @@ template <typename R, typename T>  cv::Mat  copyMSGraph2CvMat(MSGraph<T>* vp)
 /**
 template <typename T>  MSGraph<T>*  getMSGraphFromCvMat(cv::Mat mat)
 
-MSGraph<T> から OpenCV用の Matデータを作り出す．
+OpenCV の Mat から MSGraph<T> を作る．
+対象は 2次元または3次元で，チャンネル数が1または3の Mat．
+入力の深度は CV_8U，CV_8S，CV_16U，CV_16S，CV_32S に対応する．
 
-T を cv::Mat の型と合わせるのは，呼び出し側の責任．
-cv::Matの型と（長さなどが）合わない型Tを指定した場合，戻り値のデータ内容は保障されない．
-
-Mat のチャンネル数は 1と 3のみをサポート. 浮動小数点の depth（CV_32F, CV_64F）は変換できない．@n
-T は uByte, sByte, uWord, sWord または unsigned int を指定する．
+1チャンネルの場合は各要素を T にキャストする．3チャンネルの場合は
+BGR 順とし，T が1バイトなら3成分の平均，2バイトなら RGB16，
+それ以外なら ABGR 形式に変換する．
 
 @param  mat    元のMatデータ
-@return MSGraph<>データ．失敗した場合は NULL
-
-@attention
-cv::imread()関数の戻り値のチャンネル数は通常3(RGB)となるので，モノクロデータを imread()関数で
-読み込で，uWordのデータに変換するには場合は以下のようにする．
-@code
-    cv::Mat src_img = cv::imread("suba.ras");
-    MSGraph<uByte>* zp = getMSGraphFromCvMat<uByte>(src_img); // <uWord> にすると精度が落ちる
-    xp = new MSGraph<sWord>();
-    copy_MSGraph(*zp, *xp);
-    delete(zp);
-
-または
-
-    cv::Mat gray, src_img = cv::imread("suba.ras");
-    cv::cvtColor(src_img, gray, CV_BGR2GRAY);
-    xp = getMSGraphFromCvMat<sWord>(gray);
-@endcode
+@return MSGraph<T> へのポインタ．未対応の入力では NULL．
+        画像領域の確保に失敗した場合は，gp が NULL のオブジェクトを返すことがある．
+        呼び出し側で画像領域を free() してからオブジェクトを delete する．
 */
 template <typename T>  MSGraph<T>*  getMSGraphFromCvMat(cv::Mat mat)
 {
@@ -341,9 +326,7 @@ template <typename T, typename R>  MSGraph<T>*  _getMSGraph_CvMat_C3(cv::Mat mat
                 for (int j=0; j<vp->ys; j++) {
                     R* src = mat.ptr<R>(k, j);
                     T* dst = &(vp->gp[j*vp->xs + kk]);
-                    for (int i=0; i<vp->xs; i++) {
-                        _linecopy_MAT2MSG_C3(src, dst, vp->xs, tsz);
-                    }
+                    _linecopy_MAT2MSG_C3(src, dst, vp->xs, tsz);
                 }
             }
             vp->color = _linecopy_MAT2MSG_C3((R*)NULL, (T*)NULL, 0, tsz);       // return color only

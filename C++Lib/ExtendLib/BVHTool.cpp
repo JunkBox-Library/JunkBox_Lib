@@ -6,6 +6,9 @@
 
 #include  "BVHTool.h"
 
+#include  <cmath>
+#include  <string>
+
 
 using namespace jbxl;
 
@@ -31,7 +34,7 @@ void  CBVHTool::init()
     state       = 0;    // データの状態
     
     hierarchy   = NULL; // 関節部のツリーデータへのポインタ．上記参照．
-    motion      = NULL; // MOTION データへのポインタ joint_num*frame_num
+    motion      = NULL; // MOTION データへのポインタ channels*frame_num
     offset      = NULL; // 関節のOFFSET
     //
     channel_num = NULL;
@@ -44,6 +47,7 @@ void  CBVHTool::init()
 
 void  CBVHTool::free_data(void)
 {
+    clear_data();
     state       = 0;
     joint_num   = 0;
     channels    = 0;
@@ -63,8 +67,6 @@ void  CBVHTool::free_data(void)
         free(offset);
         offset = NULL;
     }
-
-    clear_data();
 }
 
 
@@ -147,6 +149,7 @@ BOOL  CBVHTool::readFile(char* fname)
     if (fp==NULL) return FALSE;
 
     BOOL ret = readBVH(fp);
+    fclose(fp);
 
     return ret;
 }
@@ -160,12 +163,16 @@ BOOL  CBVHTool::readBVH(FILE* fp)
     state = BVH_ERR_FAIL_OP;
     BVHData* ptr = bvh_read_data(fp);
     if (ptr==NULL) return FALSE;
-    if (ptr->state!=0) {
+    if (ptr->state!=JBXL_NORMAL && ptr->state!=0) {
+        state = ptr->state;
         del_BVHData(&ptr);
         return FALSE;
     }
-    //
+
+    free_data();
     copy_bvh_data(ptr);
+    free(ptr);
+    state = 0;
     get_bvh_params();
 
     return TRUE;
@@ -189,10 +196,10 @@ BOOL  CBVHTool::writeFile(char* fname)
 /**
 BOOL  CBVHTool::writeMultiFile(char* fname, int sec, int space)
 
-sec秒区切りで．BVHファイルを出力する．のりしろ(フレーム数)付き．
+BVHをフレーム境界で分割して出力する．のりしろを指定すると出力時間は sec を超えることがある．
 
-@param fname  出力ファイル名のベース．fname_00 〜 fname_99 のファイルが出力される．
-@param sec    1ファイルの最大再生時間（秒）．
+@param fname  出力ファイル名のベース．拡張子の前に _00 から番号を付ける（最大99ファイル）．
+@param sec    のりしろを除いた分割時間（秒）．
 @param space  のりしろのフレーム数．
 @retval TRUE  成功
 @retval FALSE 失敗
@@ -202,68 +209,55 @@ BOOL  CBVHTool::writeMultiFile(char* fname, int sec, int space)
     state = BVH_ERR_INVLD_ARGS;
     if (fname==NULL || fname[0]=='\0') return FALSE;
 
-    int echfrm = (int)(sec/frame_time);         // 1ファイルのフレーム数
-    int num = (frame_num + echfrm - 1)/echfrm;  // 出力ファイルの数
-    if (num==0 || num>99) return FALSE;
+    if (sec<=0 || space<0 || frame_num<=0 || !std::isfinite(frame_time) || frame_time<=0.0) return FALSE;
+
+    double framesPerPart = sec/frame_time;
+    if (framesPerPart<1.0) return FALSE;
+    int echfrm = framesPerPart>=frame_num ? frame_num : (int)framesPerPart;
+    int num = 1 + (frame_num - 1)/echfrm;
+    if (num>99) return FALSE;
 
     //
-    char* fn = dup_str(fname);
-    char* et = get_file_extension(fn);
-    if (et!=NULL) et[-1] = '\0';
+    if (hierarchy==NULL || motion==NULL || channel_num==NULL || channels<=0) return FALSE;
 
-    Buffer format = make_Buffer_bystr(fn);
-    cat_s2Buffer("_%02d", &format);
-    if (et!=NULL) {
-        cat_s2Buffer(".", &format);
-        cat_s2Buffer(et,  &format);
-    }
-    ::free(fn);
+    const std::string path(fname);
+    const size_t dot = path.find_last_of('.');
+    const size_t separator = path.find_last_of("/\\");
+    const size_t ext = dot!=std::string::npos && (separator==std::string::npos || dot>separator)
+                     ? dot : path.size();
+    const std::string base = path.substr(0, ext);
+    const std::string suffix = path.substr(ext);
 
-    //
     state = 0;
     BVHData bvh_data = setback_bvh_data();
 
     for (int i=0; i<num; i++) {
         //
+        char number[4] = {'_', (char)('0' + i/10), (char)('0' + i%10), '\0'};
+        const std::string output = base + number + suffix;
         int outfrm = i*echfrm;                          // 今まで出力した有効フレーム数
 
-        if (i==num-1) {
-            bvh_data.frame_num = frame_num - outfrm;    // 残りのフレーム数．のりしろは使用しない．
-        }
-        else if (i==num-2) {
-            if ((num-1)*echfrm + space > frame_num) {   // のりしろが大きすぎる
-                space = frame_num - (num-1)*echfrm;
+        int available = frame_num - outfrm;
+        int partFrames = Min(echfrm, available);
+        bvh_data.frame_num = partFrames + Min(space, available - partFrames);
+        bvh_data.motion = motion + (size_t)outfrm*channels;
+
+        double root[6];
+        bool adjustRoot = i!=0 && space>0 && channel_num[0]==6;
+        if (i!=0 && space>0) {
+            bvh_data.frame_num++;
+            bvh_data.motion -= channels;
+            if (adjustRoot) {
+                memcpy(root, bvh_data.motion, sizeof(root));
+                memcpy(bvh_data.motion, motion, 3*sizeof(double));
+                memset(bvh_data.motion + 3, 0, 3*sizeof(double));
             }
-            bvh_data.frame_num = echfrm + space;
-        }
-        else {
-            bvh_data.frame_num = echfrm + space;
         }
 
-        if (i!=0 && space>0) {
-            bvh_data.frame_num++;                               //
-            bvh_data.motion = &(motion[(outfrm-1)*channels]);   // -1: のりしろ
-            if (channel_num[0]==6) {                            // ROOT のチャンネル数
-                bvh_data.motion[0] = motion[0];
-                bvh_data.motion[1] = motion[1];
-                bvh_data.motion[2] = motion[2];
-                bvh_data.motion[3] = 0.0;
-                bvh_data.motion[4] = 0.0;
-                bvh_data.motion[5] = 0.0;
-            }
-        }
-        else {
-            bvh_data.motion = &(motion[outfrm*channels]);
-        }
-        
-        //
-        char* fn = numbering_name((char*)format.buf, i);
-        state = bvh_write_file(fn, &bvh_data);
-        free(fn);
+        state = bvh_write_file(output.c_str(), &bvh_data);
+        if (adjustRoot) memcpy(bvh_data.motion, root, sizeof(root));
         if (state!=0) break;
     }
-    
-    free_Buffer(&format);
     
     if (state!=0) return FALSE;
     return TRUE;

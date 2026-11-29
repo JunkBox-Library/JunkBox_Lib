@@ -33,7 +33,7 @@ public:
 //    int           state;            // データの状態
     
 //    tTree*        hierarchy;        // ジョイント部のツリーデータへのポインタ．上記参照．
-//    double*       otion;            // MOTION データへのポインタ joint_num*frame_num
+//    double*       motion;            // MOTION データへのポインタ channels*frame_num
 //    vector*       offset;           // ジョイントのOFFSET
 
 //    Buffer*       joint_name;       // ジョイントの名前の配列

@@ -277,8 +277,9 @@ DllExport void  jbxl::DeleteShortageWings(BREP_SOLID* solid)
 /**
 void  jbxl::FillShortageWings(BREP_SOLID* solid, int method, bool mode)
 
-足りないContourを補充する（全ての不足Contourが無くなるか，補充不可能になるまで）．@n
-Contours List, Wings List, SohrtageWins Listの内容は保障される．
+不足している Contour の補充を繰り返す．不足 Wing が1個以下になるか，
+補充が進まなくなるか，反復回数が上限に達すると終了する．
+各反復後に ShortageWings List を作り直す．
 
 @par 要求データ
 - ShortageWings List．CreateShortageWingsList()で作成しても良い

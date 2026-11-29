@@ -46,7 +46,7 @@ public:
     void   initComponents(void) { initScale(); initRotation(); initShift();}
 
     void   set(Vector<T> s, Quaternion<T> q, Vector<T> t) { scale = s; shift = t, rotate = q; computeMatrix();}
-    void   free(void) { initComponents(); matrix.free();  _changed_matrix = false; computeMatrix();}
+    void   free(void) { initComponents(); matrix.free(); _changed_matrix = false; _changed_components = false;}
     void   clear(void){ initComponents(); matrix.clear(); _changed_matrix = false; computeMatrix();}
     void   dup(AffineTrans a);
     AffineTrans<T>  dup(void);
@@ -80,7 +80,7 @@ public:
     void   addRotation(T s, T x, T y, T z) { Quaternion<T> q(s, x, y, z); rotate = q*rotate; _changed_components = true;}
 
     void   addShift(Vector<T> v) { shift = shift + v; _changed_components = true;}
-    void   addScale(Vector<T> v) { scale = shift + v; _changed_components = true;}
+    void   addScale(Vector<T> v) { addScale(v.x, v.y, v.z);}
     void   addRotation(Quaternion<T> q) { rotate = q*rotate; _changed_components = true;}
 
     void   setMatrix(int i, int j, T v) { matrix.element(i, j) = v; _changed_matrix = true;}
@@ -206,8 +206,8 @@ template <typename T>  AffineTrans<T> AffineTrans<T>::dup(void)
 }
 
 
-// 3x3 の回転行列を得る
-// Matrix が計算されていること．
+// 有効な変換行列から左上の 3x3（回転とスケールを含む）を取り出す．
+// 変換行列が無効なら，回転コンポーネントから回転行列を作る．
 template <typename T> Matrix<T>  AffineTrans<T>::getRotationMatrix(void)
 {
     Matrix<T> mt;
@@ -342,7 +342,9 @@ template <typename T> void   AffineTrans<T>::computeMatrix(bool with_scale)
     }
     
     matrix.clear();
-    Matrix<T> mt = rotate.getRotMatrix()*sz;
+    Matrix<T> rotation = rotate.getRotMatrix();
+    Matrix<T> mt = rotation*sz;
+    rotation.free();
     for (int j=1; j<=3; j++) { 
         for (int i=1; i<=3; i++) { 
             matrix.element(i, j) = mt.element(i, j);
@@ -382,7 +384,7 @@ template <typename T> void   AffineTrans<T>::computeComponents(void)
     sx = (T)sqrt(sx); 
     sy = (T)sqrt(sy); 
     sz = (T)sqrt(sz); 
-    if (!isNormal()) return;
+    if (sx<JBXL_EPS || sy<JBXL_EPS || sz<JBXL_EPS) return;
     scale.set(sx, sy, sz);
 
     //

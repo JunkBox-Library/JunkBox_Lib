@@ -268,7 +268,7 @@ matrix  make_matrix(int n, int* sz)
 */
 matrix  make_matrix(int n, int* sz)
 {
-    matrix a = {0};
+    matrix a = {0, 0, NULL, NULL};
     int count = matrix_element_count(n, sz);
     if (count<0 || (size_t)count>SIZE_MAX/sizeof(double)) return a;
 
@@ -306,7 +306,7 @@ imatrix  make_imatrix(int n, int* sz)
 */
 imatrix  make_imatrix(int n, int* sz)
 {
-    imatrix a = {0};
+    imatrix a = {0, 0, NULL, NULL};
     int count = matrix_element_count(n, sz);
     if (count<0 || (size_t)count>SIZE_MAX/sizeof(int)) return a;
 

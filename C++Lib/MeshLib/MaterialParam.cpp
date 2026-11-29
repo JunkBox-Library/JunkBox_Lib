@@ -356,8 +356,8 @@ void  MaterialParam::printParam(FILE* fp)
 マテリアルの各パラメータを Base64で文字列化する．ただし '/' はファイル名として使用できないので，cc に変換される．@n
 戻りポインタは free する必要がある．
 
-@param obj オブジェクトの種類を示す任意の一文字
-@return マテリアルの各パラメータをBase64で文字列化したデータへのポインタ．33Byte (32Byte+0x00). 要 free
+@param cc Base64 文字列中の / を置き換える文字
+@return マテリアルの各パラメータをBase64で文字列化したデータへのポインタ．33バイト（32文字と終端の NUL）．失敗時は NULL．
 */
 char*  MaterialParam::getBase64Params(unsigned char cc)
 {

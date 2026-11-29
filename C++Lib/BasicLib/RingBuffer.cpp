@@ -25,7 +25,8 @@ void  CRingBuffer::init_data(void)
 
 BOOL  CRingBuffer::init(int ring_size, int data_size)
 {
-    init_data();
+    if (ring_size<=0 || data_size<=0) return FALSE;
+    this->free();
 
     buf = (void**)malloc(ring_size*sizeof(void*));
     if (buf==NULL) return FALSE;
@@ -95,35 +96,33 @@ void* CRingBuffer::get(void)
 }
 
 
-void* CRingBuffer::get(int pos)
+int CRingBuffer::relativeIndex(int pos) const
 {
-    pos = epoint + pos;
-    if (pos<0) pos = bufsz + pos % bufsz;
-    else       pos = pos % bufsz;
-
-    return buf[pos];
+    int index = (int)(((long long)epoint + pos)%bufsz);
+    return index<0 ? index + bufsz : index;
 }
 
 
-void  CRingBuffer::put(void* ptr)
+void* CRingBuffer::get(int pos)
 {
+    if (!enable) return NULL;
+    return buf[relativeIndex(pos)];
+}
+
+
+void CRingBuffer::put(void* ptr)
+{
+    if (!enable || ptr==NULL) return;
     memcpy(buf[epoint], ptr, datasz);
     epoint++;
     if (epoint==bufsz) epoint = 0;
-    if (datano<bufsz)  datano++;
-
-    return;
+    if (datano<bufsz) datano++;
+    else spoint = epoint;
 }
 
 
-void  CRingBuffer::put(void* ptr, int pos)
+void CRingBuffer::put(void* ptr, int pos)
 {
-    pos = epoint + pos;
-    if (pos<0) pos = bufsz + pos % bufsz;
-    else       pos = pos % bufsz;
-
-    memcpy(buf[pos], ptr, datasz);
-
-    return;
+    if (!enable || ptr==NULL) return;
+    memcpy(buf[relativeIndex(pos)], ptr, datasz);
 }
-

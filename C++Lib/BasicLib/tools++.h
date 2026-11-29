@@ -132,7 +132,7 @@ ArrayParam<T> のコピーを作る．
 既に何かデータが入っている場合は, del を trueにする．
 メモリ確保直後（_value の値が不定）の場合に del を trueにすると，セグメンテーションエラーを起こす．
 
-@param  param  コピーするデータ．
+@param  a      コピー元のデータ．
 @param  del    最初にデータを free()するか？　true: 最初に free()する（デフォルト），false: free() しない．
 */
 template <typename T> void ArrayParam<T>::dup(ArrayParam<T> a, bool del)

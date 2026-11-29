@@ -1028,6 +1028,7 @@ int read_http_chunks(int sock, void* context, http_chunk_reader read_chunk, Buff
     Buffer pending = init_Buffer();
     Buffer received = make_Buffer(RECVBUFSZ);
     int result = JBXL_MALLOC_ERROR;
+    int total = 0;
     if (received.buf==NULL) return result;
     if (buf->vldsz>0) {
         result = cat_Buffer(buf, &pending);
@@ -1035,7 +1036,6 @@ int read_http_chunks(int sock, void* context, http_chunk_reader read_chunk, Buff
     }
     if (buf->buf!=NULL) clear_Buffer(buf);
 
-    int total = 0;
     for (;;) {
         int available = pending.vldsz>0 ? pending.vldsz : 0;
         int header = 0;

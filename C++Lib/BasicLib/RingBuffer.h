@@ -17,7 +17,7 @@ class CRingBuffer
 {
 public:
     CRingBuffer(void) { init_data();}
-    CRingBuffer(int rsz, int dsz) { init(rsz, dsz);}
+    CRingBuffer(int rsz, int dsz) { init_data(); init(rsz, dsz);}
     virtual ~CRingBuffer(void)  { free();}
 
 protected:
@@ -35,16 +35,17 @@ public:
 
 protected:
     void    init_data(void);
+    int     relativeIndex(int pos) const;
 
 public:
     BOOL    init(int ring_size, int data_size);
     void    free(void);
     void    clear(void);
 
-    void*   get(void);
-    void*   get(int pos);
-    void    put(void* ptr);
-    void    put(void* ptr, int pos);
+    void*   get(void);               // 最古の未読データを取り出す．空なら NULL．
+    void*   get(int pos);            // 次の書き込み位置からの相対位置を参照する．
+    void    put(void* ptr);          // 末尾に追加する．満杯なら最古のデータを上書きする．
+    void    put(void* ptr, int pos); // 相対位置に書き込む．読み書き位置や件数は進めない．
 };
 
 

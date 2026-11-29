@@ -5,7 +5,8 @@ all: $(SUBJ)
 
 
 all-basic:
-	(cd BasicLib && make)
+	$(MAKE) -C BasicLib/Lib
+	$(MAKE) -C BasicLib
 
 all-math: all-basic
 	(cd MathLib && make)
@@ -17,7 +18,8 @@ all-brep: all-basic all-math
 	(cd BREPLib && make)
 
 all-extend: all-basic all-math all-brep
-	(cd ExtendLib && make)
+	$(MAKE) -C ExtendLib/xLib
+	$(MAKE) -C ExtendLib
 
 all-mesh: all-basic all-math all-brep all-graph all-extend 
 	(cd MeshLib && make)

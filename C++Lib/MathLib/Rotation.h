@@ -10,6 +10,9 @@
 #include  "Matrix++.h"
 #include  "Vector.h"
 
+#include  <cmath>
+#include  <limits>
+
 
 //
 namespace  jbxl {
@@ -21,7 +24,8 @@ namespace  jbxl {
 
 template <typename T> class  DllExport Quaternion;
 
-// Q -> E
+// Q -> E: vct を渡す場合は，2要素以上の書き込み可能な配列を指定する．
+// 成功時は vct[0] に戻り値と同じ第1解，vct[1] に第2解を格納する．
 template <typename T> Vector<T>  Quaternion2ExtEulerXYZ(Quaternion<T> qut, Vector<T>* vct=NULL);
 template <typename T> Vector<T>  Quaternion2ExtEulerZYX(Quaternion<T> qut, Vector<T>* vct=NULL);
 template <typename T> Vector<T>  Quaternion2ExtEulerXZY(Quaternion<T> qut, Vector<T>* vct=NULL);
@@ -439,7 +443,7 @@ template <typename T> void  Quaternion<T>::setExtEulerZXY(Vector<T> e)
 
 /**
 ベクトルを回転させる場合の回転行列を求める．
-座標軸の回転の場合は共役クォータニオンで計算する．
+同じ回転を座標軸の回転として扱うには，共役クォータニオンの getRotMatrix() を呼ぶ．
 
 */
 template <typename T> Matrix<T>  Quaternion<T>::getRotMatrix()
@@ -652,6 +656,7 @@ template <typename T> Matrix<T>  ExtEulerYXZ2RotMatrix(Vector<T> eul)
 
 
 // Rotation Matrix Elements -> ExtEuler
+// vct の出力規約は Quaternion2ExtEuler と同じ．
 //
 template <typename T> Vector<T>  RotMatrixElements2ExtEulerXYZ(T m11, T m12, T m13, T m21, T m31, T m32, T m33, Vector<T>* vct=NULL)
 {
@@ -659,10 +664,13 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerXYZ(T m11, T m12, T m
     Vector<T> ev[2];
     T arctang;
 
-    if (m31<-(T)1.0 || m31>(T)1.0) return eul;
+    const T roundoff = (T)4.0 * std::numeric_limits<T>::epsilon();
+    if (!std::isfinite(m31) || Xabs(m31) > (T)1.0 + roundoff) return eul;
 
-    if ((T)1.0-m31<(T)Zero_Eps || (T)1.0+m31<(T)Zero_Eps) {
-        if ((T)1.0-m31<Zero_Eps) {              // m31==1.0
+    // These two entries retain the cosine even when the sine rounds to ±1.
+    const T middleCos = (T)std::hypot(m32, m33);
+    if (middleCos <= Zero_Eps || middleCos <= roundoff) {
+        if (m31 > (T)0.0) {              // m31==1.0
             ev[0].y = ev[1].y = -(T)PI_DIV2;
             ev[0].z = (T)0.0;
             ev[1].z = (T)PI_DIV2;
@@ -681,16 +689,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerXYZ(T m11, T m12, T m
     }
 
     else {
-        ev[0].y = -(T)asin(m31); 
+        ev[0].y = (T)std::atan2(-m31, middleCos);
         if (ev[0].y>=(T)0.0) ev[1].y =   (T)PI - ev[0].y;    // 別解
         else                   ev[1].y = - (T)PI - ev[0].y;
 
-        T cy1 = (T)cos(ev[0].y);
-        T cy2 = (T)cos(ev[1].y);
-        if (Xabs(cy1)<(T)Zero_Eps || Xabs(cy2)<(T)Zero_Eps) return eul;
-
-        ev[0].x = (T)atan2(m32/cy1, m33/cy1);
-        ev[0].z = (T)atan2(m21/cy1, m11/cy1);
+        ev[0].x = (T)atan2(m32, m33);
+        ev[0].z = (T)atan2(m21, m11);
 
         if (ev[0].x>=(T)0.0) ev[1].x = ev[0].x - (T)PI;
         else                 ev[1].x = ev[0].x + (T)PI;
@@ -716,10 +720,13 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerZYX(T m11, T m12, T m
     Vector<T> ev[2];
     T arctang;
 
-    if (m13<-(T)1.0 || m13>(T)1.0) return eul;
+    const T roundoff = (T)4.0 * std::numeric_limits<T>::epsilon();
+    if (!std::isfinite(m13) || Xabs(m13) > (T)1.0 + roundoff) return eul;
 
-    if ((T)1.0-m13<(T)Zero_Eps || (T)1.0+m13<(T)Zero_Eps) {    
-        if ((T)1.0-m13<(T)Zero_Eps) {           // m13==1.0
+    // These two entries retain the cosine even when the sine rounds to ±1.
+    const T middleCos = (T)std::hypot(m23, m33);
+    if (middleCos <= Zero_Eps || middleCos <= roundoff) {
+        if (m13 > (T)0.0) {           // m13==1.0
             ev[0].y = ev[1].y = (T)PI_DIV2;
             ev[0].z = (T)0.0;
             ev[1].z = (T)PI_DIV2;
@@ -738,16 +745,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerZYX(T m11, T m12, T m
     }
 
     else {
-        ev[0].y = (T)asin(m13); 
+        ev[0].y = (T)std::atan2(m13, middleCos);
         if (ev[0].y>=0.0) ev[1].y =  (T)PI - ev[0].y;
         else              ev[1].y = -(T)PI - ev[0].y;
 
-        T cy1 = (T)cos(ev[0].y);
-        T cy2 = (T)cos(ev[1].y);
-        if (Xabs(cy1)<Zero_Eps || Xabs(cy2)<Zero_Eps) return eul;
-
-        ev[0].x = atan2(-m23/cy1, m33/cy1);
-        ev[0].z = atan2(-m12/cy1, m11/cy1);
+        ev[0].x = atan2(-m23, m33);
+        ev[0].z = atan2(-m12, m11);
 
         if (ev[0].x>=(T)0.0) ev[1].x = ev[0].x - (T)PI;
         else                 ev[1].x = ev[0].x + (T)PI;
@@ -773,10 +776,13 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerXZY(T m11, T m12, T m
     Vector<T> ev[2];
     T arctang;
 
-    if (m21<-(T)1.0 || m21>(T)1.0) return eul;
+    const T roundoff = (T)4.0 * std::numeric_limits<T>::epsilon();
+    if (!std::isfinite(m21) || Xabs(m21) > (T)1.0 + roundoff) return eul;
 
-    if ((T)1.0-m21<(T)Zero_Eps || (T)1.0+m21<(T)Zero_Eps) {    
-        if ((T)1.0-m21<(T)Zero_Eps) {           // m21==1.0
+    // These two entries retain the cosine even when the sine rounds to ±1.
+    const T middleCos = (T)std::hypot(m23, m22);
+    if (middleCos <= Zero_Eps || middleCos <= roundoff) {
+        if (m21 > (T)0.0) {           // m21==1.0
             ev[0].z = ev[1].z = (T)PI_DIV2;
             ev[0].y = (T)0.0;
             ev[1].y = (T)PI_DIV2;
@@ -785,7 +791,7 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerXZY(T m11, T m12, T m
             ev[1].x = arctang - ev[1].y;
         }
         else {                                  // m21==-1.0
-            ev[0].z = ev[1].y = -(T)PI_DIV2;
+            ev[0].z = ev[1].z = -(T)PI_DIV2;
             ev[0].y = (T)0.0;
             ev[1].y = (T)PI_DIV2;
             arctang = (T)atan2(-m13, m12);
@@ -795,16 +801,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerXZY(T m11, T m12, T m
     }
 
     else {
-        ev[0].z = (T)asin(m21); 
+        ev[0].z = (T)std::atan2(m21, middleCos);
         if (ev[0].z>=(T)0.0) ev[1].z =  (T)PI - ev[0].z;
         else                 ev[1].z = -(T)PI - ev[0].z;
 
-        T cz1 = (T)cos(ev[0].z);
-        T cz2 = (T)cos(ev[1].z);
-        if (Xabs(cz1)<(T)Zero_Eps || Xabs(cz2)<(T)Zero_Eps) return eul;
-
-        ev[0].x = (T)atan2(-m23/cz1, m22/cz1);
-        ev[0].y = (T)atan2(-m31/cz1, m11/cz1);
+        ev[0].x = (T)atan2(-m23, m22);
+        ev[0].y = (T)atan2(-m31, m11);
 
         if (ev[0].x>=(T)0.0) ev[1].x = ev[0].x - (T)PI;
         else                 ev[1].x = ev[0].x + (T)PI;
@@ -830,10 +832,13 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerYZX(T m11, T m12, T m
     Vector<T> ev[2];
     T arctang;
 
-    if (m12<-(T)1.0 || m12>(T)1.0) return eul;
+    const T roundoff = (T)4.0 * std::numeric_limits<T>::epsilon();
+    if (!std::isfinite(m12) || Xabs(m12) > (T)1.0 + roundoff) return eul;
 
-    if ((T)1.0-m12<(T)Zero_Eps || (T)1.0+m12<(T)Zero_Eps) {    
-        if (1.0-m12<Zero_Eps) {                 // m12==1.0
+    // These two entries retain the cosine even when the sine rounds to ±1.
+    const T middleCos = (T)std::hypot(m32, m22);
+    if (middleCos <= Zero_Eps || middleCos <= roundoff) {
+        if (m12 > (T)0.0) {                 // m12==1.0
             ev[0].z = ev[1].z = -(T)PI_DIV2;
             ev[0].y = (T)0.0;
             ev[1].y = (T)PI_DIV2;
@@ -842,7 +847,7 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerYZX(T m11, T m12, T m
             ev[1].x = arctang - ev[1].y;
         }
         else {                                  // m12==-1.0
-            ev[0].z = ev[1].y = (T)PI_DIV2;
+            ev[0].z = ev[1].z = (T)PI_DIV2;
             ev[0].y = (T)0.0;
             ev[1].y = (T)PI_DIV2;
             arctang = (T)atan2(m31, m21);
@@ -852,16 +857,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerYZX(T m11, T m12, T m
     }
 
     else {
-        ev[0].z = -(T)asin(m12); 
+        ev[0].z = (T)std::atan2(-m12, middleCos);
         if (ev[0].z>=0.0) ev[1].z =  (T)PI - ev[0].z;
         else              ev[1].z = -(T)PI - ev[0].z;
 
-        T cz1 = (T)cos(ev[0].z);
-        T cz2 = (T)cos(ev[1].z);
-        if (Xabs(cz1)<(T)Zero_Eps || Xabs(cz2)<(T)Zero_Eps) return eul;
-
-        ev[0].x = (T)atan2(m32/cz1, m22/cz1);
-        ev[0].y = (T)atan2(m13/cz1, m11/cz1);
+        ev[0].x = (T)atan2(m32, m22);
+        ev[0].y = (T)atan2(m13, m11);
 
         if (ev[0].x>=(T)0.0) ev[1].x = ev[0].x - (T)PI;
         else                 ev[1].x = ev[0].x + (T)PI;
@@ -887,10 +888,13 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerYXZ(T m12, T m21, T m
     Vector<T> ev[2];
     T arctang;
 
-    if (m32<-(T)1.0 || m32>(T)1.0) return eul;
+    const T roundoff = (T)4.0 * std::numeric_limits<T>::epsilon();
+    if (!std::isfinite(m32) || Xabs(m32) > (T)1.0 + roundoff) return eul;
 
-    if ((T)1.0-m32<(T)Zero_Eps || (T)1.0+m32<(T)Zero_Eps) {    
-        if ((T)1.0-m32<(T)Zero_Eps) {           // m32==1.0
+    // These two entries retain the cosine even when the sine rounds to ±1.
+    const T middleCos = (T)std::hypot(m31, m33);
+    if (middleCos <= Zero_Eps || middleCos <= roundoff) {
+        if (m32 > (T)0.0) {           // m32==1.0
             ev[0].x = ev[1].x = (T)PI_DIV2;
             ev[0].z = (T)0.0;
             ev[1].z = (T)PI_DIV2;
@@ -909,16 +913,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerYXZ(T m12, T m21, T m
     }
 
     else {
-        ev[0].x = (T)asin(m32); 
+        ev[0].x = (T)std::atan2(m32, middleCos);
         if (ev[0].x>=0.0) ev[1].x =  (T)PI - ev[0].x;
         else              ev[1].x = -(T)PI - ev[0].x;
 
-        T cx1 = (T)cos(ev[0].x);
-        T cx2 = (T)cos(ev[1].x);
-        if (Xabs(cx1)<(T)Zero_Eps || Xabs(cx2)<(T)Zero_Eps) return eul;
-
-        ev[0].y = (T)atan2(-m31/cx1, m33/cx1);
-        ev[0].z = (T)atan2(-m12/cx1, m22/cx1);
+        ev[0].y = (T)atan2(-m31, m33);
+        ev[0].z = (T)atan2(-m12, m22);
 
         if (ev[0].y>=(T)0.0) ev[1].y = ev[0].y - (T)PI;
         else                 ev[1].y = ev[0].y + (T)PI;
@@ -944,10 +944,13 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerZXY(T m12, T m13, T m
     Vector<T> ev[2];
     T arctang;
 
-    if (m23<-(T)1.0 || m23>(T)1.0) return eul;
+    const T roundoff = (T)4.0 * std::numeric_limits<T>::epsilon();
+    if (!std::isfinite(m23) || Xabs(m23) > (T)1.0 + roundoff) return eul;
 
-    if ((T)1.0-m23<(T)Zero_Eps || (T)1.0+m23<(T)Zero_Eps) {    
-        if ((T)1.0-m23<(T)Zero_Eps) {           // m23==1.0
+    // These two entries retain the cosine even when the sine rounds to ±1.
+    const T middleCos = (T)std::hypot(m13, m33);
+    if (middleCos <= Zero_Eps || middleCos <= roundoff) {
+        if (m23 > (T)0.0) {           // m23==1.0
             ev[0].x = ev[1].x = -(T)PI_DIV2;
             ev[0].z = (T)0.0;
             ev[1].z = (T)PI_DIV2;
@@ -966,16 +969,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerZXY(T m12, T m13, T m
     }
 
     else {
-        ev[0].x = -(T)asin(m23); 
+        ev[0].x = (T)std::atan2(-m23, middleCos);
         if (ev[0].x>=(T)0.0) ev[1].x =  (T)PI - ev[0].x;
         else                 ev[1].x = -(T)PI - ev[0].x;
 
-        T cx1 = (T)cos(ev[0].x);
-        T cx2 = (T)cos(ev[1].x);
-        if (Xabs(cx1)<(T)Zero_Eps || Xabs(cx2)<(T)Zero_Eps) return eul;
-
-        ev[0].y = (T)atan2(m13/cx1, m33/cx1);
-        ev[0].z = (T)atan2(m21/cx1, m22/cx1);
+        ev[0].y = (T)atan2(m13, m33);
+        ev[0].z = (T)atan2(m21, m22);
 
         if (ev[0].y>=(T)0.0) ev[1].y = ev[0].y - (T)PI;
         else                 ev[1].y = ev[0].y + (T)PI;
@@ -1353,9 +1352,11 @@ template <typename T> Quaternion<T>  PPVQuaternion(Vector<T> a, Vector<T> b, Vec
 /**
 Quaternion<T>  SlerpQuaternion(Quaternion<T> qa, Quaternion<T> qb, T t)
 
-クオータニオンの球面線形補間 (Sphercal Linear Interpolation)@n
+クォータニオンの球面線形補間 (Spherical Linear Interpolation)．
 
-回転軸が変化しない，または180度反転した状態での 180度以上の回転に対応．
+始点から終点までの最短の回転を補間する．
+内積が負の場合は，同じ回転を表す -qb を終点に用いる．
+両者がほぼ同じ場合は，線形補間の結果を正規化する．
 
 @param   qa  始点のクオータニオン
 @param   qb  終点のクオータニオン
@@ -1370,68 +1371,23 @@ template <typename T> Quaternion<T>  SlerpQuaternion(Quaternion<T> qa, Quaternio
 {
     if (qa.n!=(T)1.0) qa.normalize();
     if (qb.n!=(T)1.0) qb.normalize();
-    
-    //
-    T             dot;
-    Quaternion<T> qc;
 
-    ///////////////////////////////////////////
-    //
-    Vector<T> va = qa.getVector();
-    Vector<T> vb = qb.getVector();
-    va.normalize();
-    vb.normalize();
-
-    //
-    dot = va*vb;
-    if (dot>(T)1.0)       dot =  1.0;
-    else if (dot<-(T)1.0) dot = -1.0;
-
-    // 回転軸が変わらない場合
-    if (dot>(T)1.0-Sin_Tolerance) {
-        T anga = qa.getMathAngle();
-        T angb = qb.getMathAngle();
-        T angd = angb - anga;
-        if (angd<-(T)PI)     angd += (T)PI2; 
-        else if (angd>(T)PI) angd -= (T)PI2;
-
-        T angc = anga + t*angd;
-        qc.setRotation(angc, va);
-        qc.normalize();
-        return qc;
+    T dot = qa.x*qb.x + qa.y*qb.y + qa.z*qb.z + qa.s*qb.s;
+    if (dot<(T)0.0) {
+        qb = -qb;
+        dot = -dot;
     }
-
-    // 回転軸が反転する場合
-//    else if (dot<-(T)1.0+(T)Sin_Tolerance) {
-    else if (dot<-(T)0.99) {
-        T anga = qa.getMathAngle();
-        T angb = - qb.getMathAngle();
-        T angd = angb - anga;
-        if (angd<-(T)PI)     angd += (T)PI2; 
-        else if (angd>(T)PI) angd -= (T)PI2;
-
-        T angc = anga + t*angd;
-        qc.setRotation(angc, va);
-        qc.normalize();
-        return qc;
-    }
-
-    // SLERP
-    dot = qa.x*qb.x + qa.y*qb.y + qa.z*qb.z + qa.s*qb.s;
     if (dot>(T)1.0) dot = (T)1.0;
-    else if (dot<(T)0.0) {
-        if (t<=(T)0.5) return qa;
-        else           return qb;
+
+    Quaternion<T> qc;
+    const T th = (T)acos(dot);
+    const T sn = (T)sin(th);
+    if (sn<=(T)Sin_Tolerance) {
+        qc = qa*((T)1.0-t) + qb*t;
     }
-    //if (dot<0.0) DEBUG_WARN("WARNING: SlerpQuaternion: dot = %f", dot);
-
-    //
-    T th = (T)acos(dot);
-    T sn = (T)sin(th);
-    if (Xabs(sn)<(T)Sin_Tolerance) return qa;
-
-    //
-    qc = qa*((T)sin(((T)1.0-t)*th)/sn) + qb*((T)sin(t*th)/sn);
+    else {
+        qc = qa*((T)sin(((T)1.0-t)*th)/sn) + qb*((T)sin(t*th)/sn);
+    }
     qc.normalize();
 
     return qc;

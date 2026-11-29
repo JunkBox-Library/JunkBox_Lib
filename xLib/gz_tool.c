@@ -438,7 +438,7 @@ void  extract_tTar(Buffer tardata, Buffer prefix, mode_t mode)
         char type = header.typeflag[0];
         if (type=='L') {
             free(long_name);
-            const unsigned char* end = memchr(entry, '\0', size);
+            const unsigned char* end = (const unsigned char*)memchr(entry, '\0', size);
             long_name = end==NULL ? NULL : strndup((const char*)entry, (size_t)(end-entry));
             if (long_name==NULL) break;
         }
