@@ -17,6 +17,7 @@ void  disp_img(WSGraph vp, char* mesg)
     fprintf(stderr, "%s", mesg);
     fflush(stderr);
     xd = disp_image(vp, 0, 0, MONOC);
+    if (xd.display==NULL) return;
     getchar();
     displayClose(xd);
 }

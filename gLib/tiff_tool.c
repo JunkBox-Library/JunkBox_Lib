@@ -6,10 +6,22 @@
 @author   Fumi.Iseki (C)
 */
 
+#include <limits.h>
+#include <stdint.h>
 #include "tiff_tool.h"
 
 
 int  TIFF_Swap_Flag = FALSE;
+
+
+// The public pointer-only helpers require a complete, trusted TIFF buffer.
+static TIFF_ifd* read_ifd(unsigned char* buf, size_t length, int num);
+static void process_ifd(TIFF_ifd* ptr, unsigned char* buf, size_t length);
+
+static int tiff_range(size_t length, size_t offset, size_t count)
+{
+    return offset<=length && count<=length-offset;
+}
 
 
 /**
@@ -39,7 +51,7 @@ TIFF_ifd**  read_tiff_file(const char* fname)
 
     int num = 0;
     do {
-        ptr_ifd[num] = get_tiff_ifd(buf, num+1);
+        ptr_ifd[num] = read_ifd(buf, size, num+1);
         if (ptr_ifd[num]==NULL) break;
         num++;
     } while(num<MAX_IFD_DEM_NUM && ptr_ifd[num-1]->value!=0);
@@ -48,8 +60,13 @@ TIFF_ifd**  read_tiff_file(const char* fname)
     //  PRINT_MESG("READ_TIFF_FILE: included image file number is over %d!!\n", MAX_IFD_DEM_NUM);
     //}
 
+    if (num==0) {
+        free(ptr_ifd);
+        free(buf);
+        return NULL;
+    }
     for (i=0; i<num; i++) {
-        proc_tiff_ifd(ptr_ifd[i], buf);
+        process_ifd(ptr_ifd[i], buf, size);
     }
 
     freeNull(buf);
@@ -73,8 +90,17 @@ TIFF形式のデータから num番目の IFDデータを取り出す．
 */
 TIFF_ifd*  get_tiff_ifd(unsigned char* buf, int num)
 {
+    return read_ifd(buf, SIZE_MAX, num);
+}
+
+
+static TIFF_ifd* read_ifd(unsigned char* buf, size_t length, int num)
+{
     TIFF_ifd* ifd = NULL;
     int  i, k;
+
+    if (buf==NULL || length<8 || num==0) return NULL;
+    TIFF_Swap_Flag = FALSE;
 
     // Endian
     if (buf[0]=='I' && buf[1]=='I') {
@@ -88,23 +114,28 @@ TIFF_ifd*  get_tiff_ifd(unsigned char* buf, int num)
     }
 
     unsigned char* ptr = buf + 2;
-    short version = *((short*)ptr);
+    unsigned short version;
+    memcpy(&version, ptr, sizeof(version));
     if (TIFF_Swap_Flag) version = swaps(version);
     if (version!=42) {
         return NULL;
     }
 
     ptr += 2;
-    unsigned int offset = *((unsigned int*)ptr);
+    unsigned int offset;
+    memcpy(&offset, ptr, sizeof(offset));
     if (TIFF_Swap_Flag) offset = swapl(offset);
 
     if (num<0) num = 1;
     k = 0;
     while (k!=num && offset!=0) {
         k++;
+        if (!tiff_range(length, offset, 2)) return NULL;
         ptr = buf + offset;
-        short nn = *((short*)ptr);
+        unsigned short nn;
+        memcpy(&nn, ptr, sizeof(nn));
         if (TIFF_Swap_Flag) nn = swaps(nn);
+        if (!tiff_range(length, offset, 2+(size_t)nn*12+4)) return NULL;
         ptr += 2;
 
         if (k==num) {
@@ -136,7 +167,7 @@ TIFF_ifd*  get_tiff_ifd(unsigned char* buf, int num)
             for (i=0; i<nn; i++) ptr += 12;
         }
 
-        offset = *((unsigned int*)ptr);
+        memcpy(&offset, ptr, sizeof(offset));
         if (TIFF_Swap_Flag) offset = swapl(offset);
     }
 
@@ -147,6 +178,13 @@ TIFF_ifd*  get_tiff_ifd(unsigned char* buf, int num)
 
 void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
 {
+    process_ifd(ptr, buf, SIZE_MAX);
+}
+
+
+static void process_ifd(TIFF_ifd* ptr, unsigned char* buf, size_t length)
+{
+    if (ptr==NULL || buf==NULL) return;
     int i, j;
     int cnt = ptr->count;
     int width=0, height=0, depth=1, bdepth=1, comp=1, color=0;
@@ -155,16 +193,31 @@ void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
     MSGraph vp;
     TIFF_ifd* ifd = ptr + 1;
     TIFF_ifd* strip_ifd = NULL;
+    size_t capacity = 0;
 
     memset(&vp, 0, sizeof(MSGraph));
 
     for (i=1; i<=cnt; i++) {
 
-        int offsize = get_tiff_type_length(ifd->type)*ifd->count;
-        if (offsize>4) {
+        size_t unit = get_tiff_type_length(ifd->type);
+        if (unit==0) {
+            ifd++;
+            continue;
+        }
+        if (ifd->count==0 || ifd->count>SIZE_MAX/unit) goto invalid;
+        size_t offsize = unit*ifd->count;
+        if (offsize>4 || ifd->type==TIFF_TYPE_ASCII) {
             //PRINT_MESG("Malloc Ex_Value. Tag = %d, Length = %d\n", ifd->tag, offsize);
-            ifd->ex_value = (void*)malloc(offsize);
-            memcpy(ifd->ex_value, buf + ifd->value, offsize);
+            if (offsize>4 && !tiff_range(length, ifd->value, offsize)) goto invalid;
+            if (offsize==SIZE_MAX) goto invalid;
+            ifd->ex_value = malloc(offsize+1);
+            if (ifd->ex_value==NULL) goto invalid;
+            if (offsize>4) memcpy(ifd->ex_value, buf+ifd->value, offsize);
+            else {
+                unsigned int value = TIFF_Swap_Flag ? (unsigned int)swapl(ifd->value) : ifd->value;
+                memcpy(ifd->ex_value, &value, offsize);
+            }
+            ((unsigned char*)ifd->ex_value)[offsize] = '\0';
         }
 
         // Tag
@@ -179,12 +232,15 @@ void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
             break;
 
           case TIFF_TAG_DEPTH:
-            if (ifd->count==1) depth = ifd->value;
+            if (ifd->count==1) depth = get_tiff_uint_field(ifd, 0);
             else if (ifd->count>=2) {
                 for (j=0, depth=0; j<(int)ifd->count; j++) {
-                    depth += get_tiff_uint_field(ifd, j);
+                    unsigned int bits = get_tiff_uint_field(ifd, j);
+                    if (bits>(unsigned int)(INT_MAX-7-depth)) goto invalid;
+                    depth += (int)bits;
                 }
             }
+            if (depth<=0 || depth>INT_MAX-7) goto invalid;
             bdepth = (depth+7)/8;
             break;
 
@@ -206,10 +262,15 @@ void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
 
           // STRIP
           case TIFF_TAG_STRIP:
+            if (vp.gp!=NULL || width<=0 || height<=0 ||
+                (size_t)width>length/(size_t)height/(size_t)bdepth) goto invalid;
             vp = make_MSGraph(width, height, 1, depth);
             if (vp.gp!=NULL) {
+                capacity = (size_t)width*height*bdepth;
                 if (ifd->count==1) {
-                    memcpy(vp.gp, buf+ifd->value, width*height*bdepth);
+                    size_t offset = get_tiff_uint_field(ifd, 0);
+                    if (!tiff_range(length, offset, capacity)) goto invalid;
+                    memcpy(vp.gp, buf+offset, capacity);
                 }
                 else {
                     strip_ifd = ifd;
@@ -222,12 +283,14 @@ void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
 
           case TIFF_TAG_STRIP_CNT:
             if (ifd->count>1) {
-                unsigned char* img = (unsigned char*)vp.gp;
+                if (vp.gp==NULL || strip_ifd==NULL || strip_ifd->count!=ifd->count) goto invalid;
+                size_t written = 0;
                 for (j=0; j<(int)ifd->count; j++) {
-                    int size    = get_tiff_uint_field(ifd, j);
-                    int img_ptr = get_tiff_uint_field(strip_ifd, j);
-                    memcpy(img, buf+img_ptr, size);
-                    img += size;
+                    size_t size = get_tiff_uint_field(ifd, j);
+                    size_t offset = get_tiff_uint_field(strip_ifd, j);
+                    if (size>capacity-written || !tiff_range(length, offset, size)) goto invalid;
+                    memcpy(vp.gp+written, buf+offset, size);
+                    written += size;
                 }
             }
             break;
@@ -243,17 +306,27 @@ void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
 
           case TIFF_TAG_TILE_OFFSET:
             if (tilew>0 && tileh>0) {
-                int xnum = (width +tilew-1)/tilew;
-                int ynum = (height+tileh-1)/tileh;
+                if (width<=0 || height<=0) goto invalid;
+                int xnum = 1+(width-1)/tilew;
+                int ynum = 1+(height-1)/tileh;
+                if (xnum>INT_MAX/tilew || ynum>INT_MAX/tileh ||
+                    ifd->count>(size_t)xnum*ynum ||
+                    (size_t)tilew>SIZE_MAX/tileh/bdepth ||
+                    (size_t)(xnum*tilew)>length/(size_t)(ynum*tileh)/(size_t)bdepth) goto invalid;
                 if (vp.gp!=NULL) free_MSGraph(&vp);
 
                 vp = make_MSGraph(tilew*xnum, tileh*ynum, 1, depth);
                 if (vp.gp!=NULL) {
                     MSGraph mp = make_MSGraph(tilew, tileh, 1, depth);
-                    int size = tilew*tileh*bdepth;
+                    if (mp.gp==NULL) goto invalid;
+                    size_t size = (size_t)tilew*tileh*bdepth;
 
                     for (j=0; j<(int)ifd->count; j++) {             // Block
-                        int img_ptr = get_tiff_uint_field(ifd, j);
+                        size_t img_ptr = get_tiff_uint_field(ifd, j);
+                        if (!tiff_range(length, img_ptr, size)) {
+                            free_MSGraph(&mp);
+                            goto invalid;
+                        }
                         memcpy(mp.gp, buf+img_ptr, size);
 
                         int k, l, m;
@@ -261,10 +334,10 @@ void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
                         int jj = j/xnum;
                         for (k=0; k<tileh; k++) {
                             int kk = k*tilew;
-                            int yy = (jj*tileh + k)*vp.xs;
+                            size_t yy = (size_t)(jj*tileh + k)*vp.xs;
                             for (l=0; l<tilew; l++) {
-                                int ll = (kk + l)*bdepth;
-                                int xx = (yy + ii*tilew + l)*bdepth;
+                                size_t ll = (size_t)(kk + l)*bdepth;
+                                size_t xx = (yy + ii*tilew + l)*bdepth;
                                 for (m=0; m<bdepth; m++) {
                                     vp.gp[xx+m] = mp.gp[ll+m];
                                 }
@@ -281,11 +354,12 @@ void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
 
           case TIFF_TAG_TILE_BYTE:
             {
-                int block = tilew*tileh*bdepth;
+                if (tilew<=0 || tileh<=0 || (size_t)tilew>SIZE_MAX/tileh/bdepth) goto invalid;
+                size_t block = (size_t)tilew*tileh*bdepth;
                 for (j=0; j<(int)ifd->count; j++) {
                     int size = get_tiff_uint_field(ifd, j);
-                    if (block!=size) {
-                        PRINT_MESG("PROC_TIFF_IFD: Not match Tile Size %d != %d\n", block, size);
+                    if (block!=(size_t)size) {
+                        PRINT_MESG("PROC_TIFF_IFD: Not match Tile Size %zu != %d\n", block, size);
                         ptr->type = -1;
                     }
                 }
@@ -301,10 +375,15 @@ void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
     else {
         if (vp.gp!=NULL) {
             ptr->ex_value = (void*)malloc(sizeof(MSGraph));
+            if (ptr->ex_value==NULL) goto invalid;
             memcpy(ptr->ex_value, &vp, sizeof(MSGraph));
         }
     }
     return;
+
+invalid:
+    free_MSGraph(&vp);
+    ptr->type = -1;
 }
 
 
@@ -367,6 +446,9 @@ void  print_tiff_ifd_indiv(FILE* fp, TIFF_ifd* ifd, int max_values)
 void  free_TIFF_ifd(TIFF_ifd* ifd)
 {
     if (ifd==NULL) return;
+    if (ifd->tag==0) {
+        for (uDWord i=1; i<=ifd->count; i++) free(ifd[i].ex_value);
+    }
     freeNull(ifd->ex_value);
     free(ifd);
 }
@@ -398,12 +480,8 @@ char*  get_tiff_ascii_field(TIFF_ifd* ifd, int offset)
     if (ifd->type!=TIFF_TYPE_ASCII) return NULL;
     if (offset<0) offset = 0;
 
-    int len = get_tiff_type_length(ifd->type);
-    unsigned char* ptr = NULL;
-
-    if (len*ifd->count>4 && ifd->ex_value!=NULL) ptr = (unsigned char*)(ifd->ex_value);
-    else ptr = (unsigned char*)&(ifd->value);
-
+    unsigned char* ptr = ifd->ex_value;
+    if (ptr==NULL || (uDWord)offset>=ifd->count) return NULL;
     return (char*)(ptr + offset);
 }
 
@@ -420,11 +498,19 @@ unsigned int  get_tiff_uint_field(TIFF_ifd* ifd, int offset)
     int len = get_tiff_type_length(ifd->type);
     unsigned char* ptr = NULL;
 
-    if (len*ifd->count>4 && ifd->ex_value!=NULL) ptr = (unsigned char*)(ifd->ex_value);
+    if (ifd->count>4u/(unsigned)len) ptr = (unsigned char*)ifd->ex_value;
     else ptr = (unsigned char*)&(ifd->value);
 
     if (ifd->type==TIFF_TYPE_RATIONAL || ifd->type==TIFF_TYPE_SRATIONAL) len /= 2;
 
+    if (ptr==NULL || (size_t)offset>=(size_t)ifd->count*(get_tiff_type_length(ifd->type)/len)) return 0;
+    if (ptr==(unsigned char*)&ifd->value) {
+        if (len==4) return ifd->value;
+        if (len==2) {
+            unsigned int shift = (TIFF_Swap_Flag!=is_big_endian()) ? 16*(1-offset) : 16*offset;
+            return (ifd->value>>shift)&0xffff;
+        }
+    }
     if (len==2) {
         if (TIFF_Swap_Flag) ret = swaps(*(unsigned short*)(ptr + offset*2));
         else                ret = *(unsigned short*)(ptr + offset*2);
@@ -448,9 +534,10 @@ double  get_tiff_double_field(TIFF_ifd* ifd, int offset)
     int    len = get_tiff_type_length(ifd->type);
     unsigned char* ptr = NULL;
 
-    if (len*ifd->count>4 && ifd->ex_value!=NULL) ptr = (unsigned char*)(ifd->ex_value);
+    if (ifd->count>4u/(unsigned)len) ptr = (unsigned char*)ifd->ex_value;
     else ptr = (unsigned char*)&(ifd->value);
 
+    if (ptr==NULL || (uDWord)offset>=ifd->count) return 0.0;
     if (len==4) {
         ret = *(float*)(ptr + offset*4);
     }
@@ -473,7 +560,7 @@ int  get_tiff_type_length(short type)
 
 TIFF_ifd*  find_tiff_ifd(TIFF_ifd* ifd, unsigned short tag)
 {
-    if (ifd==NULL && tag<=0) return NULL;
+    if (ifd==NULL || tag==0) return NULL;
 
     int i;
     int count = ifd->count;

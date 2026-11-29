@@ -24,7 +24,7 @@ int  get_idat(WSGraph gd, int xx, int yy, int zz)
 {
     int  ret = 0;
 
-    if (xx>0&&yy>0&&zz>0&&xx<gd.xs&&yy<gd.ys&&zz<gd.zs) {
+    if (gd.gp!=NULL&&xx>=0&&yy>=0&&zz>=0&&xx<gd.xs&&yy<gd.ys&&zz<gd.zs) {
         ret = gd.gp[zz*gd.xs*gd.ys + yy*gd.xs + xx];
     }
     return  ret;
@@ -54,7 +54,7 @@ int   get_wdat(WSGraph gd, double xx, double yy, double zz, IRBound rb)
     iy = (int)(yy+0.5) - rb.ymin;
     iz = (int)(zz+0.5) - rb.zmin;
 
-    if (ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){ 
+    if (gd.gp!=NULL&&ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
         ret = gd.gp[iz*gd.xs*gd.ys + iy*gd.xs + ix];
     }
     return ret;
@@ -76,7 +76,7 @@ int  get_bdat(BSGraph gd, int xx, int yy, int zz)
 {
     int  ret = 0;
 
-    if (xx>0&&yy>0&&zz>0&&xx<gd.xs&&yy<gd.ys&&zz<gd.zs) {
+    if (gd.gp!=NULL&&xx>=0&&yy>=0&&zz>=0&&xx<gd.xs&&yy<gd.ys&&zz<gd.zs) {
         ret = (int)gd.gp[zz*gd.xs*gd.ys + yy*gd.xs + xx];
     }
     return  ret;
@@ -95,7 +95,7 @@ void  set_idat(WSGraph gd, int ix, int iy, int iz, int cc)
 */
 void  set_idat(WSGraph gd, int ix, int iy, int iz, int cc)
 {
-    if (ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
+    if (gd.gp!=NULL&&ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
         gd.gp[iz*gd.xs*gd.ys + iy*gd.xs + ix] = cc;
     }
 }
@@ -127,7 +127,7 @@ void  set_wdat(WSGraph gd, double xx, double yy, double zz, int cc, IRBound rb)
         iy = (int)(yy+0.5) - rb.ymin;
         iz = (int)(zz+0.5) - rb.zmin;
 
-        if (ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
+        if (gd.gp!=NULL&&ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
             gd.gp[iz*gd.xs*gd.ys + iy*gd.xs + ix] = cc;
         }
     }
@@ -142,7 +142,7 @@ void  set_wdat(WSGraph gd, double xx, double yy, double zz, int cc, IRBound rb)
                     ix = i + x;
                     iy = j + y;
                     iz = k + z;
-                    if (ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
+                    if (gd.gp!=NULL&&ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
                         gd.gp[iz*gd.xs*gd.ys + iy*gd.xs + ix] = cc;
                     }
                 }
@@ -165,7 +165,7 @@ void  set_bdat(BSGraph gd, int ix, int iy, int iz, int cc)
 */
 void  set_bdat(BSGraph gd, int ix, int iy, int iz, int cc)
 {
-    if (ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
+    if (gd.gp!=NULL&&ix>=0&&ix<gd.xs&&iy>=0&&iy<gd.ys&&iz>=0&&iz<gd.zs){
         gd.gp[iz*gd.xs*gd.ys + iy*gd.xs + ix] = cc;
     }
 }

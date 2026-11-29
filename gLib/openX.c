@@ -5,6 +5,7 @@
 @author   Fumi.Iseki (C)
 */
 
+#include <limits.h>
 #include "openX.h"
 
 
@@ -44,11 +45,13 @@ openX  disp_image(WSGraph gd, int lc, int hc, int cflg)
     Pixmap  pmap;
     openX   xid;
 
+    if (gd.gp==NULL || gd.xs<=0 || gd.ys<=0 || gd.xs>INT_MAX/gd.ys) return (openX){.id=-1};
     width   = gd.xs;
     height  = gd.ys;
     imagewk = gd.gp;
 
     xid = displayOpen(gd.xs, gd.ys, cflg);
+    if (xid.display==NULL) return xid;
 
     sl = sh = 1; 
     if (hc<=0) sh = -1;
@@ -70,8 +73,16 @@ openX  disp_image(WSGraph gd, int lc, int hc, int cflg)
     dpb  = dpth/8;
     if (dpb==3 && COLOR_DEPTH>=32) dpb = 4;
 
+    if (dpb<2 || width>INT_MAX/height/dpb) {
+        displayClose(xid);
+        return (openX){.id=-1};
+    }
     image = (char*)malloc(width*height*dpb);
-    if (image!=NULL) memset(image, 0, width*height*dpb);
+    if (image==NULL) {
+        displayClose(xid);
+        return (openX){.id=-1};
+    }
+    memset(image, 0, width*height*dpb);
 
     for(i=0; i<width*height; i++){
         tmp = *(imagewk + i);
@@ -92,8 +103,16 @@ openX  disp_image(WSGraph gd, int lc, int hc, int cflg)
 
     pmap = XCreatePixmap(xid.display, xid.window, width, height, dpth);
     ximg = XCreateImage(xid.display,visl,dpth,ZPixmap,0,(char*)image,width,height,8,0);
+    if (ximg==NULL) {
+        free(image);
+        XFreePixmap(xid.display, pmap);
+        displayClose(xid);
+        return (openX){.id=-1};
+    }
     XPutImage(xid.display, pmap, xid.gc, ximg, 0, 0, 0, 0, width, height);
+    XDestroyImage(ximg);
     XSetWindowBackgroundPixmap(xid.display, xid.window, pmap);
+    XFreePixmap(xid.display, pmap);
     XMapWindow  (xid.display, xid.window);
     XClearWindow(xid.display, xid.window);
     XFlush(xid.display);
@@ -112,7 +131,7 @@ void  displayClose(openX xid)
 */
 void  displayClose(openX xid)
 {
-    if (xid.id >= 0) {
+    if (xid.id>=0 && xid.display!=NULL) {
         free(xid.color_index);
         XFreeGC(xid.display, xid.gc);
         XDestroyWindow(xid.display, xid.window);
@@ -129,7 +148,7 @@ openX  displayOpen(int xs, int ys, int cflg)
     XColor     color;
     Colormap   cmap;
     XSetWindowAttributes at;
-    openX xid;
+    openX xid = {.id=-1};
 
     int  ir, ig, ib;
     unsigned long foreground, background;
@@ -142,6 +161,7 @@ openX  displayOpen(int xs, int ys, int cflg)
     hint.flags  = PPosition|PSize;
 
     xid.display = XOpenDisplay(NULL);
+    if (xid.display==NULL) return xid;
     root_window = DefaultRootWindow(xid.display);
 
     xid.screen  = DefaultScreen(xid.display);
@@ -166,7 +186,12 @@ openX  displayOpen(int xs, int ys, int cflg)
 
     cmap = DefaultColormap(xid.display, xid.screen);
     xid.color_index = (long unsigned int*)malloc(COLOR_NUM*sizeof(long));
-    if (xid.color_index!=NULL) memset(xid.color_index, 0, COLOR_NUM*sizeof(long));
+    if (xid.color_index==NULL) {
+        xid.id = 0;
+        displayClose(xid);
+        return (openX){.id=-1};
+    }
+    memset(xid.color_index, 0, COLOR_NUM*sizeof(long));
 
     for (ir = 0; ir < 5; ir++) {
         for (ig = 0; ig < 5; ig++) {
@@ -195,6 +220,7 @@ openX  displayOpen(int xs, int ys, int cflg)
 void  set_color(openX xid, double r, double g, double b)
 {
     int ir, ig, ib;
+    if (xid.display==NULL || xid.color_index==NULL) return;
 
     r = Max(0.0, Min(r, 1.0));
     g = Max(0.0, Min(g, 1.0));

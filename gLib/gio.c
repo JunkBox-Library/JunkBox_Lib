@@ -290,31 +290,20 @@ WSGraph  read_ras_file(const char* fn)
     FILE *fp;
     CmnHead hd;
     WSGraph gd;
-    size_t rs;
-    UNUSED(rs);
 
     memset(&gd, 0, sizeof(WSGraph));
 
-    if ((fp=fopen(fn,"rb"))==NULL) {
+    if (fn==NULL || (fp=fopen(fn,"rb"))==NULL) {
         //fprintf(stderr,"READ_RAS_FILE: read file open error!! %s\n",fn);
         gd.state = JBXL_GRAPH_OPFILE_ERROR;
-        return gd;
-    }
-
-    rs = fread(&hd.entry, sizeof(CmnHead_Entry), 1, fp);
-    ntoh_st(&hd.entry, 4);
-    if (hd.kind!=RAS_MAGIC) {
-        //fprintf(stderr,"READ_RAS_FILE: %s is not sunraster. kind = %d\n",fn,hd.kind);
-        gd.state = JBXL_GRAPH_HEADER_ERROR;
-        fclose(fp);
         return gd;
     }
 
     hd = read_ras_data(fp); 
     fclose(fp);
     if (hd.kind==HEADER_NONE) {
+        gd.state = hd.xsize<0 ? hd.xsize : JBXL_GRAPH_HEADER_ERROR;
         free_CmnHead(&hd);
-        gd.state = JBXL_GRAPH_HEADER_ERROR;
         return gd;
     }
 
@@ -326,6 +315,7 @@ WSGraph  read_ras_file(const char* fn)
     gd.gp = (sWord*)malloc(sz*sizeof(sWord));
     if (gd.gp==NULL) {
         //fprintf(stderr,"READ_RAS_FILE: no more memory!! %d\n", sz);
+        free_CmnHead(&hd);
         memset(&gd, 0, sizeof(WSGraph));
         gd.state = JBXL_GRAPH_MEMORY_ERROR;
         return gd;
@@ -1021,65 +1011,58 @@ SUN RASTER形式のグラフィックファイルを読み込む．
 */
 CmnHead  read_ras_data(FILE* fp)
 {
-    RasHead rhd;
-    CmnHead  hd;
-    int  i, linebyte, databyte;
-    uByte null[2], *buf;
-    sWord* wptr;
-    size_t rs;
-    UNUSED(rs);
-
+    RasHead raster;
+    CmnHead hd;
     init_CmnHead(&hd);
-    hd.kind  = RAS_DATA;
-    hd.bsize = 32;
 
-    fseek(fp, 0, 0);
-    rs = fread(&rhd, hd.bsize, 1, fp);
-    ntoh_st(&rhd, 4);
+    if (fp==NULL || fseek(fp, 0, SEEK_SET)!=0 ||
+        fread(&raster, 1, sizeof(raster), fp)!=sizeof(raster)) goto invalid;
+    ntoh_st(&raster, 4);
 
-    hd.xsize = rhd.ras_width;
-    hd.ysize = rhd.ras_height;
+    if (raster.ras_magic!=RAS_MAGIC || raster.ras_width<=0 || raster.ras_height<=0 ||
+        raster.ras_depth<=0 || raster.ras_depth>32 || raster.ras_maplength<0 ||
+        raster.ras_length<=0 || raster.ras_length%raster.ras_height!=0) goto invalid;
+    int bytes = (raster.ras_depth+7)/8;
+    int stride = raster.ras_length/raster.ras_height;
+    if (raster.ras_width>stride/bytes) goto invalid;
+    int row = raster.ras_width*bytes;
+
+    if (fseek(fp, 0, SEEK_END)!=0) goto invalid;
+    long length = ftell(fp);
+    if (length<(long)sizeof(raster) || raster.ras_maplength>length-(long)sizeof(raster) ||
+        raster.ras_length>length-(long)sizeof(raster)-raster.ras_maplength ||
+        fseek(fp, (long)sizeof(raster), SEEK_SET)!=0) goto invalid;
+
+    hd.kind = RAS_DATA;
+    hd.xsize = raster.ras_width;
+    hd.ysize = raster.ras_height;
     hd.zsize = 1;
-    hd.depth = rhd.ras_depth;
-    hd.lsize = hd.xsize*hd.ysize*((hd.depth+7)/8);
-    hd.buf   = (uByte*)malloc(hd.bsize);
-    if (hd.buf==NULL) {
-        init_CmnHead(&hd);
-        hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
-        return hd;
-    }
-    memcpy(hd.buf, (uByte*)&rhd, hd.bsize);
-
-    hd.grptr = (uByte*)malloc(hd.lsize);
-    if (hd.grptr==NULL) {
+    hd.depth = raster.ras_depth;
+    hd.bsize = sizeof(raster);
+    hd.lsize = row*hd.ysize;
+    hd.buf = malloc(hd.bsize);
+    hd.grptr = malloc(hd.lsize);
+    if (hd.buf==NULL || hd.grptr==NULL) {
         free_CmnHead(&hd);
         hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
         return hd;
     }
-    memset(hd.grptr, 0, hd.lsize);
-    buf = (uByte*)hd.grptr;
-
-    fseek(fp, rhd.ras_maplength, 1); 
-
-    databyte = hd.xsize*((hd.depth+7)/8);
-    linebyte = rhd.ras_length/hd.ysize;
-
-    if (databyte==linebyte) {
-        rs = fread(buf, hd.lsize, 1, fp);
+    memcpy(hd.buf, &raster, sizeof(raster));
+    if (fseek(fp, raster.ras_maplength, SEEK_CUR)!=0) goto invalid;
+    for (int y=0; y<hd.ysize; y++) {
+        if (fread(hd.grptr+y*row, 1, row, fp)!=(size_t)row) goto invalid;
+        int padding = stride-row;
+        if (padding>0 && (fseek(fp, padding-1, SEEK_CUR)!=0 || fgetc(fp)==EOF)) goto invalid;
     }
-    else {
-        for (i=0; i<hd.ysize; i++) {
-            rs = fread(buf, databyte, 1, fp);
-            rs = fread(null, linebyte-databyte, 1, fp);
-            buf += databyte;
-        }
+    if (hd.depth==16) {
+        sWord* pixels = (sWord*)hd.grptr;
+        for (unsigned int i=0; i<hd.lsize/2; i++) pixels[i] = ntohs(pixels[i]);
     }
+    return hd;
 
-    if (hd.depth==16){
-        wptr = (sWord*)hd.grptr;
-        for(i=0; i<hd.xsize*hd.ysize; i++) wptr[i] = ntohs(wptr[i]);
-    }
-
+invalid:
+    free_CmnHead(&hd);
+    hd.xsize = JBXL_GRAPH_HEADER_ERROR;
     return hd;
 }
 

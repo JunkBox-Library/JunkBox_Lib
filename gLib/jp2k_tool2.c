@@ -117,8 +117,6 @@ JP2KImage  read_jp2k_file(const char* fname)
 {
     unsigned char head[12];
     JP2KImage jp;
-    size_t rs;
-    UNUSED(rs);
 
     init_jp2k(&jp);
     //
@@ -133,8 +131,11 @@ JP2KImage  read_jp2k_file(const char* fname)
         return jp;
     }
 
-    rs = fread(head, 12, 1, fp);
-    fseek(fp, 0, 0);
+    if (fread(head, 1, sizeof(head), fp)!=sizeof(head) || fseek(fp, 0, SEEK_SET)!=0) {
+        fclose(fp);
+        jp.state = JBXL_GRAPH_HEADER_ERROR;
+        return jp;
+    }
     int format = get_jp2k_format(head);
     if (format==JP2K_FMT_NONE) format = JP2K_FMT_JPT;
 

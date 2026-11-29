@@ -5,6 +5,7 @@
 @author   Fumi.Iseki (C)
 */
 
+#include <limits.h>
 #include "gmt.h"
 #include "jbxl_state.h"
 
@@ -1561,9 +1562,9 @@ FMask  gauss_mask(double sig, int ms, int md)
     double min, *fm;
     FMask mask;
     
-    mask.mode  = 0;
-    mask.msize = 0;
-    mask.imask = NULL;
+    memset(&mask, 0, sizeof(mask));
+    if (!isfinite(sig) || sig<=0.0 || ms<=0 || !(ms&1) ||
+        ms>INT_MAX/ms || (md>2 && ms*ms>INT_MAX/ms)) return mask;
 
     if (md<=2) {    // 2D 
         md = 2;
@@ -1601,7 +1602,14 @@ FMask  gauss_mask(double sig, int ms, int md)
 
     dx = 0;
     for (xx=0; xx<ps; xx++) {
-        mask.imask[xx] = (int)(fm[xx]/min+0.5);
+        double weight = fm[xx]/min+0.5;
+        if (!isfinite(weight) || weight>INT_MAX-dx) {
+            free(fm);
+            free(mask.imask);
+            memset(&mask, 0, sizeof(mask));
+            return mask;
+        }
+        mask.imask[xx] = (int)weight;
         dx += mask.imask[xx];
     }
 
@@ -1712,7 +1720,17 @@ WSGraph  median(WSGraph xp, int ms)  /* 3D */
         return vp;
     }
 
+    if (ms<=0 || !(ms&1) || xp.xs<=0 || xp.ys<=0 || xp.zs<=0 ||
+        xp.xs>INT_MAX/xp.ys || xp.xs*xp.ys>INT_MAX/xp.zs) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
     mz = Min(ms, xp.zs);
+    if (!(mz&1)) mz--;
+    if (ms>INT_MAX/ms || ms*ms>INT_MAX/mz) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
     me = (sWord*)malloc(ms*ms*mz*sizeof(sWord));
     if (me==NULL) {
         vp.state = JBXL_GRAPH_MEMORY_ERROR;
@@ -1725,7 +1743,7 @@ WSGraph  median(WSGraph xp, int ms)  /* 3D */
     zc = mz/2;
     xs = xp.xs;
     ps = xp.xs*xp.ys;
-    vp = make_WSGraph(vp.xs, vp.ys, vp.zs);
+    vp = make_WSGraph(xp.xs, xp.ys, 1);
     if (vp.gp==NULL) {
         free(me);
         return vp;

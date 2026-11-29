@@ -7,9 +7,20 @@
 */
 
 
+#include <limits.h>
+#include <stdint.h>
+
 #include "gdata.h"
 #include "jbxl_state.h"
 
+
+// Pixel indices throughout gLib are int.
+static int valid_graph_size(int x, int y, int z, size_t bytes)
+{
+    return x>0 && y>0 && z>0 && bytes>0 &&
+           x<=INT_MAX/y && x*y<=INT_MAX/z &&
+           (size_t)(x*y*z)<=SIZE_MAX/bytes;
+}
 
 int     ZeroBase = 0;
 double  RZxy     = 1.0;     // 3D 画像での x,y 対 z方向比　(z方向のピクセル間隔)/(x,y方向のピクセル間隔）
@@ -69,7 +80,7 @@ BSGraph  make_BSGraph(int xs, int ys, int zs)
     BSGraph  vp;
 
     memset(&vp, 0, sizeof(BSGraph));
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp.state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -80,7 +91,11 @@ BSGraph  make_BSGraph(int xs, int ys, int zs)
     else      vp.zs = 1;
     vp.state = JBXL_NORMAL;
 
-    vp.gp = (uByte*)malloc(vp.xs*vp.ys*vp.zs*sizeof(uByte));
+    if (!valid_graph_size(vp.xs, vp.ys, vp.zs, sizeof(uByte))) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp.gp = (uByte*)malloc((size_t)(vp.xs*vp.ys*vp.zs)*sizeof(uByte));
     if (vp.gp==NULL) {
         memset(&vp, 0, sizeof(BSGraph));
         vp.state = JBXL_GRAPH_MEMORY_ERROR;
@@ -111,7 +126,7 @@ WSGraph  make_WSGraph(int xs, int ys, int zs)
     WSGraph  vp;
 
     memset(&vp, 0, sizeof(WSGraph));
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp.state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -122,7 +137,11 @@ WSGraph  make_WSGraph(int xs, int ys, int zs)
     else      vp.zs = 1;
     vp.state = JBXL_NORMAL;
 
-    vp.gp = (sWord*)malloc(vp.xs*vp.ys*vp.zs*sizeof(sWord));
+    if (!valid_graph_size(vp.xs, vp.ys, vp.zs, sizeof(sWord))) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp.gp = (sWord*)malloc((size_t)(vp.xs*vp.ys*vp.zs)*sizeof(sWord));
     if (vp.gp==NULL) {
         memset(&vp, 0, sizeof(WSGraph));
         vp.state = JBXL_GRAPH_MEMORY_ERROR;
@@ -153,7 +172,7 @@ FSGraph  make_FSGraph(int xs, int ys, int zs)
     FSGraph  vp;
 
     memset(&vp, 0, sizeof(FSGraph));
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp.state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -164,7 +183,11 @@ FSGraph  make_FSGraph(int xs, int ys, int zs)
     else      vp.zs = 1;
     vp.state = JBXL_NORMAL;
 
-    vp.gp = (double*)malloc(vp.xs*vp.ys*vp.zs*sizeof(double));
+    if (!valid_graph_size(vp.xs, vp.ys, vp.zs, sizeof(double))) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp.gp = (double*)malloc((size_t)(vp.xs*vp.ys*vp.zs)*sizeof(double));
     if (vp.gp==NULL) {
         memset(&vp, 0, sizeof(FSGraph));
         vp.state = JBXL_GRAPH_MEMORY_ERROR;
@@ -195,7 +218,7 @@ ISGraph  make_ISGraph(int xs, int ys, int zs)
     ISGraph  vp;
 
     memset(&vp, 0, sizeof(ISGraph));
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp.state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -206,7 +229,11 @@ ISGraph  make_ISGraph(int xs, int ys, int zs)
     else      vp.zs = 1;
     vp.state = JBXL_NORMAL;
 
-    vp.gp = (int*)malloc(vp.xs*vp.ys*vp.zs*sizeof(int));
+    if (!valid_graph_size(vp.xs, vp.ys, vp.zs, sizeof(int))) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp.gp = (int*)malloc((size_t)(vp.xs*vp.ys*vp.zs)*sizeof(int));
     if (vp.gp==NULL) {
         memset(&vp, 0, sizeof(ISGraph));
         vp.state = JBXL_GRAPH_MEMORY_ERROR;
@@ -237,7 +264,7 @@ VSGraph  make_VSGraph(int xs, int ys, int zs)
     VSGraph  vp;
 
     memset(&vp, 0, sizeof(VSGraph));
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp.state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -248,13 +275,17 @@ VSGraph  make_VSGraph(int xs, int ys, int zs)
     else      vp.zs = 1;
     vp.state = JBXL_NORMAL;
 
-    vp.gp = (vector*)malloc(xs*ys*zs*sizeof(vector));
+    if (!valid_graph_size(vp.xs, vp.ys, vp.zs, sizeof(vector))) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp.gp = (vector*)malloc((size_t)(vp.xs*vp.ys*vp.zs)*sizeof(vector));
     if (vp.gp==NULL) {
         memset(&vp, 0, sizeof(VSGraph));
         vp.state = JBXL_GRAPH_MEMORY_ERROR;
         return vp;
     }
-    for (i=0; i<xs*ys*zs; i++) vp.gp[i] = set_vector(0.0, 0.0, 0.0);
+    for (i=0; i<vp.xs*vp.ys*vp.zs; i++) vp.gp[i] = set_vector(0.0, 0.0, 0.0);
 
     return vp;
 }
@@ -279,7 +310,7 @@ MSGraph  make_MSGraph(int xs, int ys, int zs, int depth)
     MSGraph  vp;
 
     memset(&vp, 0, sizeof(MSGraph));
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp.state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -292,13 +323,17 @@ MSGraph  make_MSGraph(int xs, int ys, int zs, int depth)
     else         vp.depth = 1;
     vp.state = JBXL_NORMAL;
 
-    vp.gp = (unsigned char*)malloc(xs*ys*zs*((depth+7)/8));
+    if (!valid_graph_size(vp.xs, vp.ys, vp.zs, (((size_t)vp.depth+7)/8))) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp.gp = (unsigned char*)malloc((size_t)(vp.xs*vp.ys*vp.zs)*(((size_t)vp.depth+7)/8));
     if (vp.gp==NULL) {
         memset(&vp, 0, sizeof(MSGraph));
         vp.state = JBXL_GRAPH_MEMORY_ERROR;
         return vp;
     }
-    memset(vp.gp, 0, xs*ys*zs*((depth+7)/8));
+    memset(vp.gp, 0, (size_t)(vp.xs*vp.ys*vp.zs)*(((size_t)vp.depth+7)/8));
     return vp;
 }
 
@@ -325,7 +360,7 @@ BSGraph* new_BSGraph(int xs, int ys, int zs)
     if (vp==NULL) return NULL;
     memset(vp, 0, sizeof(BSGraph));
 
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp->state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -336,7 +371,11 @@ BSGraph* new_BSGraph(int xs, int ys, int zs)
     else      vp->zs = 1;
     vp->state = JBXL_NORMAL;
 
-    vp->gp = (uByte*)malloc(vp->xs*vp->ys*vp->zs*sizeof(uByte));
+    if (!valid_graph_size(vp->xs, vp->ys, vp->zs, sizeof(uByte))) {
+        vp->state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp->gp = (uByte*)malloc((size_t)(vp->xs*vp->ys*vp->zs)*sizeof(uByte));
     if (vp->gp==NULL) {
         memset(vp, 0, sizeof(BSGraph));
         vp->state = JBXL_GRAPH_MEMORY_ERROR;
@@ -370,7 +409,7 @@ WSGraph* new_WSGraph(int xs, int ys, int zs)
     if (vp==NULL) return NULL;
     memset(vp, 0, sizeof(WSGraph));
 
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp->state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -381,7 +420,11 @@ WSGraph* new_WSGraph(int xs, int ys, int zs)
     else      vp->zs = 1;
     vp->state = JBXL_NORMAL;
 
-    vp->gp = (sWord*)malloc(vp->xs*vp->ys*vp->zs*sizeof(sWord));
+    if (!valid_graph_size(vp->xs, vp->ys, vp->zs, sizeof(sWord))) {
+        vp->state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp->gp = (sWord*)malloc((size_t)(vp->xs*vp->ys*vp->zs)*sizeof(sWord));
     if (vp->gp==NULL) {
         memset(vp, 0, sizeof(WSGraph));
         vp->state = JBXL_GRAPH_MEMORY_ERROR;
@@ -415,7 +458,7 @@ FSGraph* new_FSGraph(int xs, int ys, int zs)
     if (vp==NULL) return NULL;
     memset(vp, 0, sizeof(FSGraph));
 
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp->state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -426,7 +469,11 @@ FSGraph* new_FSGraph(int xs, int ys, int zs)
     else      vp->zs = 1;
     vp->state = JBXL_NORMAL;
 
-    vp->gp = (double*)malloc(vp->xs*vp->ys*vp->zs*sizeof(double));
+    if (!valid_graph_size(vp->xs, vp->ys, vp->zs, sizeof(double))) {
+        vp->state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp->gp = (double*)malloc((size_t)(vp->xs*vp->ys*vp->zs)*sizeof(double));
     if (vp->gp==NULL) {
         memset(vp, 0, sizeof(FSGraph));
         vp->state = JBXL_GRAPH_MEMORY_ERROR;
@@ -460,7 +507,7 @@ ISGraph* new_ISGraph(int xs, int ys, int zs)
     if (vp==NULL) return NULL;
     memset(vp, 0, sizeof(ISGraph));
 
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp->state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -471,7 +518,11 @@ ISGraph* new_ISGraph(int xs, int ys, int zs)
     else      vp->zs = 1;
     vp->state = JBXL_NORMAL;
 
-    vp->gp = (int*)malloc(vp->xs*vp->ys*vp->zs*sizeof(int));
+    if (!valid_graph_size(vp->xs, vp->ys, vp->zs, sizeof(int))) {
+        vp->state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp->gp = (int*)malloc((size_t)(vp->xs*vp->ys*vp->zs)*sizeof(int));
     if (vp->gp==NULL) {
         memset(vp, 0, sizeof(ISGraph));
         vp->state = JBXL_GRAPH_MEMORY_ERROR;
@@ -505,7 +556,7 @@ VSGraph* new_VSGraph(int xs, int ys, int zs)
     if (vp==NULL) return NULL;
     memset(vp, 0, sizeof(VSGraph));
 
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp->state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -516,7 +567,11 @@ VSGraph* new_VSGraph(int xs, int ys, int zs)
     else      vp->zs = 1;
     vp->state = JBXL_NORMAL;
 
-    vp->gp = (vector*)malloc(vp->xs*vp->ys*vp->zs*sizeof(vector));
+    if (!valid_graph_size(vp->xs, vp->ys, vp->zs, sizeof(vector))) {
+        vp->state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp->gp = (vector*)malloc((size_t)(vp->xs*vp->ys*vp->zs)*sizeof(vector));
     if (vp->gp==NULL) {
         memset(vp, 0, sizeof(VSGraph));
         vp->state = JBXL_GRAPH_MEMORY_ERROR;
@@ -550,7 +605,7 @@ MSGraph* new_MSGraph(int xs, int ys, int zs, int depth)
     if (vp==NULL) return NULL;
     memset(vp, 0, sizeof(MSGraph));
 
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         vp->state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
@@ -563,13 +618,17 @@ MSGraph* new_MSGraph(int xs, int ys, int zs, int depth)
     else         vp->depth = 1;
     vp->state = JBXL_NORMAL;
 
-    vp->gp = (unsigned char*)malloc(vp->xs*vp->ys*vp->zs*((depth+7)/8));
+    if (!valid_graph_size(vp->xs, vp->ys, vp->zs, (((size_t)vp->depth+7)/8))) {
+        vp->state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+    vp->gp = (unsigned char*)malloc((size_t)(vp->xs*vp->ys*vp->zs)*(((size_t)vp->depth+7)/8));
     if (vp->gp==NULL) {
         memset(vp, 0, sizeof(MSGraph));
         vp->state = JBXL_GRAPH_MEMORY_ERROR;
         return vp;
     }
-    memset(vp->gp, 0, vp->xs*vp->ys*vp->zs*((depth+7)/8));
+    memset(vp->gp, 0, (size_t)(vp->xs*vp->ys*vp->zs)*(((size_t)vp->depth+7)/8));
 
     return vp;
 }

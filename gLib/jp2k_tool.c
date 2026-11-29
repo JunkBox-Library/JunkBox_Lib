@@ -11,6 +11,7 @@ this software is based on OpenJPEG. http://www.openjpeg.org/
 this software does not support OpenJpeg-1.3
 */
 
+#include <limits.h>
 #include "jp2k_tool.h"
 #include "jbxl_state.h"
 
@@ -126,13 +127,19 @@ JP2KImage  read_jp2k_file(const char* fname)
         return jp;
     }
 
-    int len = (int)file_size(fname);
-
     FILE* fp = fopen(fname, "rb");
     if (fp==NULL) {
         jp.state = JBXL_GRAPH_OPFILE_ERROR;
         return jp;
     }
+
+    unsigned long size = file_size(fname);
+    if (size<sizeof(head) || size>INT_MAX) {
+        fclose(fp);
+        jp.state = JBXL_GRAPH_HEADER_ERROR;
+        return jp;
+    }
+    int len = (int)size;
 
     unsigned char* data = (unsigned char*)malloc(len);
     if (data==NULL) {
@@ -142,13 +149,22 @@ JP2KImage  read_jp2k_file(const char* fname)
     }
     memset(data, 0, len);
 
-    rs = fread(head, 12, 1, fp);
-    fseek(fp, 0, 0);
+    if (fread(head, 1, sizeof(head), fp)!=sizeof(head) || fseek(fp, 0, SEEK_SET)!=0) {
+        fclose(fp);
+        free(data);
+        jp.state = JBXL_GRAPH_HEADER_ERROR;
+        return jp;
+    }
     int format = get_jp2k_format(head);
     if (format==JP2K_FMT_NONE) format = JP2K_FMT_JPT;
 
-    rs = fread(data, len, 1, fp);
+    rs = fread(data, 1, (size_t)len, fp);
     fclose(fp);
+    if (rs!=(size_t)len) {
+        free(data);
+        jp.state = JBXL_GRAPH_HEADER_ERROR;
+        return jp;
+    }
 
     jp = read_jp2k_data(data, len, format);
     free(data);

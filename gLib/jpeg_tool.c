@@ -9,11 +9,27 @@
 this software is based in part on the work of the Independent JPEG Group. http://www.ijg.org/
 */
 
+#include <limits.h>
+#include <stdint.h>
+#include <setjmp.h>
 #include "jpeg_tool.h"
 #include "jbxl_state.h"
 
 
 #ifdef  ENABLE_JPEG
+
+
+typedef struct {
+    struct jpeg_error_mgr base;
+    jmp_buf failure;
+} JPEGError;
+
+
+static void jpeg_fail(j_common_ptr codec)
+{
+    JPEGError* error = (JPEGError*)codec->err;
+    longjmp(error->failure, 1);
+}
 
 
 /**
@@ -30,61 +46,132 @@ JPEGファイルを読み込んで，JPEGImage構造体へデータを格納す�
 */
 JPEGImage  read_jpeg_file(const char* fname)
 {
-    JPEGImage jp;
-    int    xs, ys, col;
-    FILE*  fp;
+    JPEGImage result = {0};
+    result.state = JBXL_GRAPH_OPFILE_ERROR;
+    if (fname==NULL) return result;
+    FILE* fp = fopen(fname, "rb");
+    if (fp==NULL) return result;
 
-    struct jpeg_decompress_struct jdat;
-    struct jpeg_error_mgr         jerr;
-
-    memset(&jp, 0, sizeof(JPEGImage));
-
-    jdat.err = jpeg_std_error(&jerr);
-    jpeg_create_decompress(&jdat);
-
-    // エラーハンドラ
-/*  jdat.client_data = "Client Data";
-    jerr.error_exit  = jpeg_error_exit;
-    //jerr.output_message = print_message;
-*/
-    fp = fopen(fname, "rb");
-    if (fp==NULL) {
-        jp.state = JBXL_GRAPH_OPFILE_ERROR;
-        return jp;
-    }
-    jpeg_stdio_src(&jdat, fp);
-    jpeg_read_header(&jdat, TRUE);
-    jpeg_start_decompress(&jdat);
-
-    xs  = jdat.output_width;
-    ys  = jdat.output_height;
-    col = jdat.output_components;
-    if (xs<=0 || ys<=0 || col<=0) {
-        jpeg_destroy_decompress(&jdat);
+    struct jpeg_decompress_struct* codec = calloc(1, sizeof(*codec));
+    JPEGImage* image = calloc(1, sizeof(*image));
+    if (codec==NULL || image==NULL) {
+        free(codec);
+        free(image);
         fclose(fp);
-        jp.state = JBXL_GRAPH_HEADER_ERROR;
-        return jp;
+        result.state = JBXL_GRAPH_MEMORY_ERROR;
+        return result;
     }
 
-    jp = make_JPEGImage(xs, ys, col);
-    if (jp.gp==NULL) {
-        jpeg_destroy_decompress(&jdat);
-        fclose(fp);
-        jp.state = JBXL_GRAPH_MEMORY_ERROR;
-        return jp;
+    JPEGError error;
+    codec->err = jpeg_std_error(&error.base);
+    error.base.error_exit = jpeg_fail;
+    if (setjmp(error.failure)) {
+        free_JPEGImage(image);
+        image->state = JBXL_GRAPH_HEADER_ERROR;
+        goto done;
+    }
+    jpeg_create_decompress(codec);
+    jpeg_stdio_src(codec, fp);
+    jpeg_read_header(codec, TRUE);
+    jpeg_start_decompress(codec);
+    if (codec->output_width>INT_MAX || codec->output_height>INT_MAX) {
+        image->state = JBXL_GRAPH_IVDARG_ERROR;
+        goto done;
     }
 
-    int rmn = jdat.output_height;
-    while(rmn>0) {
-        jpeg_read_scanlines(&jdat, jp.img+jdat.output_scanline, rmn);
-        rmn = jdat.output_height - jdat.output_scanline;
+    *image = make_JPEGImage((int)codec->output_width, (int)codec->output_height, codec->output_components);
+    if (image->gp==NULL) goto done;
+    while (codec->output_scanline<codec->output_height) {
+        if (jpeg_read_scanlines(codec, image->img+codec->output_scanline, 1)!=1) jpeg_fail((j_common_ptr)codec);
     }
-    jpeg_finish_decompress (&jdat);
-    jpeg_destroy_decompress(&jdat);
+    jpeg_finish_decompress(codec);
 
+done:
+    jpeg_destroy_decompress(codec);
     fclose(fp);
+    result = *image;
+    free(image);
+    free(codec);
+    return result;
+}
 
-    return jp;
+
+typedef struct {
+    struct jpeg_destination_mgr base;
+    unsigned char* data;
+    size_t capacity;
+} JPEGMemory;
+
+
+static void jpeg_memory_init(j_compress_ptr codec)
+{
+    JPEGMemory* memory = (JPEGMemory*)codec->dest;
+    memory->base.next_output_byte = memory->data;
+    memory->base.free_in_buffer = memory->capacity;
+}
+
+
+static boolean jpeg_memory_grow(j_compress_ptr codec)
+{
+    JPEGMemory* memory = (JPEGMemory*)codec->dest;
+    size_t old_size = memory->capacity;
+    if (old_size>SIZE_MAX/2 || old_size>ULONG_MAX/2) jpeg_fail((j_common_ptr)codec);
+    unsigned char* data = realloc(memory->data, old_size*2);
+    if (data==NULL) jpeg_fail((j_common_ptr)codec);
+    memory->data = data;
+    memory->capacity = old_size*2;
+    memory->base.next_output_byte = data+old_size;
+    memory->base.free_in_buffer = old_size;
+    return TRUE;
+}
+
+
+static void jpeg_memory_finish(j_compress_ptr codec)
+{
+    UNUSED(codec);
+}
+
+
+static int jpeg_encode(JPEGImage* image, int quality, FILE* fp, JPEGMemory* memory)
+{
+    struct jpeg_compress_struct* codec = calloc(1, sizeof(*codec));
+    if (codec==NULL) return JBXL_GRAPH_MEMORY_ERROR;
+
+    JPEGError error;
+    codec->err = jpeg_std_error(&error.base);
+    error.base.error_exit = jpeg_fail;
+    if (setjmp(error.failure)) {
+        jpeg_destroy_compress(codec);
+        free(codec);
+        return JBXL_GRAPH_ERROR;
+    }
+    jpeg_create_compress(codec);
+    if (fp!=NULL) jpeg_stdio_dest(codec, fp);
+    else codec->dest = &memory->base;
+
+    codec->image_width = image->xs;
+    codec->image_height = image->ys;
+    codec->input_components = image->col;
+    codec->in_color_space = image->col==1 ? JCS_GRAYSCALE : JCS_RGB;
+    jpeg_set_defaults(codec);
+    jpeg_set_quality(codec, Max(0, Min(100, quality)), TRUE);
+    jpeg_start_compress(codec, TRUE);
+    while (codec->next_scanline<codec->image_height) {
+        if (jpeg_write_scanlines(codec, image->img+codec->next_scanline, 1)!=1) jpeg_fail((j_common_ptr)codec);
+    }
+    jpeg_finish_compress(codec);
+    jpeg_destroy_compress(codec);
+    free(codec);
+    return 0;
+}
+
+
+static int jpeg_check_image(const JPEGImage* image)
+{
+    if (image==NULL || image->xs<=0 || image->ys<=0) return JBXL_GRAPH_IVDARG_ERROR;
+    if (image->col!=1 && image->col!=3) return JBXL_GRAPH_IVDCOLOR_ERROR;
+    if (image->gp==NULL || image->img==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    return 0;
 }
 
 
@@ -107,51 +194,14 @@ jp の画像データを fnameに書き出す．
 */
 int  write_jpeg_file(const char* fname, JPEGImage* jp, int qulty)
 {
-    FILE*  fp;
-    struct jpeg_compress_struct jdat;
-    struct jpeg_error_mgr       jerr;
-
-
     if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
-    if (jp->col!=1 && jp->col!=3) return JBXL_GRAPH_IVDCOLOR_ERROR;
-    if (jp->gp==NULL || jp->img==NULL) return JBXL_GRAPH_NODATA_ERROR;
-
-    if (qulty>100)  qulty = 100;
-    else if (qulty<0) qulty = 0;
-    
-
-    fp = fopen(fname, "wb");
-    if (fp==NULL) {
-        return JBXL_GRAPH_OPFILE_ERROR;
-    }
-
-    jdat.err = jpeg_std_error(&jerr);
-    jpeg_create_compress(&jdat);
-
-    // エラーハンドラ
-/*  jdat.client_data = "Client Data";
-    jerr.error_exit  = jpeg_error_exit;
-    //jerr.output_message = print_message;
-*/
-    jpeg_stdio_dest(&jdat, fp);
-
-    jdat.image_width      = jp->xs;
-    jdat.image_height     = jp->ys;
-    jdat.input_components = jp->col;
-    if (jp->col==1) jdat.in_color_space = JCS_GRAYSCALE;
-    else            jdat.in_color_space = JCS_RGB;
-
-    jpeg_set_quality (&jdat, qulty, TRUE);
-    jpeg_set_defaults(&jdat);
-
-    jpeg_start_compress (&jdat, TRUE);
-    jpeg_write_scanlines(&jdat, jp->img, jp->ys);
-    jpeg_finish_compress(&jdat);
-
-    jpeg_destroy_compress(&jdat);
-    fclose(fp); 
-
-    return 0;
+    int result = jpeg_check_image(jp);
+    if (result<0) return result;
+    FILE* fp = fopen(fname, "wb");
+    if (fp==NULL) return JBXL_GRAPH_OPFILE_ERROR;
+    result = jpeg_encode(jp, qulty, fp, NULL);
+    if (fclose(fp)!=0 && result==0) result = JBXL_GRAPH_ERROR;
+    return result;
 }
 
 
@@ -174,49 +224,26 @@ jp の画像データを *bufに書き出す．*bufは要 free
 */
 int  write_jpeg_mem(unsigned char** buf, unsigned long* len, JPEGImage* jp, int qulty)
 {
-    struct jpeg_compress_struct jdat;
-    struct jpeg_error_mgr       jerr;
-
     if (buf==NULL || len==NULL) return JBXL_GRAPH_IVDARG_ERROR;
-    if (jp->col!=1 && jp->col!=3) return JBXL_GRAPH_IVDCOLOR_ERROR;
-    if (jp->gp==NULL || jp->img==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    *buf = NULL;
+    *len = 0;
+    int result = jpeg_check_image(jp);
+    if (result<0) return result;
+    JPEGMemory memory = {0};
+    memory.capacity = 4096;
+    memory.data = malloc(memory.capacity);
+    if (memory.data==NULL) return JBXL_GRAPH_MEMORY_ERROR;
+    memory.base.init_destination = jpeg_memory_init;
+    memory.base.empty_output_buffer = jpeg_memory_grow;
+    memory.base.term_destination = jpeg_memory_finish;
 
-    *len = jp->xs*jp->ys*jp->col;
-    if (*len<=0) return JBXL_GRAPH_IVDARG_ERROR;
-
-    if (qulty>100)  qulty = 100;
-    else if (qulty<0) qulty = 0;
-
-    *buf = (unsigned char*)malloc(*len);
-    if (*buf==NULL) {
-        return JBXL_GRAPH_MEMORY_ERROR;
+    result = jpeg_encode(jp, qulty, NULL, &memory);
+    if (result<0) free(memory.data);
+    else {
+        *buf = memory.data;
+        *len = (unsigned long)(memory.capacity-memory.base.free_in_buffer);
     }
-
-    jdat.err = jpeg_std_error(&jerr);
-    jpeg_create_compress(&jdat);
-
-    jpeg_mem_dest(&jdat, buf, len);
-
-    jdat.image_width      = jp->xs;
-    jdat.image_height     = jp->ys;
-    jdat.input_components = jp->col;
-    if (jp->col==1) jdat.in_color_space = JCS_GRAYSCALE;
-    else            jdat.in_color_space = JCS_RGB;
-
-    jpeg_set_quality (&jdat, qulty, TRUE);
-    jpeg_set_defaults(&jdat);
-
-    jpeg_start_compress (&jdat, TRUE);
-    jpeg_write_scanlines(&jdat, jp->img, jp->ys);
-    jpeg_finish_compress(&jdat);
-    jpeg_destroy_compress(&jdat);
-
-    if (*len<=0) {
-        freeNull(*buf);
-        return JBXL_GRAPH_ERROR;
-    }
-
-    return 0;
+    return result;
 }
 
 
@@ -359,11 +386,16 @@ JPEGImage  make_JPEGImage(int xs, int ys, int col)
     JPEGImage jp;
 
     memset(&jp, 0, sizeof(JPEGImage));
-    if (xs==0 || ys==0) {
+    if (xs<=0 || ys<=0) {
         jp.state = JBXL_GRAPH_IVDARG_ERROR;
         return jp;
     }
     if (col<1) col = 3;
+    if (xs>INT_MAX/col || ys>INT_MAX/(xs*col) ||
+        (size_t)ys>SIZE_MAX/sizeof(JSAMPROW) || (size_t)(col*xs*ys)>SIZE_MAX/sizeof(JSAMPLE)) {
+        jp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return jp;
+    }
 
     jp.img = (JSAMPARRAY)malloc(sizeof(JSAMPROW)*ys);
     if (jp.img==NULL) {
