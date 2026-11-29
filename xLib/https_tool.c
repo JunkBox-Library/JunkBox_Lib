@@ -14,6 +14,8 @@
 
 #ifdef ENABLE_SSL
 
+#include "http_file_internal.h"
+
 /**
 int  send_https_header(int sofd, SSL* ssl, tList* pp, int mode)
 
@@ -95,6 +97,18 @@ int  send_https_Buffer(int sofd, SSL* ssl, tList* pl, Buffer* buf)
 }
 
 
+static int  send_https_bytes(int sofd, SSL* ssl, const unsigned char* data, int size)
+{
+    int sent = 0;
+    while (sent<size) {
+        int count = ssl_tcp_send(sofd, ssl, (char*)data+sent, size-sent);
+        if (count<=0) return count<0 ? count : JBXL_SSL_SEND_ERROR;
+        sent += count;
+    }
+    return sent;
+}
+
+
 /**
 int  send_https_file(int sofd, SSL* ssl, tList* pl, const char* fname)
 
@@ -106,59 +120,25 @@ int  send_https_file(int sofd, SSL* ssl, tList* pl, const char* fname)
 @param  fname  送信するファイル名．ヘッダのみ送る場合は NULL
 
 @retval 0以上 送信したデータの全サイズ(Byte)
-@retval JBXL_ARGS_ERROR    リストへのポインタが NULL
-@retval JBXL_MALLOC_ERROR  メモリ確保エラー
+@retval 0未満 エラー
 */
 int  send_https_file(int sofd, SSL* ssl, tList* pl, const char* fname)
 {
-    int   sz = 0;
-    FILE* fp = NULL;
-    char num[20];
-    tList* pp;
-    unsigned char* html;
-    Buffer  buf;
+    if (ssl==NULL) return send_http_file(sofd, pl, fname);
 
-    size_t rs;
-    UNUSED(rs);
+    Buffer header = init_Buffer();
+    Buffer body = init_Buffer();
 
-    if (pl==NULL) return JBXL_ARGS_ERROR;
-    if (fname!=NULL) sz = file_size((char*)fname);
-    if (sz<=0) sz = 0;
-    snprintf(num, 18, "%d", sz);
-
-    // Content-Length の書き換え
-    pp = pl;
-    while(pp!=NULL) {
-        if (!strcasecmp((const char*)(pp->ldat.key.buf), "Content-Length")) {
-            copy_s2Buffer(num, &(pp->ldat.val));
-            break;
-        }
-        pp = pp->next;
+    int ret = prepare_http_file_message(pl, fname, &header, &body);
+    if (ret>=0) ret = send_https_bytes(sofd, ssl, header.buf, header.vldsz);
+    if (ret>=0) {
+        int sent = send_https_bytes(sofd, ssl, body.buf, body.vldsz);
+        ret = sent<0 ? sent : ret+sent;
     }
 
-    buf = restore_protocol_header(pl, (char*)": ", OFF, NULL);
-
-    if (fname!=NULL && sz!=0) fp = fopen(fname, "rb");
-    if (fp!=NULL) {
-        html = (unsigned char*)malloc(sz+1);
-        if (html==NULL) {
-            fclose(fp);
-            free_Buffer(&buf);
-            return JBXL_MALLOC_ERROR;
-        }
-
-        memset(html, 0, sz+1);
-        rs = fread(html, sz, 1, fp); 
-        fclose(fp);
-
-        cat_b2Buffer(html, &buf, sz);
-        free(html);
-    }
-
-    sz = ssl_tcp_send_Buffer(sofd, ssl, &buf);
-    free_Buffer(&buf);
-
-    return sz;
+    free_Buffer(&header);
+    free_Buffer(&body);
+    return ret;
 }
 
 
@@ -194,14 +174,15 @@ int  recv_https_header(int sofd, SSL* ssl, tList** pl, int* len, int tm, FILE* f
     int  connect = TRUE;
 
     if (sofd<=0)   return JBXL_ARGS_ERROR;
-    if (len==NULL) return JBXL_ARGS_ERROR;
+    if (pl==NULL || len==NULL) return JBXL_ARGS_ERROR;
     *len = HTTP_HEADER_UNKNOWN_LEN;
 
+    *pl = NULL;
     mbuf = make_Buffer(RECVBUFSZ);
+    if (mbuf.buf==NULL) return JBXL_MALLOC_ERROR;
 
     sz  = 0;
     lp  = NULL;
-    *pl = NULL;
 
     cc  = ssl_tcp_recv_Buffer_wait(sofd, ssl, &mbuf, tm);
     com = get_http_method((char*)mbuf.buf);
@@ -262,21 +243,13 @@ int  recv_https_header(int sofd, SSL* ssl, tList** pl, int* len, int tm, FILE* f
         free_Buffer(&hbuf);
     }*/
 
-    if (com==HTTP_GET_METHOD) *len = 0;
-
-    if (*len==HTTP_HEADER_UNKNOWN_LEN) {
-        if (is_http_header_field(*pl, (char*)"Transfer-Encoding", (char*)"chunked", 1)) {
-            *len = HTTP_HEADER_CHUNKED;
-        }
+    if (strncasecmp_tList(*pl, HDLIST_END_KEY, 0, 1)==NULL ||
+        read_http_body_length(*pl, len)<0) {
+        del_tList(pl);
+        if (state!=NULL) *state = FALSE;
+        return JBXL_NET_RECV_ERROR;
     }
-
-    if (*len==HTTP_HEADER_UNKNOWN_LEN) {
-        Buffer hbuf = search_protocol_header(*pl, (char*)"Content-Length", 1);
-        if (hbuf.buf!=NULL) {
-            *len = atoi((const char*)hbuf.buf);
-            free_Buffer(&hbuf);
-        }
-    }
+    if (com==HTTP_GET_METHOD && *len==HTTP_HEADER_UNKNOWN_LEN) *len = 0;
 
     if (*len==HTTP_HEADER_UNKNOWN_LEN) {
         if (get_http_version_num(*pl)<=1.0 && get_http_status_num(*pl)>=200) {
@@ -357,69 +330,15 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
 @retval 0未満   エラー
 */
+static int https_chunk_read(int sofd, void* context, Buffer* buf, int tm)
+{
+    return ssl_tcp_recv_Buffer_wait(sofd, (SSL*)context, buf, tm);
+}
+
+
 int  recv_https_chunked(int sofd, SSL* ssl, Buffer* buf, int tm, FILE* fp, int* state)
 {
-    int cc, sz, i;
-    int chnksz, hdsz, tlsz;
-    if (state!=NULL) *state = TRUE;
-
-    Buffer tmp = make_Buffer(RECVBUFSZ);
-
-    sz = buf->vldsz;
-    if (sz<=0) {    // chunk のサイズを含んだデータを読み込む
-        cc = ssl_tcp_recv_Buffer_wait(sofd, ssl, &tmp, tm);
-        if (cc<=0) {
-            if (state!=NULL) *state = FALSE;
-            free_Buffer(&tmp);
-            return cc;
-        }
-    }
-    else {          // 既にコンテンツがある場合は tmpへ移動 
-        cat_Buffer(buf, &tmp);
-        clear_Buffer(buf);
-    }
-
-    //
-    chnksz = sz = get_chunked_size((char*)tmp.buf, &hdsz, &tlsz);
-
-    while (chnksz>0) {
-        //
-        if (chnksz+hdsz+tlsz > tmp.vldsz) {
-            cc = recv_https_chunked_remain(sofd, ssl, &tmp, chnksz+hdsz+tlsz, tm);
-            if (cc<=0) {
-                sz = cc;
-                break;
-            }
-        }
-    
-        Buffer cat = tmp;
-        cat.buf = tmp.buf + hdsz;
-        cat.vldsz = chnksz;
-        cat_Buffer(&cat, buf);
-        //tmp.buf[tmp.vldsz] = '\0';
-
-        // 次の chunk用にデータをつめる
-        for (i=0; i<tmp.vldsz-chnksz-hdsz-tlsz; i++) {
-            tmp.buf[i] = tmp.buf[chnksz + hdsz + tlsz + i];
-        }
-        tmp.vldsz = tmp.vldsz - chnksz - hdsz - tlsz;
-        //tmp.buf[tmp.vldsz] = '\0';
-
-        if (tmp.vldsz==0) {
-            cc = ssl_tcp_recv_Buffer_wait(sofd, ssl, &tmp, tm);
-            if (cc<=0) {
-                sz = cc;
-                break;
-            }
-        }
-        chnksz = get_chunked_size((char*)tmp.buf, &hdsz, &tlsz);
-        sz += chnksz;
-    }
-
-    if (fp!=NULL) fwrite(buf->buf, buf->vldsz, 1, fp);
-
-    free_Buffer(&tmp);
-    return sz;
+    return read_http_chunks(sofd, ssl, https_chunk_read, buf, tm, fp, state);
 }
 
 

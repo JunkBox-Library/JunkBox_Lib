@@ -4,6 +4,9 @@
 @author  Fumi.Iseki (C)
 */
 
+#include <limits.h>
+#include <stdint.h>
+
 #include "xtools.h"
 #include "bvh_tool.h"
 
@@ -86,23 +89,43 @@ fp の一行分のデータに含まれる項目を空白を区切りにして�
 */
 tList*  bvh_get_seq_data(FILE* fp)
 {
-    char* pp;
-    UNUSED(pp);
-
     if (fp==NULL) return NULL;
 
-    char line[LBUF+1];
-    line[LBUF] = '\0';
+    char chunk[LBUF];
+    if (fgets(chunk, sizeof(chunk), fp)==NULL) return NULL;
 
-    pp = fgets(line, LBUF, fp);
-    char*  pack = pack_char(line, ' ');
+    Buffer line = make_Buffer_bystr(chunk);
+    while (line.buf!=NULL && strchr(chunk, '\n')==NULL && !feof(fp)) {
+        if (fgets(chunk, sizeof(chunk), fp)==NULL) break;
+        if (cat_s2Buffer(chunk, &line)<0) {
+            free_Buffer(&line);
+            return NULL;
+        }
+    }
+    char* pack = ferror(fp) ? NULL : pack_char((char*)line.buf, ' ');
+    free_Buffer(&line);
     if (pack==NULL) return NULL;
-    //
-    replace_str(pack, LBUF, " :", ":");
-    //replace_str(pack, LBUF, " {", "\n{\n");
-    //replace_str(pack, LBUF, " }", "\n}\n");
+    if (replace_str(pack, 0, " :", ":")==NULL) {
+        free(pack);
+        return NULL;
+    }
 
-    tList* list = awk_tList(pack, ' ');
+    tList* list = NULL;
+    tList* tail = NULL;
+    char* token = pack;
+    int id = 1;
+    do {
+        char* delimiter = strchr(token, ' ');
+        if (delimiter!=NULL) *delimiter = '\0';
+        tList* node = add_tList_node_bystr(tail, id++, 0, *token=='\0' ? NULL : token, NULL, NULL, 0);
+        if (list==NULL) list = node;
+        if (node==NULL || (*token!='\0' && node->ldat.key.buf==NULL)) {
+            del_tList(&list);
+            break;
+        }
+        tail = node;
+        token = delimiter==NULL ? NULL : delimiter+1;
+    } while (token!=NULL);
     free(pack);
 
     return list;
@@ -124,8 +147,9 @@ tList*  bvh_find_line(FILE* fp, const char* key)
 
     tList* list = bvh_get_seq_data(fp);
 
-    while (!feof(fp)) {
-        if (!strcasecmp((char*)list->ldat.key.buf, key)) return list;
+    while (list!=NULL) {
+        const char* token = (const char*)list->ldat.key.buf;
+        if (token!=NULL && !strcasecmp(token, key)) return list;
 
         del_tList(&list);
         list = bvh_get_seq_data(fp);
@@ -179,15 +203,14 @@ OFFSETの値を順に取り出して *vect[] に格納する．
 */
 void  bvh_get_offset(tTree* pp, vector** vect)
 {
-    if (pp==NULL) return;
+    if (pp==NULL || vect==NULL || *vect==NULL) return;
 
     while(pp->esis!=NULL) pp = pp->esis;
 
     do {
-        if (*vect!=NULL) {
-            **vect = *(vector*)pp->ldat.ptr;
-            (*vect)++;
-        }
+        if (pp->ldat.ptr!=NULL) **vect = *(vector*)pp->ldat.ptr;
+        else                    memset(*vect, 0, sizeof(vector));
+        (*vect)++;
 
         if (pp->next!=NULL) bvh_get_offset(pp->next, vect);
         pp = pp->ysis;
@@ -252,6 +275,7 @@ BVHData*  bvh_read_file(const char* fn)
 {
     BVHData* bvh = NULL;
 
+    if (fn==NULL) return NULL;
     FILE* fp = fopen(fn, "r");
     if (fp==NULL) return NULL;
 
@@ -397,7 +421,7 @@ int  bvh_print_motion(FILE* fp, BVHData* bvh)
     int i, j;
 
     for (j=0; j<bvh->frame_num; j++) {
-        int jpos = j*bvh->channels;
+        size_t jpos = (size_t)j*bvh->channels;
         for (i=0; i<bvh->channels; i++) {
             fprintf(fp, "%f ", bvh->motion[jpos+i]);
         }
@@ -438,17 +462,13 @@ BVHData*  bvh_parse_data(FILE* fp)
         return NULL;
     }
 
-    //bvh->joint_num = bvh_count_joints(bvh->hierarchy);
-    //bvh->channels = bvh_count_channels(bvh->hierarchy);
     bvh_get_parameter(bvh);
 
-    // OFFSET
-    bvh->offset = (vector*)malloc(sizeof(vector)*bvh->joint_num);
-    if (bvh->offset!=NULL) {
-        memset(bvh->offset, 0, sizeof(vector)*bvh->joint_num);
-        vector* vect = bvh->offset;
-        bvh_get_offset(bvh->hierarchy, &vect);
-    }
+    bvh->offset = (vector*)calloc(bvh->joint_num, sizeof(vector));
+    if (bvh->offset==NULL) return bvh;
+
+    vector* vect = bvh->offset;
+    bvh_get_offset(bvh->hierarchy, &vect);
 
     // search MOTION
     list = bvh_find_line(fp, BVH_STR_MOTION);
@@ -456,21 +476,38 @@ BVHData*  bvh_parse_data(FILE* fp)
     del_tList(&list);
 
     list = bvh_find_line(fp, BVH_STR_FRAMES);
-    if (list==NULL || list->next==NULL) return bvh;
-    bvh->frame_num = atoi((char*)list->next->ldat.key.buf);
+    if (list==NULL) return bvh;
+    if (list->next!=NULL && list->next->ldat.key.buf!=NULL) {
+        char* end;
+        errno = 0;
+        long frames = strtol((char*)list->next->ldat.key.buf, &end, 10);
+        if (*end=='\0' && frames>0 && frames<=INT_MAX && errno!=ERANGE) {
+            bvh->frame_num = (int)frames;
+        }
+    }
     del_tList(&list);
+    if (bvh->frame_num<=0) return bvh;
 
     list = bvh_find_line(fp, BVH_STR_FRAME);
-    if (list==NULL || list->next==NULL || list->next->next==NULL)  return bvh;
-    if (strcasecmp(BVH_STR_TIME, (char*)list->next->ldat.key.buf)) return bvh;
-    bvh->frame_time = atof((char*)list->next->next->ldat.key.buf);
-    if (bvh->frame_time!=0.0) bvh->framepsec = (int)(1./bvh->frame_time);
-    else                      bvh->framepsec = 30;
-    del_tList(&list);
+    if (list==NULL) return bvh;
 
-    // MOTION
-    bvh_parse_motion(bvh, fp);
-    if (bvh->frame_num>0) bvh->state = JBXL_NORMAL;
+    tList* time = list->next;
+    double rate = 0.0;
+    if (time!=NULL && time->next!=NULL && time->ldat.key.buf!=NULL &&
+        time->next->ldat.key.buf!=NULL && !strcasecmp(BVH_STR_TIME, (char*)time->ldat.key.buf)) {
+        char* value = (char*)time->next->ldat.key.buf;
+        char* end;
+        double seconds = strtod(value, &end);
+        if (value!=end && *end=='\0' && isfinite(seconds) && seconds>=0.0) {
+            rate = seconds==0.0 ? 30.0 : 1.0/seconds;
+            bvh->frame_time = seconds;
+        }
+    }
+    del_tList(&list);
+    if (rate>0.0 && rate<=INT_MAX) {
+        bvh->framepsec = (int)rate;
+        bvh_parse_motion(bvh, fp);
+    }
 
     return bvh;
 }
@@ -480,41 +517,44 @@ BVHData*  bvh_parse_data(FILE* fp)
 void  bvh_parse_motion(BVHData* bvh, FILE* fp)
 {
     if (bvh==NULL || fp==NULL) return;
-    if (bvh->channels<=0 || bvh->frame_num<=0) return;
 
-    unsigned long int len = bvh->channels*bvh->frame_num*sizeof(double);
-    bvh->motion = (double*)malloc(len);
+    int frames = bvh->frame_num;
+    bvh->state = JBXL_BVH_MOTION_ERROR;
+    bvh->frame_num = 0;
+    free(bvh->motion);
+    bvh->motion = NULL;
+    if (bvh->channels<=0 || frames<=0) return;
+
+    size_t channels = (size_t)bvh->channels;
+    if ((size_t)frames>SIZE_MAX/sizeof(double)/channels) return;
+    bvh->motion = (double*)malloc((size_t)frames*channels*sizeof(double));
     if (bvh->motion==NULL) return;
-    memset(bvh->motion, 0, len);
 
-    //
-    tList* list = bvh_get_seq_data(fp);
+    while (bvh->frame_num<frames) {
+        tList* list = bvh_get_seq_data(fp);
+        if (list==NULL) break;
 
-    int j = 0;
-    while (!feof(fp) && list!=NULL) {
-        if (list->ldat.key.buf==NULL) {
-            del_tList(&list);
-            break;
+        tList* token = list;
+        size_t index = 0;
+        double* frame = bvh->motion + (size_t)bvh->frame_num*channels;
+        while (index<channels && token!=NULL && token->ldat.key.buf!=NULL) {
+            char* value = (char*)token->ldat.key.buf;
+            char* end;
+            double sample = strtod(value, &end);
+            if (end==value || *end!='\0') break;
+            frame[index++] = sample;
+            token = token->next;
         }
-
-        int jptr  = j*bvh->channels;
-        tList* lt = list;
-
-        int i = 0;
-        while (i<bvh->channels && lt!=NULL) {
-            bvh->motion[jptr+i] = atof((char*)lt->ldat.key.buf);
-            lt = lt->next;    
-            i++;
-        }
-        j++;
-
+        int complete = (index==channels && token==NULL);
         del_tList(&list);
-        list = bvh_get_seq_data(fp);
+        if (!complete) break;
+        bvh->frame_num++;
     }
-
-    bvh->frame_num = j;
-
-    return;
+    if (bvh->frame_num==frames) bvh->state = JBXL_NORMAL;
+    else if (bvh->frame_num==0) {
+        free(bvh->motion);
+        bvh->motion = NULL;
+    }
 }
 
 
@@ -570,51 +610,52 @@ tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
 
             //
             // OFFSET
-            else if (!strcasecmp(cmp, BVH_STR_OFFSET)) {
+            else if (tree!=NULL && !strcasecmp(cmp, BVH_STR_OFFSET)) {
                 //
-                tList* lt = list;
+                vector offset = {0};
+                tList* lt = list->next;
+                if (lt!=NULL) {
+                    if (lt->ldat.key.buf!=NULL) offset.x = atof((char*)lt->ldat.key.buf);
+                    lt = lt->next;
+                }
+                if (lt!=NULL) {
+                    if (lt->ldat.key.buf!=NULL) offset.y = atof((char*)lt->ldat.key.buf);
+                    lt = lt->next;
+                }
+                if (lt!=NULL && lt->ldat.key.buf!=NULL) offset.z = atof((char*)lt->ldat.key.buf);
 
-                vector* vect = (vector*)malloc(sizeof(vector));
-                memset(vect, 0, sizeof(vector));
-                //
-                if (lt->next!=NULL) {
-                    lt = lt->next;
-                    vect->x = atof((char*)lt->ldat.key.buf);
-                }
-                if (lt->next!=NULL) {
-                    lt = lt->next;
-                    vect->y = atof((char*)lt->ldat.key.buf);
-                }
-                if (lt->next!=NULL) {
-                    lt = lt->next;
-                    vect->z = atof((char*)lt->ldat.key.buf);
-                }
-
-                if (tree!=NULL) {
-                    tree->ldat.ptr = (void*)vect;
-                    tree->ldat.sz  = sizeof(vector);
+                if (tree->ldat.ptr==NULL) tree->ldat.ptr = malloc(sizeof(offset));
+                if (tree->ldat.ptr!=NULL) {
+                    *(vector*)tree->ldat.ptr = offset;
+                    tree->ldat.sz = sizeof(offset);
                 }
             }
 
             //
             // CHANNELS
-            else if (!strcasecmp(cmp, BVH_STR_CHANNELS)) {
+            else if (tree!=NULL && !strcasecmp(cmp, BVH_STR_CHANNELS)) {
                 //
                 int i, num = 0;
                 tList*  lt = list;
 
                 if (lt->next!=NULL) {
                     lt = lt->next;
-                    num = atoi((char*)lt->ldat.key.buf);
+                    if (lt->ldat.key.buf!=NULL) {
+                        char* end;
+                        errno = 0;
+                        long count = strtol((char*)lt->ldat.key.buf, &end, 10);
+                        if (*end=='\0' && count>0 && count<=INT_MAX && errno!=ERANGE) num = (int)count;
+                    }
                 }
-                if (tree!=NULL) tree->ldat.lv = num;
+                tree->ldat.lv = 0;
+                free_Buffer(&tree->ldat.val);
                 
                 //
                 if (num>0) {
                     Buffer channel = make_Buffer(13);    // strlen("PXPYPZRXRYRZ") + 1
 
-                    for (i=0; i<num; i++) {
-                        if (lt->next!=NULL) {
+                    for (i=0; i<num && lt->next!=NULL; i++) {
+                        if (lt->next->ldat.key.buf!=NULL) {
                             lt = lt->next;
                             if      (!strcasecmp((char*)lt->ldat.key.buf, BVH_STR_PX)) {
                                 cat_s2Buffer("PX", &channel);
@@ -637,7 +678,8 @@ tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
                         }
                     }
                 
-                    if (tree!=NULL) tree->ldat.val = channel;
+                    tree->ldat.lv = channel.vldsz/2;
+                    tree->ldat.val = channel;
                 }
             }
     

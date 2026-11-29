@@ -11,6 +11,14 @@
     #undef CPLUSPLUS
 #endif
 
+#include <limits.h>
+#include <stdint.h>
+#include <errno.h>
+#ifndef WIN32
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #include "gz_tool.h"
 #include "jbxl_state.h"
 
@@ -31,57 +39,30 @@ gzipデータ encを解凍して返す．データエラーが発生しても，
 */
 Buffer  gz_decode_data(Buffer enc)
 {
-    Buffer dec = init_Buffer();
+    Buffer result = init_Buffer();
+    if (enc.buf==NULL || enc.vldsz<=0) return result;
 
-    if (enc.buf==NULL) return dec;
-
-    z_stream zstrm;
-    zstrm.zalloc    = Z_NULL;
-    zstrm.zfree     = Z_NULL;
-    zstrm.opaque    = Z_NULL;
-    zstrm.next_in   = Z_NULL;
-    zstrm.avail_in  = 0;
-
-    int ret = inflateInit2(&zstrm, 47);
-    if (ret!=Z_OK) return dec;
-
-    //
-    dec = make_Buffer(enc.vldsz*5);
-    Buffer wrk = make_Buffer(BUFSZ);
-
-    zstrm.next_in  = enc.buf;
-    zstrm.avail_in = (size_t)enc.vldsz;
-
+    z_stream stream = {0};
+    if (inflateInit2(&stream, 47)!=Z_OK) return result;
+    unsigned char output[BUFSZ];
+    stream.next_in = enc.buf;
+    stream.avail_in = (uInt)enc.vldsz;
+    int status;
     do {
-        zstrm.next_out  = wrk.buf;
-        zstrm.avail_out = (size_t)wrk.bufsz; 
-
-        ret = inflate(&zstrm, Z_NO_FLUSH);
-        if (ret!=Z_OK && ret!=Z_STREAM_END) {
-            wrk.vldsz = wrk.bufsz - zstrm.avail_out;
-            cat_Buffer(&wrk, &dec);
-            inflateEnd(&zstrm);
-            free_Buffer(&wrk);
-            //
-            DEBUG_MODE PRINT_MESG("ERROR: GZ_DECODE_DATA: inflate error = %d\n", ret);
-            dec.state = JBXL_ERROR;
-            return dec;
+        stream.next_out = output;
+        stream.avail_out = sizeof(output);
+        status = inflate(&stream, Z_NO_FLUSH);
+        int produced = (int)(sizeof(output)-stream.avail_out);
+        if (produced>0 && cat_b2Buffer(output, &result, produced)<0) {
+            status = Z_MEM_ERROR;
+            break;
         }
-
-        wrk.vldsz = wrk.bufsz - zstrm.avail_out; 
-        cat_Buffer(&wrk, &dec);
-
-        if (ret==Z_STREAM_END && zstrm.avail_in!=0) {
-            ret = inflateReset(&zstrm);
-        } 
-
-    } while (ret!=Z_STREAM_END && zstrm.avail_in>0);
-    //
-
-    inflateEnd(&zstrm);
-    free_Buffer(&wrk);
-
-    return dec;
+        if (status==Z_STREAM_END && stream.avail_in>0) status = inflateReset(&stream);
+    } while (status==Z_OK);
+    inflateEnd(&stream);
+    if (status!=Z_STREAM_END) result.state = JBXL_ERROR;
+    else if (result.buf==NULL) result = make_Buffer(0);
+    return result;
 }
 
 
@@ -103,6 +84,7 @@ void  deflate2gzip(Buffer* def)
 
     Buffer gzp = init_Buffer();
 
+    if (def==NULL || def->buf==NULL || def->vldsz<2 || def->vldsz>INT_MAX-18) return;
     if (def->buf[0]==GZIP_DEFLATE_ID1 && def->buf[1]==GZIP_DEFLATE_ID2) {
         gzp = make_Buffer(def->vldsz+16);
         cat_b2Buffer(gzip_header, &gzp, 10);
@@ -124,7 +106,7 @@ void  deflate2gzip(Buffer* def)
 /**
 int  gz_decode_fp(FILE* infp, FILE* otfp)
 
-gzipファイル infnを解凍して ファイル otfnへ保存する．データエラーが発生しても，解凍可能なところまでは解凍する．
+gzipファイル infpを解凍して otfpへ書き込む．入力や書き込みのエラーは負の値で返す．
 
 @param  infp 解凍する gzipファイルのファイルポインタ．
 @param  otfp 解凍されたファイルのファイルポインタ．
@@ -132,56 +114,46 @@ gzipファイル infnを解凍して ファイル otfnへ保存する．デー�
 */
 int  gz_decode_fp(FILE* infp, FILE* otfp)
 {
-    if (infp==NULL || otfp==NULL) return 0;
-    
-    int sz = 0;
-    unsigned char inbuf[LBUF];
-    unsigned char otbuf[BUFSZ];
+    if (infp==NULL || otfp==NULL) return JBXL_ARGS_ERROR;
 
-    //
-    z_stream zstrm;
-    zstrm.zalloc    = Z_NULL;
-    zstrm.zfree     = Z_NULL;
-    zstrm.opaque    = Z_NULL;
-    zstrm.next_in   = Z_NULL;
-    zstrm.avail_in  = 0;
-
-    int ret = inflateInit2(&zstrm, 47);
-    if (ret!=Z_OK) return JBXL_ERROR;
-
-    do {
-        zstrm.next_in  = inbuf;
-        zstrm.avail_in = (int)fread(inbuf, 1, LBUF, infp);
-
-        do {
-            zstrm.next_out  = otbuf;
-            zstrm.avail_out = BUFSZ; 
-
-            ret = inflate(&zstrm, Z_NO_FLUSH);
-            if (ret!=Z_OK && ret!=Z_STREAM_END) {
-                fwrite(otbuf, BUFSZ-zstrm.avail_out, 1, otfp);          
-                //
-                inflateEnd(&zstrm);
-                DEBUG_MODE PRINT_MESG("ERROR: GZ_DECODE_FP: inflate error = %d\n", ret);
-                if (sz==0) sz = JBXL_ERROR;
-                return sz;
+    z_stream stream = {0};
+    if (inflateInit2(&stream, 47)!=Z_OK) return JBXL_ERROR;
+    unsigned char input[LBUF], output[BUFSZ];
+    int result = JBXL_FILE_READ_ERROR;
+    int complete = FALSE;
+    int total = 0;
+    for (;;) {
+        if (stream.avail_in==0) {
+            size_t count = fread(input, 1, sizeof(input), infp);
+            if (count==0) {
+                if (complete && !ferror(infp)) result = total;
+                break;
             }
-
-            int otsz = BUFSZ - zstrm.avail_out; 
-            fwrite(otbuf, otsz, 1, otfp);           
-            sz += otsz;
-
-            if (ret==Z_STREAM_END && zstrm.avail_in!=0) {
-                ret = inflateReset(&zstrm);
-            } 
-
-        } while (ret!=Z_STREAM_END && zstrm.avail_in>0);
-        //
-    } while(!feof(infp));
-
-    inflateEnd(&zstrm);
-
-    return sz;
+            stream.next_in = input;
+            stream.avail_in = (uInt)count;
+        }
+        if (complete) {
+            if (inflateReset(&stream)!=Z_OK) break;
+            complete = FALSE;
+        }
+        stream.next_out = output;
+        stream.avail_out = sizeof(output);
+        int status = inflate(&stream, Z_NO_FLUSH);
+        size_t count = sizeof(output)-stream.avail_out;
+        if (count>(size_t)(INT_MAX-total)) {
+            result = JBXL_TOOLS_BUFSZ_ERROR;
+            break;
+        }
+        if (count>0 && fwrite(output, 1, count, otfp)!=count) {
+            result = JBXL_FILE_WRITE_ERROR;
+            break;
+        }
+        total += (int)count;
+        if (status==Z_STREAM_END) complete = TRUE;
+        else if (status!=Z_OK) break;
+    }
+    inflateEnd(&stream);
+    return result;
 }
 
 
@@ -196,21 +168,17 @@ int  gz_encode_gzfp(FILE* fp, gzFile* gf)
 */
 int  gz_encode_gzfp(FILE* fp, gzFile* gf)
 {
-    size_t  cc, sz;
+    if (fp==NULL || gf==NULL || *gf==NULL) return JBXL_ARGS_ERROR;
+
     unsigned char buf[RECVBUFSZ];
-
-    if (*gf==NULL) return JBXL_ARGS_ERROR;
-
-    memset(buf, 0, RECVBUFSZ);
-    sz = cc = fread(buf, RECVBUFSZ, 1, fp);
-    while(cc>0) {
-        gzwrite(*gf, (voidp)buf, (unsigned int)cc);
-        memset(buf, 0, cc);
-        cc = fread(buf, RECVBUFSZ, 1, fp);
-        sz += cc;
+    size_t total = 0;
+    size_t count;
+    while ((count=fread(buf, 1, sizeof(buf), fp))>0) {
+        if (count>INT_MAX-total) return JBXL_TOOLS_BUFSZ_ERROR;
+        if (gzwrite(*gf, buf, (unsigned int)count)!=(int)count) return JBXL_FILE_WRITE_ERROR;
+        total += count;
     }
-
-    return (int)sz;
+    return ferror(fp) ? JBXL_FILE_READ_ERROR : (int)total;
 }
 
 
@@ -254,33 +222,19 @@ int  gz_encode_file(const char* fmfn, const char* tofn)
 */
 int  gz_encode_file(const char* fmfn, const char* tofn)
 {
-    size_t cc, sz;
-    unsigned char buf[RECVBUFSZ];
-    gzFile gf;
-    FILE*  fp;
-
-    fp = fopen(fmfn, "rb");
+    if (fmfn==NULL || tofn==NULL) return JBXL_ARGS_ERROR;
+    FILE* fp = fopen(fmfn, "rb");
     if (fp==NULL) return JBXL_FILE_OPEN_ERROR;
-
-    gf = gzopen(tofn, "wb");
-    if (gf==NULL) {
+    gzFile out = gzopen(tofn, "wb");
+    if (out==NULL) {
         fclose(fp);
         return JBXL_FILE_DESTOPEN_ERROR;
     }
 
-    memset(buf, 0, RECVBUFSZ);
-    sz = cc = fread(buf, RECVBUFSZ, 1, fp);
-    while(cc>0) {
-        gzwrite(gf, (voidp)buf, (unsigned int)cc);
-        memset(buf, 0, cc);
-        cc = fread(buf, RECVBUFSZ, 1, fp);
-        sz += cc;
-    }
-
-    gzclose(gf);    
+    int result = gz_encode_gzfp(fp, &out);
+    if (gzclose(out)!=Z_OK && result>=0) result = JBXL_FILE_WRITE_ERROR;
     fclose(fp);
-
-    return (int)sz;
+    return result;
 }
 
 
@@ -295,6 +249,7 @@ gzipファイル fmfnを解凍して ファイル tofnへ保存する．
 */
 int  gz_decode_file(const char* fmfn, const char* tofn)
 {
+    if (fmfn==NULL || tofn==NULL) return JBXL_ARGS_ERROR;
     FILE* infp;
     FILE* otfp;
 
@@ -310,7 +265,7 @@ int  gz_decode_file(const char* fmfn, const char* tofn)
     int sz = gz_decode_fp(infp, otfp);
 
     fclose(infp);
-    fclose(otfp);
+    if (fclose(otfp)!=0 && sz>=0) return JBXL_FILE_WRITE_ERROR;
 
     return sz;
 
@@ -360,16 +315,20 @@ int  gz_decode_file_replace(const char* fn, const char* tempdir)
     int cc;
     char* tempfn;
 
+    if (fn==NULL) return JBXL_ARGS_ERROR;
     tempfn = temp_filename(tempdir, 16);
+    if (tempfn==NULL) return JBXL_MALLOC_ERROR;
     cc = gz_decode_file(fn, tempfn);
-    if (cc<=0) {
+    if (cc<0) {
         unlink(tempfn);
         free(tempfn);
         return cc;
     }
 
-    unlink(fn);
-    rename(tempfn, fn);
+    if (rename(tempfn, fn)!=0) {
+        unlink(tempfn);
+        cc = JBXL_FILE_WRITE_ERROR;
+    }
     freeNull(tempfn);
 
     return cc;
@@ -390,71 +349,126 @@ int  is_gz_data(Buffer enc)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // tiny Tar
 
-void  extract_tTar(Buffer tardata, Buffer prefix, mode_t mode)
+#ifndef WIN32
+static int  tar_write_entry(int root, char* path, const unsigned char* data, size_t size, int directory, mode_t mode)
 {
-    Tar_Header  tar_header;
+    if (*path=='/' || strchr(path, '\\')!=NULL) return FALSE;
 
-    long unsigned int size = 0;
-    long unsigned int datalen = (long unsigned int)(tardata.vldsz - 1024);
-
-#ifdef WIN32
-    if (prefix.buf[prefix.vldsz-1]!='\\') cat_s2Buffer("\\", &prefix);
-#else
-    if (prefix.buf[prefix.vldsz-1]!='/')  cat_s2Buffer("/", &prefix);
-#endif
-    //
-    int long_link = FALSE;
-    Buffer long_link_name = init_Buffer();
-    //
-    while (size < datalen) {
-        memcpy(&tar_header, (char*)&tardata.buf[size], sizeof(Tar_Header));
-        Buffer fname = make_Buffer_bystr(tar_header.name);
-
-        if (!long_link && (*tar_header.typeflag=='L' || *tar_header.typeflag=='K')) {
-            // GNU Long Link
-            long_link = TRUE;
+    int dir = dup(root);
+    if (dir<0) return FALSE;
+    int result = FALSE;
+    char* part = path;
+    while (part!=NULL) {
+        char* next = strchr(part, '/');
+        if (next!=NULL) *next++ = '\0';
+        if (!strcmp(part, "..")) break;
+        if (*part=='\0' || !strcmp(part, ".")) {
+            if (next==NULL) result = directory;
+            part = next;
+            continue;
         }
-        else if (long_link) {
-            fname = dup_Buffer(long_link_name);
-            free_Buffer(&long_link_name);
-            long_link_name = init_Buffer();
-            long_link = FALSE;
+
+        if (next!=NULL || directory) {
+            if (mkdirat(dir, part, mode)!=0 && errno!=EEXIST) break;
+            int child = openat(dir, part, O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+            if (child<0) break;
+            close(dir);
+            dir = child;
+            if (next==NULL) result = TRUE;
         }
         else {
-            fname = make_Buffer_bystr(tar_header.name);
+            int fd = openat(dir, part, O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW, mode&0666);
+            if (fd<0) break;
+            FILE* out = fdopen(fd, "wb");
+            if (out==NULL) close(fd);
+            else {
+                size_t written = fwrite(data, 1, size, out);
+                int closed = fclose(out);
+                result = (written==size && closed==0);
+            }
+            if (!result) unlinkat(dir, part, 0);
         }
-
-        if (*tar_header.typeflag=='x') {
-            PRINT_MESG("xLib/extract_tTar: ERROR: type flag \"x\" (POSIX pax extend header) is not supported\n");
-        }
-        //
-        canonical_filename_Buffer(&fname, FALSE);
-        size += sizeof(Tar_Header);
-        //
-        Buffer path = dup_Buffer(prefix);
-        if (!long_link) {
-            cat_Buffer(&fname, &path);
-            free_Buffer(&fname);
-        }
-        //
-        int ret = mkdirp((char*)path.buf, mode);
-        if (ret<0) PRINT_MESG("xLib/extract_tTar: WARNING: Failed to create directory.\n");
-        long unsigned int len = (long unsigned int)strtol(tar_header.size, NULL, 8);
-        if (long_link) {
-            long_link_name = make_Buffer_bystr(&tardata.buf[size]);
-        }
-        else {
-            write_file((char*)path.buf, &tardata.buf[size], len); 
-        }
-        free_Buffer(&path);
-        //
-        if (len%512>0) len = (len/512 + 1)*512;
-        size += len;
+        part = next;
     }
-    free_Buffer(&long_link_name);
-    return;
+    close(dir);
+    return result;
 }
 
+
+static int  tar_entry_size(const char* field, size_t length, size_t* size)
+{
+    size_t result = 0;
+    size_t i = 0;
+    while (i<length && field[i]==' ') i++;
+    while (i<length && field[i]>='0' && field[i]<='7') {
+        unsigned int digit = field[i++]-'0';
+        if (result>(SIZE_MAX-digit)/8) return FALSE;
+        result = result*8+digit;
+    }
+    while (i<length && (field[i]==' ' || field[i]=='\0')) i++;
+    if (i!=length) return FALSE;
+    *size = result;
+    return TRUE;
+}
+#endif
+
+
+void  extract_tTar(Buffer tardata, Buffer prefix, mode_t mode)
+{
+#ifndef WIN32
+    if (tardata.buf==NULL || tardata.vldsz<512 || prefix.buf==NULL) return;
+
+    int root = open((char*)prefix.buf, O_RDONLY|O_DIRECTORY|O_NOFOLLOW);
+    if (root<0) return;
+
+    char* long_name = NULL;
+    size_t remaining = (size_t)tardata.vldsz;
+    const unsigned char* entry = tardata.buf;
+    while (remaining>=512 && *entry!='\0') {
+        Tar_Header header;
+        memcpy(&header, entry, sizeof(header));
+        entry += 512;
+        remaining -= 512;
+
+        size_t size;
+        if (!tar_entry_size(header.size, sizeof(header.size), &size) || size>remaining) break;
+        size_t padding = (512-size%512)%512;
+        if (padding>remaining-size) break;
+
+        char type = header.typeflag[0];
+        if (type=='L') {
+            free(long_name);
+            const unsigned char* end = memchr(entry, '\0', size);
+            long_name = end==NULL ? NULL : strndup((const char*)entry, (size_t)(end-entry));
+            if (long_name==NULL) break;
+        }
+        else {
+            if (type=='\0' || type=='0' || type=='5') {
+                char path[sizeof(header.prefix)+sizeof(header.name)+2];
+                if (header.prefix[0]!='\0') {
+                    snprintf(path, sizeof(path), "%.*s/%.*s",
+                             (int)sizeof(header.prefix), header.prefix, (int)sizeof(header.name), header.name);
+                }
+                else snprintf(path, sizeof(path), "%.*s", (int)sizeof(header.name), header.name);
+                if (!tar_write_entry(root, long_name==NULL ? path : long_name, entry, size, type=='5', mode)) {
+                    PRINT_MESG("WARNING: extract_tTar: entry rejected.\n");
+                }
+            }
+            free(long_name);
+            long_name = NULL;
+        }
+        entry += size+padding;
+        remaining -= size+padding;
+    }
+    free(long_name);
+    close(root);
+#else
+    UNUSED(tardata);
+    UNUSED(prefix);
+    UNUSED(mode);
+    PRINT_MESG("WARNING: extract_tTar: safe extraction is unavailable on this platform.\n");
+#endif
+}
 
 void  extract_tTar_file(const char* fn)
 {

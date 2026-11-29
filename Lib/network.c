@@ -11,6 +11,7 @@
 
 
 #include "network.h"
+#include <limits.h>
 #include <time.h>
 
 
@@ -115,6 +116,7 @@ int  _udp_server_socket(int port, struct addrinfo** sv_addr, int family)
     #endif
     if (err<0) {
         freeaddrinfo(*sv_addr);
+        *sv_addr = NULL;
         socket_close(sofd);
         return JBXL_NET_OPTION_ERROR;
     } 
@@ -1023,7 +1025,7 @@ int  socket_close(int sofd)
 {
     int  err = -1;
 
-    if (sofd>0) {
+    if (sofd>=0) {
         #ifdef WIN32
             err = shutdown(sofd, 2);
             closesocket(sofd);
@@ -1078,23 +1080,22 @@ int   set_block_socket(int sock)
 int  get_valid_udp_socket(int min, int max, unsigned short* port)
 {
     int  i, sock, range;
-    struct addrinfo* address;
+
+    if (port==NULL || min<0 || max<min || max>USHRT_MAX) return JBXL_ARGS_ERROR;
 
     range = max - min + 1;
     *port = rand()%range + min;
 
     i = 1;
-    sock = udp_server_socket((int)*port, &address);
-    while(sock<=0 && i<range) {
-        (*port)++;
-        if (*port>max) *port = ((int)*port)%max + min - 1;
-        sock = udp_server_socket((int)*port, &address);
+    sock = udp_server_socket((int)*port, NULL);
+    while(sock<0 && i<range) {
+        *port = *port==max ? min : *port+1;
+        sock = udp_server_socket((int)*port, NULL);
         i++;
     }
 
-    if (sock<=0) *port = 0;
+    if (sock<0) *port = 0;
 
-    freeaddrinfo(address);
     return sock;
 }
 
@@ -1103,19 +1104,20 @@ int  get_valid_tcp_server_socket(int min, int max, unsigned short* port)
 {
     int  i, sock, range;
 
+    if (port==NULL || min<0 || max<min || max>USHRT_MAX) return JBXL_ARGS_ERROR;
+
     range = max - min + 1;
     *port = rand()%range + min;
 
     i = 1;
     sock = tcp_server_socket((int)*port);
-    while(sock<=0 && i<range) {
-        (*port)++;
-        if (*port>max) *port = ((int)*port)%max + min - 1;
+    while(sock<0 && i<range) {
+        *port = *port==max ? min : *port+1;
         sock = tcp_server_socket((int)*port);
         i++;
     }
 
-    if (sock<=0) *port = 0;
+    if (sock<0) *port = 0;
 
     return sock;
 }
@@ -1125,19 +1127,20 @@ int  get_valid_tcp_client_socket(int min, int max, char* hname, unsigned short s
 {
     int  i, sock, range;
 
+    if (cport==NULL || min<0 || max<min || max>USHRT_MAX) return JBXL_ARGS_ERROR;
+
     range  = max - min + 1;
     *cport = rand()%range + min;
 
     i = 1;
     sock = tcp_client_bind_socket(hname, (int)sport, (int)*cport);
     while(sock<0 && i<range) {
-        (*cport)++;
-        if (*cport>max) *cport = ((int)*cport)%max + min - 1;
+        *cport = *cport==max ? min : *cport+1;
         sock = tcp_client_bind_socket(hname, (int)sport, (int)*cport);
         i++;
     }
 
-    if (sock<=0) *cport = 0;
+    if (sock<0) *cport = 0;
 
     return sock;
 }
@@ -1352,7 +1355,7 @@ int  tcp_send_mesgln(int sock, char* mesg)
     if (buf==NULL) return JBXL_NET_SEND_ERROR;
 
     strncpy(buf, mesg, sz);
-    strncat(buf, "\r\n", 2);
+    memcpy(buf+sz-3, "\r\n", 3);
     cc = send(sock, buf, (int)strlen(buf), 0);
 
     free(buf);
@@ -1555,41 +1558,23 @@ struct sockaddr*  make_sockaddr_bynum(unsigned char* addr, int port, int family)
 */
 struct sockaddr*  make_sockaddr_bynum(unsigned char* addr, int port, int family)
 {
-    struct sockaddr* sa = NULL;
-    int len;
+    if (addr==NULL) return NULL;
 
-    len = sizeof(struct sockaddr);
-    sa  = (struct sockaddr*)malloc(len);
+    if (family==AF_INET6) {
+        struct sockaddr_in6* sa = calloc(1, sizeof(*sa));
+        if (sa==NULL) return NULL;
+        sa->sin6_family = AF_INET6;
+        sa->sin6_port = htons(port);
+        memcpy(&sa->sin6_addr, addr, sizeof(sa->sin6_addr));
+        return (struct sockaddr*)sa;
+    }
+
+    struct sockaddr_in* sa = calloc(1, sizeof(*sa));
     if (sa==NULL) return NULL;
-    memset(sa, 0, len);
-
-    if (family==AF_INET6) {     // IPv6
-        struct sockaddr_in6* sa6;
-        len = sizeof(struct sockaddr_in6);
-        sa6 = (struct sockaddr_in6*)malloc(len);
-        memset(sa6, 0, len);
-        //
-        sa6->sin6_family = AF_INET6;
-        sa6->sin6_port   = htons(port);
-        //memcpy(sa6->sin6_addr.s6_addr, addr, 16);
-        memcpy(&(sa6->sin6_addr), addr, 16);
-        sa = (struct sockaddr*)sa6;
-    }
-    //
-    else {                      // IPv4
-        struct sockaddr_in* sa4;
-        len = sizeof(struct sockaddr_in);
-        sa4 = (struct sockaddr_in*)malloc(len);
-        memset(sa4, 0, len);
-        //
-        sa4->sin_family = AF_INET;
-        sa4->sin_port   = htons(port);
-        //memcpy(&(sa4->sin_addr.s_addr), addr, 4);
-        memcpy(&(sa4->sin_addr), addr, 4);
-        sa = (struct sockaddr*)sa4;
-    }
-
-    return sa;
+    sa->sin_family = AF_INET;
+    sa->sin_port = htons(port);
+    memcpy(&sa->sin_addr, addr, sizeof(sa->sin_addr));
+    return (struct sockaddr*)sa;
 }
 
 
@@ -1812,41 +1797,31 @@ unsigned char*  get_ipaddr_byname_num(const char* hostname, int family)
 */
 unsigned char*  get_ipaddr_byname_num(const char* hostname, int family)
 {
-    int err;
-    struct addrinfo  hints;
-    struct addrinfo* address;
-    unsigned char* ip = NULL;
-    unsigned char* pp = NULL;
-
+    if (hostname==NULL) return NULL;
     if (family!=AF_INET6) family = AF_INET;
 
-    memset(&hints, 0, sizeof(struct addrinfo));
+    struct addrinfo hints = {0};
+    struct addrinfo* address;
     hints.ai_socktype = SOCK_STREAM;
-    hints.ai_family   = family;
+    hints.ai_family = family;
+    if (getaddrinfo(hostname, NULL, &hints, &address)!=0 || address==NULL) return NULL;
 
-    err = getaddrinfo(hostname, NULL, &hints, &address); 
-    if (err!=0 || address==NULL) return NULL;
-
-    if (family==AF_INET6) {  // IPv6
-        ip = (unsigned char*)malloc(16);
-        if (ip!=NULL) {
-            //pp = (unsigned char*)(((struct sockaddr_in6*)(address->ai_addr))->sin6_addr.s6_addr);  // unsigned char s6_addr[16]; 
-            pp = (unsigned char*)&(((struct sockaddr_in6*)(address->ai_addr))->sin6_addr);  // unsigned char s6_addr[16]; 
-            memcpy(ip, pp, 16);
-        }
+    const void* binary;
+    size_t size;
+    if (family==AF_INET6) {
+        const struct sockaddr_in6* sa = (const struct sockaddr_in6*)address->ai_addr;
+        binary = &sa->sin6_addr;
+        size = sizeof(sa->sin6_addr);
     }
-    //
-    if (pp==NULL) {         // IPv4
-        ip = (unsigned char*)malloc(4);
-        if (ip!=NULL) {
-            //pp = (unsigned char*)(&((struct sockaddr_in*)(address->ai_addr))->sin_addr.s_addr);    // ulong s_addr; 
-            pp = (unsigned char*)&(((struct sockaddr_in*)(address->ai_addr))->sin_addr);    // ulong s_addr; 
-            memcpy(ip, pp, 4);
-        }
+    else {
+        const struct sockaddr_in* sa = (const struct sockaddr_in*)address->ai_addr;
+        binary = &sa->sin_addr;
+        size = sizeof(sa->sin_addr);
     }
-
+    unsigned char* result = malloc(size);
+    if (result!=NULL) memcpy(result, binary, size);
     freeaddrinfo(address);
-    return ip;
+    return result;
 }
 
 
@@ -2063,70 +2038,45 @@ char*  _get_localip_bydest(const char* dest, int family)
 */
 char*  _get_localip_bydest(const char* dest, int family)
 {
-    int   sofd, err, len;
-    char* addr;
-    unsigned char* pp;
-    struct addrinfo  hints;
-    struct addrinfo* sv_addr;
-    struct sockaddr* sa;             
+    if (family!=AF_INET && family!=AF_INET6) family = AF_UNSPEC;
 
-    if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
-
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;       
-    hints.ai_flags    = AI_PASSIVE;
+    struct addrinfo hints = {0};
+    struct addrinfo* remote;
+    hints.ai_family = family;
+    hints.ai_flags = AI_PASSIVE;
     hints.ai_socktype = SOCK_DGRAM;
+    if (getaddrinfo(dest, "9999", &hints, &remote)!=0 || remote==NULL) return NULL;
 
-    err = getaddrinfo(dest, "9999", &hints, &sv_addr);
-    if (err != 0) {
-        // if 10093 error is occured, execute init_network()
+    int sock = (int)socket(remote->ai_family, remote->ai_socktype, remote->ai_protocol);
+    if (sock<0) {
+        freeaddrinfo(remote);
         return NULL;
     }
+    int connected = connect(sock, remote->ai_addr, (int)remote->ai_addrlen);
+    freeaddrinfo(remote);
 
-    sofd = (int)socket(sv_addr->ai_family, sv_addr->ai_socktype, sv_addr->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(sv_addr);
-        return NULL;
-    }
+    struct sockaddr_storage local;
+    socklen_t length = sizeof(local);
+    int named = connected==0 ? getsockname(sock, (struct sockaddr*)&local, &length) : -1;
+    socket_close(sock);
+    if (named!=0) return NULL;
 
-    err = connect(sofd, sv_addr->ai_addr, (int)sv_addr->ai_addrlen);
-    if (err<0) {
-        socket_close(sofd);
-        return NULL;
-    }
-
-    if (sv_addr->ai_family==AF_INET6) {
-        len = sizeof(struct sockaddr_in6);
-        sa  = (struct sockaddr*)malloc(len);
-        memset(sa, 0, len);
-        err = getsockname(sofd, (struct sockaddr *)sa, (socklen_t*)&len);
-        //pp = (unsigned char*)(((struct sockaddr_in6*)sa)->sin6_addr.s6_addr);
-        pp = (unsigned char*)&(((struct sockaddr_in6*)sa)->sin6_addr);
-        len = LEN_IPADDR6;
+    const void* binary;
+    size_t size;
+    if (local.ss_family==AF_INET6) {
+        binary = &((struct sockaddr_in6*)&local)->sin6_addr;
+        size = LEN_IPADDR6;
     }
     else {
-        len = sizeof(struct sockaddr_in);
-        sa  = (struct sockaddr*)malloc(len);
-        memset(sa, 0, len);
-        err = getsockname(sofd, (struct sockaddr *)sa, (socklen_t*)&len);
-        //pp = (unsigned char*)(&((struct sockaddr_in*)sa)->sin_addr.s_addr);
-        pp = (unsigned char*)&(((struct sockaddr_in*)sa)->sin_addr);
-        len = LEN_IPADDR;
+        binary = &((struct sockaddr_in*)&local)->sin_addr;
+        size = LEN_IPADDR;
     }
-
-    freeaddrinfo(sv_addr);
-    socket_close(sofd);
-
-    addr = (char*)malloc(len);
-    if (addr==NULL) {
-        free(sa);
+    char* result = malloc(size);
+    if (result!=NULL && inet_ntop(local.ss_family, binary, result, size)==NULL) {
+        free(result);
         return NULL;
     }
-    memset(addr, 0, len);
-
-    inet_ntop(family, pp, addr, len);
-    free(sa);
-    return addr;
+    return result;
 }
 
 
@@ -2411,7 +2361,10 @@ unsigned char*  to_address_num(char* addr, int mode, int mask, int family)
 
     uc = (char*)get_ipaddr_byname_num(ps, family); 
     free(ps);
-    if (uc==NULL) return NULL;
+    if (uc==NULL) {
+        free(num);
+        return NULL;
+    }
     memcpy(num, uc, len);
     free(uc);
 
@@ -2694,7 +2647,7 @@ char*  get_ipaddr_ipv4(struct in_addr sin_addr)
     if (ip==NULL) return NULL;
     memset(ip, 0, 16);
 
-    snprintf(ip, 15, "%d.%d.%d.%d", pp[0], pp[1], pp[2], pp[3]);
+    snprintf(ip, 16, "%d.%d.%d.%d", pp[0], pp[1], pp[2], pp[3]);
 
     return ip;
 }

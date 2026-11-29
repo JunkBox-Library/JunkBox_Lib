@@ -7,6 +7,8 @@
 @see     Buffer
 */
 
+#include <limits.h>
+
 #include "buffer.h"
 #include "jbxl_state.h"
 
@@ -77,7 +79,7 @@ Buffer  make_Buffer(int sz)
     if (sz<0) return buf;
 
     buf.bufsz = sz;
-    buf.buf = (unsigned char*)malloc(buf.bufsz+1);
+    buf.buf = (unsigned char*)malloc((size_t)buf.bufsz+1);
 
     if (buf.buf==NULL) {
         buf.bufsz = 0;
@@ -85,7 +87,7 @@ Buffer  make_Buffer(int sz)
         buf.state = JBXL_ERROR;
     }
     else {
-        memset(buf.buf, 0, buf.bufsz+1);
+        memset(buf.buf, 0, (size_t)buf.bufsz+1);
     }
 
     return buf;
@@ -388,63 +390,8 @@ Buffer変数 srcから dstへバッファを catする．
 */
 int  cat_Buffer(Buffer* src, Buffer* dst)
 {
-    int sz, dz;
-
-    if (src==NULL || dst==NULL) return JBXL_NULL_ERROR;
-    if (src->buf==NULL) return JBXL_NULL_ERROR;
-
-    sz = src->vldsz;
-    if (sz<0) sz = (int)strlen((const char*)src->buf);
-    if (sz==0) return 0;
-
-    dz = dst->vldsz;
-    if (dz<0) {
-        if (dst->buf!=NULL) dz = (int)strlen((const char*)dst->buf);
-        else                dz = 0;
-    }
-
-    if (dst->bufsz < sz+dz) {
-        Buffer buf;
-        buf.state = dst->state;
-        buf.bufsz = (int)((dst->bufsz+sz+1)*BUFFER_FACT);
-        buf.vldsz = dz;
-        buf.buf   = (unsigned char*)malloc(buf.bufsz+1);
-        if (buf.buf==NULL) return JBXL_MALLOC_ERROR;
-   
-        memcpy(buf.buf, dst->buf, dz);
-        buf.buf[dz] = '\0';
-        free_Buffer(dst);
-        *dst = buf;
-/*
-        Buffer buf;                 // dstの待避 
-        buf.bufsz = dst->bufsz;
-        buf.vldsz = dz;
-        buf.buf   = (unsigned char*)malloc(buf.bufsz+1);
-        if (buf.buf==NULL) return JBXL_MALLOC_ERROR; 
-
-        buf.buf[buf.bufsz] = '\0';
-        memcpy(buf.buf, dst->buf, buf.bufsz);
-        free_Buffer(dst);
-
-        //dst->bufsz = (int)((buf.bufsz+src->bufsz+1)*BUFFER_FACT);
-        dst->bufsz = (int)((buf.bufsz+sz+1)*BUFFER_FACT);
-        dst->buf   = (unsigned char*)malloc(dst->bufsz+1);
-        if (dst->buf==NULL) {
-               *dst = buf;
-               return JBXL_MALLOC_ERROR;
-        }
-        memset(dst->buf, 0, dst->bufsz+1);
-        memcpy(dst->buf, buf.buf, buf.vldsz);
-        free_Buffer(&buf);
-*/
-    }
-
-    //memset(dst->buf+dz, 0, dst->bufsz-dz+1);  too late
-    memcpy(dst->buf+dz, src->buf, sz);
-    dst->buf[dz+sz] = '\0';
-    dst->vldsz = sz + dz;
-
-    return  dst->vldsz;
+    if (src==NULL) return JBXL_NULL_ERROR;
+    return cat_b2Buffer(src->buf, dst, src->vldsz);
 }
 
 
@@ -589,38 +536,33 @@ func を呼び出した側ではそのことを知ることができない．
 */
 int  cat_b2Buffer(void* src, Buffer* dst, int len)
 {
-    int sz, dz;
-
     if (src==NULL || dst==NULL) return JBXL_NULL_ERROR;
-    if (len<0) sz = (int)strlen((const char*)src);
-    else       sz = len;
-    if (sz<=0) return 0;
-   
-    dz = dst->vldsz;
-    if (dz<0) {
-        if (dst->buf!=NULL) dz = (int)strlen((const char*)dst->buf);
-        else                dz = 0;
+    size_t size = len<0 ? strlen((const char*)src) : (size_t)len;
+    if (size==0) return 0;
+
+    size_t used = 0;
+    if (dst->buf!=NULL) {
+        used = dst->vldsz<0 ? strlen((const char*)dst->buf) : (size_t)dst->vldsz;
     }
+    if (used>INT_MAX || size>(size_t)INT_MAX-used) return JBXL_TOOLS_BUFSZ_ERROR;
+    size_t total = used+size;
 
-    if (dst->bufsz < sz+dz) {
-        Buffer buf;
-        buf.state = dst->state;
-        buf.bufsz = (int)((dst->bufsz+sz+1)*BUFFER_FACT);
-        buf.vldsz = dz;
-        buf.buf   = (unsigned char*)malloc(buf.bufsz+1);
-        if (buf.buf==NULL) return JBXL_MALLOC_ERROR;
-    
-        memcpy(buf.buf, dst->buf, dz);
-        buf.buf[dz] = '\0';
-        free_Buffer(dst);
-        *dst = buf;    
+    if (dst->buf==NULL || (size_t)dst->bufsz<total) {
+        double growth = (double)total*BUFFER_FACT;
+        int capacity = growth>INT_MAX ? INT_MAX : (int)growth;
+        unsigned char* data = (unsigned char*)malloc((size_t)capacity+1);
+        if (data==NULL) return JBXL_MALLOC_ERROR;
+        if (used>0) memcpy(data, dst->buf, used);
+        memcpy(data+used, src, size);
+        free(dst->buf);
+        dst->buf = data;
+        dst->bufsz = capacity;
     }
+    else memmove(dst->buf+used, src, size);
 
-    memcpy(dst->buf+dz, src, sz);
-    dst->buf[dz+sz] = '\0';
-    dst->vldsz = sz + dz;
-
-    return  dst->vldsz;
+    dst->buf[total] = '\0';
+    dst->vldsz = (int)total;
+    return dst->vldsz;
 }
 
 
@@ -1142,6 +1084,10 @@ Buffer  pack_Buffer(Buffer buf, char cc)
     if (buf.buf==NULL) return res;
 
     res.buf = (unsigned char*)pack_char((char*)buf.buf, cc);
+    if (res.buf==NULL) {
+        res.state = JBXL_MALLOC_ERROR;
+        return res;
+    }
     res.vldsz = (int)strlen((char*)res.buf);
     res.bufsz = res.vldsz;
 
@@ -1257,38 +1203,37 @@ buf.vldsz<0 の場合は 文字列とみなす．
 */
 Buffer  dump_Buffer(Buffer buf)
 {
-    int    sz;
-    char   wrkbuf[10];
+    char wrkbuf[10];
     Buffer str = init_Buffer();
-
     if (buf.buf==NULL) return str;
-    if (buf.vldsz<0) sz = (int)strlen((const char*)buf.buf) + 1;
-    else             sz = buf.vldsz;
 
-    int lineno = (sz + 15)/16;
+    size_t size = buf.vldsz<0 ? strlen((const char*)buf.buf)+1 : (size_t)buf.vldsz;
+    size_t lines = size/16 + (size%16!=0);
+    if (lines>(INT_MAX-1)/DUMP_BUFFER_LINE_SIZE) {
+        str.state = JBXL_ERROR;
+        return str;
+    }
+    int lineno = (int)lines;
     str = make_Buffer(lineno*DUMP_BUFFER_LINE_SIZE+1);
+    if (str.buf==NULL) return str;
 
     int l;
     for (l=0; l<lineno; l++) {
         int sp = l*DUMP_BUFFER_LINE_SIZE;
         int i  = 0;
         while (i<16) {
-            sprintf(wrkbuf, "%02x ", buf.buf[l*16+i]);
-            memcpy(str.buf+sp+i*3, wrkbuf, 3);
-
-            if (buf.buf[l*16+i]>=0x20 && buf.buf[l*16+i]<=0x7e) {
-                sprintf(wrkbuf, "%c ", buf.buf[l*16+i]);
-                memcpy(str.buf+sp+DUMP_BUFFER_CHAR_START+i*2, wrkbuf, 2);
+            size_t index = (size_t)l*16+i;
+            if (index<size) {
+                unsigned char byte = buf.buf[index];
+                snprintf(wrkbuf, sizeof(wrkbuf), "%02x ", byte);
+                memcpy(str.buf+sp+i*3, wrkbuf, 3);
+                str.buf[sp+DUMP_BUFFER_CHAR_START+i*2] = byte>=0x20 && byte<=0x7e ? byte : '.';
+                str.buf[sp+DUMP_BUFFER_CHAR_START+i*2+1] = ' ';
             }
             else {
-                memcpy(str.buf+sp+DUMP_BUFFER_CHAR_START+i*2, ". ", 2);
-            }
-
-            if (l*16+i>=sz) {
                 memcpy(str.buf+sp+i*3, "   ", 3);
                 memcpy(str.buf+sp+DUMP_BUFFER_CHAR_START+i*2, "  ", 2);
             }
-
             i++;
         }
         memcpy(str.buf+sp+DUMP_BUFFER_DELI_START, "   ", 3);
@@ -1436,27 +1381,16 @@ strのバッファは予め十分な大きさを確保しておかなければ�
 */
 int  read_lines_Buffer(Buffer* str, FILE* fp)
 {
-    Buffer buf;
-    char* pp;
-    UNUSED(pp);
+    if (str==NULL || fp==NULL) return JBXL_ARGS_ERROR;
 
-    buf = make_Buffer(str->bufsz);
-    if (buf.buf==NULL) return JBXL_BUFFER_MAKE_ERROR;
-
-    pp = fgets((char*)buf.buf, buf.bufsz, fp);
-    buf.vldsz = (int)strlen((const char*)buf.buf);
-    copy_Buffer(&buf, str);
-    clear_Buffer(&buf);
-
-    while (!feof(fp)) {
-        pp = fgets((char*)buf.buf, buf.bufsz, fp);
-        buf.vldsz = (int)strlen((const char*)buf.buf);
-        cat_Buffer(&buf, str);
-        clear_Buffer(&buf);
+    char line[LBUF];
+    if (str->buf!=NULL) clear_Buffer(str);
+    while (fgets(line, sizeof(line), fp)!=NULL) {
+        int result = cat_s2Buffer(line, str);
+        if (result<0) return result;
     }
-
-    free_Buffer(&buf);
-    return str->vldsz;
+    if (ferror(fp)) return JBXL_FILE_READ_ERROR;
+    return str->vldsz<0 ? 0 : str->vldsz;
 }
 
 
@@ -1470,21 +1404,15 @@ Buffer  read_Buffer_file(const char* fn)
 */
 Buffer  read_Buffer_file(const char* fn)
 {
-    int     sz;
-    Buffer  buf;
-    FILE*   fp;
+    Buffer buf = init_Buffer();
+    unsigned long size = file_size(fn);
+    if (size==0 || size>INT_MAX) return buf;
 
-    buf = init_Buffer();
-
-    sz = file_size(fn);
-    if (sz<=0) return buf;
-
-    fp = fopen(fn, "rb");
+    FILE* fp = fopen(fn, "rb");
     if (fp==NULL) return buf;
 
-    buf = read_Buffer_data(fp, sz);
+    buf = read_Buffer_data(fp, (int)size);
     fclose(fp);
-    
     return buf;
 }
 
@@ -1504,7 +1432,7 @@ Buffer  read_Buffer_data(FILE* fp, int sz)
     Buffer  buf;
 
     buf = init_Buffer();
-    if (sz<0) return buf;
+    if (fp==NULL || sz<0) return buf;
 
     buf = make_Buffer(sz);
     if (buf.buf==NULL) return buf;
@@ -1533,17 +1461,14 @@ int   save_Buffer_file(Buffer buf, char* fn)
 */
 int   save_Buffer_file(Buffer buf, char* fn)
 {
-    int   cc;
-    FILE* fp;
+    if (fn==NULL || buf.buf==NULL || buf.vldsz<0) return FALSE;
 
-    fp = fopen(fn, "wb");
+    FILE* fp = fopen(fn, "wb");
     if (fp==NULL) return FALSE;
 
-    cc = (int)fwrite(buf.buf, buf.vldsz, 1, fp);
-    if (cc!=1) return FALSE;
-    fclose(fp);
-    
-    return TRUE;
+    size_t written = fwrite(buf.buf, 1, (size_t)buf.vldsz, fp);
+    int closed = fclose(fp);
+    return (written==(size_t)buf.vldsz && closed==0);
 }
 
 
@@ -1569,8 +1494,12 @@ Buffer  erase_bBuffer(Buffer buf, char* bin, int len)
     char cc;
 
     Buffer res = dup_Buffer(buf);
-    if (bin==NULL) return res;
-    Buffer wrk = make_Buffer(buf.vldsz + 1);
+    if (bin==NULL || res.buf==NULL || res.vldsz<=0) return res;
+    Buffer wrk = make_Buffer(res.vldsz);
+    if (wrk.buf==NULL) {
+        free_Buffer(&res);
+        return wrk;
+    }
 
     if (len<0) len = (int)strlen(bin);
     for (i=0; i<len; i++) {
@@ -1606,37 +1535,37 @@ frm は buf.buf とメモリ領域が重なってはいけない．@n
 */
 Buffer  replace_sBuffer_bystr(Buffer buf, const char* frm, const char* tos)
 {
-    int    i, j, flen, tlen;
-    Buffer res;
-
-    res = init_Buffer();
-    if (buf.buf==NULL || frm==NULL || tos==NULL) return res;
-
-    flen = (int)strlen(frm);
-    tlen = (int)strlen(tos);
-    if (buf.vldsz<=0) buf.vldsz = (int)strlen((const char*)buf.buf);
-
-    int difsz = tlen - flen;
-    if (difsz<0) difsz = 0;
-    else         difsz = difsz*100;    // 100個まで
-    res = make_Buffer((int)((buf.vldsz+difsz+1)*BUFFER_FACT));
-
-    i = j = 0;
-    while (i<buf.vldsz && j<res.bufsz) {
-        if (!strncmp((const char*)(buf.buf+i), frm, flen)){
-            res.vldsz = (int)strlen((const char*)res.buf);
-            cat_s2Buffer(tos, &res);
-            i += flen;
-            j += tlen;
-        }
-        else {
-            res.buf[j++] = buf.buf[i++];
-        }
+    Buffer res = init_Buffer();
+    if (buf.buf==NULL || frm==NULL || tos==NULL || *frm=='\0') {
+        res.state = JBXL_ERROR;
+        return res;
     }
 
-    if (j==res.bufsz) res.state = JBXL_ERROR;
-    res.vldsz = (int)strlen((const char*)res.buf);
+    size_t from = strlen(frm);
+    size_t to = strlen(tos);
+    size_t length = buf.vldsz>0 ? (size_t)buf.vldsz : strlen((const char*)buf.buf);
+    if (to>INT_MAX || length>INT_MAX) {
+        res.state = JBXL_ERROR;
+        return res;
+    }
+    res = make_Buffer((int)length);
+    if (res.buf==NULL) return res;
 
+    size_t start = 0;
+    size_t pos = 0;
+    while (pos<length) {
+        if (from<=length-pos && !memcmp(buf.buf+pos, frm, from)) {
+            if (cat_b2Buffer(buf.buf+start, &res, (int)(pos-start))<0 ||
+                cat_b2Buffer((void*)tos, &res, (int)to)<0) {
+                res.state = JBXL_ERROR;
+                return res;
+            }
+            pos += from;
+            start = pos;
+        }
+        else pos++;
+    }
+    if (cat_b2Buffer(buf.buf+start, &res, (int)(length-start))<0) res.state = JBXL_ERROR;
     return res;
 }
 
@@ -1663,10 +1592,13 @@ int  replace_sBuffer_file(char* fn, Buffer frm, Buffer tos)
 
     res = replace_sBuffer(buf, (char*)frm.buf, (char*)tos.buf);
     free_Buffer(&buf);
-    if (res.buf==NULL) return FALSE;
+    if (res.buf==NULL || res.state!=JBXL_NORMAL) {
+        free_Buffer(&res);
+        return FALSE;
+    }
 
     ret = save_Buffer_file(res, fn);
-    free_Buffer(&buf);
+    free_Buffer(&res);
 
     return ret;
 }
@@ -1691,6 +1623,7 @@ void  rewrite_sBuffer_bystr(Buffer* buf, const char* frm, const char* tos)
         free_Buffer(buf);
         *buf = tmp;
     }
+    else free_Buffer(&tmp);
     return;
 }
 
@@ -1786,24 +1719,16 @@ Buffer  read_Buffer_format_fp(FILE* fp)
 */
 Buffer  read_Buffer_format_fp(FILE* fp)
 {
-    int     cc, sz;
-    Buffer  buf;
+    Buffer buf = init_Buffer();
+    if (fp==NULL) return buf;
 
-    buf = init_Buffer();
-    cc = (int)fread(&sz, sizeof(sz), 1, fp);
-    if (cc!=1) return buf;
-    sz = ntohl(sz);
+    uint32_t length;
+    if (fread(&length, sizeof(length), 1, fp)!=1) return buf;
+    length = ntohl(length);
+    if (length>INT_MAX) return buf;
+    if (length==0) return make_Buffer(0);
 
-    buf = make_Buffer(sz);
-    if (buf.buf==NULL) return buf;
-    buf.vldsz = sz;
-    cc = (int)fread(buf.buf, buf.vldsz, 1, fp);
-    if (cc!=1) {
-        free_Buffer(&buf);
-        return buf;
-    }
-    
-    return buf;
+    return read_Buffer_data(fp, (int)length);
 }
 
 

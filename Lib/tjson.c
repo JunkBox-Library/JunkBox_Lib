@@ -50,6 +50,8 @@ tJson*  json_parse(const char* str, int num)
 */
 tJson*  json_parse(const char* str, int num)
 {
+    if (str==NULL) return NULL;
+
     int state = JBXL_JSON_DEFAULT_STATE;
     char* pp = (char*)str;
 
@@ -58,10 +60,11 @@ tJson*  json_parse(const char* str, int num)
     if (*pp=='[') state = JBXL_JSON_ARRAY;
 
     tJson* json = new_json_anchor_node();                    // アンカー
+    if (json==NULL) return NULL;
 
     // パース
     tJson* node = json_parse_prop(json, pp, num);
-    if (node->state<0) return node;
+    if (node==NULL || node->state<0) return node;
     if (node->state==JBXL_JSON_PARSE_TERM) return node;     // 中途半端な入力
 
     // 元に戻ったか？
@@ -85,6 +88,15 @@ tJson*  json_parse(const char* str, int num)
     else json->state = state;
 
     return json;
+}
+
+
+static Buffer  json_pack_value(const char* text, int length)
+{
+    Buffer temp = set_Buffer((void*)text, length);
+    Buffer value = pack_Buffer(temp, '\0');
+    free_Buffer(&temp);
+    return value;
 }
 
 
@@ -112,8 +124,13 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
     tJson* trgt = NULL;
     int  valflg = OFF;
 
+    if (str==NULL) {
+        if (json!=NULL) json->state = JBXL_ARGS_ERROR;
+        return json;
+    }
     if (json==NULL) {
         json = new_json_anchor_node();
+        if (json==NULL) return NULL;
     }
 
     while (*pp!='\0') {
@@ -125,11 +142,19 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
             if (json->ctrl!=JBXL_JSON_NODE_OPENED) {
                 if (valflg==OFF || json->depth<0) {
                     node = new_json_node();
+                    if (node==NULL) {
+                        json->state = JBXL_MALLOC_ERROR;
+                        return json;
+                    }
                     node->ldat.id = JSON_BRACKET_NODE;
                     node->ldat.lv = JSON_VALUE_OBJ;
                     json = add_tTree_node(json, node);
                 }
                 else {
+                    if (json->yngr==NULL) {
+                        json->state = JBXL_JSON_PARSE_ERROR;
+                        return json;
+                    }
                     json = json->yngr;
                     json->ldat.lv = JSON_VALUE_OBJ;
                 }
@@ -141,40 +166,37 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
             pt = pp;
             //while (*pt!='\0' && *pt!='\'' && *pt!='\"' && *pt!='{' && *pt!='}') pt++;
             while(*pt!='\0') {
-                while(*pt=='\\') pt += 2;
+                while(*pt=='\\') pt += pt[1]=='\0' ? 1 : 2;
                 if (*pt!='\0') {
                     if (*pt=='\'' || *pt=='\"' || *pt=='{' || *pt=='}') break;
                     pt++;
                 }
             }
             if (*pt=='\0') {
-                json = _json_parse_term(json, NULL, NULL, "{");
                 json->ctrl = JBXL_JSON_NODE_OPENED;
-                return json;
+                return _json_parse_term(json, NULL, NULL, "{");
             }
 
             pp = pt;
             if (*pp=='\"' || *pp=='\'') {
-                char ch = '\"';
-                if (*pp=='\'') ch = '\''; 
-                //
-                pt = pp + 1;
-                while(*pt!='\0') {
-                    while(*pt=='\\') pt += 2;
-                    if (*pt!='\0') {
-                        if (*pt==ch) break;
-                        pt++;
-                    }
-                }
+                pt = skip_string_end(pp);
                 if (*pt=='\0') {
-                    json = _json_parse_term(json, pp, pt, "{");
                     json->ctrl = JBXL_JSON_NODE_OPENED;
-                    return json;
+                    return _json_parse_term(json, pp, pt, "{");
                 }
 
                 int len = (int)(pt - pp) - 1 ;
                 node = new_json_node();
+                if (node==NULL) {
+                    json->state = JBXL_MALLOC_ERROR;
+                    return json;
+                }
                 node->ldat.key = set_Buffer(pp + 1, len);
+                if (node->ldat.key.buf==NULL) {
+                    del_json(&node);
+                    json->state = JBXL_MALLOC_ERROR;
+                    return json;
+                }
                 node->ldat.id  = JSON_DATA_NODE;
                 node->ldat.lv  = JSON_VALUE_NULL;
                 trgt = add_tTree_node(json, node);
@@ -199,20 +221,34 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
             }
             if (valflg==OFF || json->depth<0) { // アンカーのみ
                 node = new_json_node();
+                if (node==NULL) {
+                    json->state = JBXL_MALLOC_ERROR;
+                    return json;
+                }
                 node->ldat.id = JSON_ARRAY_NODE;
                 node->ldat.lv = JSON_VALUE_ARRAY;
                 add_tTree_node(json, node);
             }
             if (json->yngr!=NULL) {
                 int len = (int)(pt - pp) + 1;
-                Buffer temp = set_Buffer(pp, len);
-                json->yngr->ldat.val = pack_Buffer(temp, '\0');
+                Buffer value = json_pack_value(pp, len);
+                if (value.buf==NULL) {
+                    json->state = JBXL_MALLOC_ERROR;
+                    return json;
+                }
+                free_Buffer(&json->yngr->ldat.val);
+                json->yngr->ldat.val = value;
                 json->yngr->ldat.lv  = JSON_VALUE_ARRAY;
-                free_Buffer(&temp);
             }
             valflg = OFF;
 
-            if (num>0 && json->yngr!=NULL) _json_array_parse(json->yngr, num-1);
+            if (num>0 && json->yngr!=NULL) {
+                tJson* array = _json_array_parse(json->yngr, num-1);
+                if (array->state<0) {
+                    json->state = array->state;
+                    return json;
+                }
+            }
 
             pt++; 
             while(*pt!=',' && *pt!='}' && *pt!='{' && *pt!='[' && *pt!='\0') pt++;
@@ -231,7 +267,7 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
             // 次の \", \', {, } を見つける
             //while (*pt!='\0' && *pt!='\'' && *pt!='\"' && *pt!='{' && *pt!='}' && *pt!='[') pt++;
             while(*pt!='\0') {
-                while(*pt=='\\') pt += 2;
+                while(*pt=='\\') pt += pt[1]=='\0' ? 1 : 2;
                 if (*pt!='\0') {
                     if (*pt=='\'' || *pt=='\"' || *pt=='{' || *pt=='}' || *pt=='[') break;
                     pt++;
@@ -244,17 +280,7 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
 
             pp = pt;
             if (*pp=='\"' || *pp=='\'') {
-                char ch = '\"';
-                if (*pt=='\'') ch = '\''; 
-                //
-                pt = pp + 1;
-                while(*pt!='\0') {
-                    while(*pt=='\\') pt += 2;
-                    if (*pt!='\0') {
-                        if (*pt==ch) break;
-                        pt++;
-                    }
-                }
+                pt = skip_string_end(pp);
                 if (*pt=='\0') {
                     json = _json_parse_term(json, pp, pt, ",");
                     return json;    
@@ -262,7 +288,16 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
 
                 int len = (int)(pt - pp) - 1 ;
                 node = new_json_node();
+                if (node==NULL) {
+                    json->state = JBXL_MALLOC_ERROR;
+                    return json;
+                }
                 node->ldat.key = set_Buffer(pp + 1, len);
+                if (node->ldat.key.buf==NULL) {
+                    del_json(&node);
+                    json->state = JBXL_MALLOC_ERROR;
+                    return json;
+                }
                 node->ldat.id  = JSON_DATA_NODE;
                 node->ldat.lv  = JSON_VALUE_NULL;
                 trgt = add_tTree_node(json, node);
@@ -290,7 +325,7 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
 
             if (*pp!='{' && *pp!='[') {
                 while(*pt==' ') pt++;
-                if (*pt!='\0') while (*pt=='\\') pt += 2;
+                if (*pt!='\0') while (*pt=='\\') pt += pt[1]=='\0' ? 1 : 2;
                 //
                 if (*pp=='\'' || *pp=='\"') {
                     pt = skip_string_end(pt);
@@ -302,14 +337,22 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
                     json = _json_parse_term(json, pp, pt, ":");
                     return json;    
                 }
-                pt--;
-                while (*pt==' ' || *pt==0x0a || *pt==0x0d) pt--;
+                char* end = pt;
+                while (end>pp && (end[-1]==' ' || end[-1]==0x0a || end[-1]==0x0d)) end--;
 
-                int len = (int)(pt - pp) + 1 ;
-                Buffer temp = set_Buffer(pp, len);
                 if (trgt==NULL) trgt = json->yngr;
-                trgt->ldat.val = pack_Buffer(temp, '\0');
-                free_Buffer(&temp);
+                if (trgt==NULL || end==pp) {
+                    json->state = JBXL_JSON_PARSE_ERROR;
+                    return json;
+                }
+                int len = (int)(end - pp);
+                Buffer value = json_pack_value(pp, len);
+                if (value.buf==NULL) {
+                    json->state = JBXL_MALLOC_ERROR;
+                    return json;
+                }
+                free_Buffer(&trgt->ldat.val);
+                trgt->ldat.val = value;
                 //
                 if (*pp=='\"' || *pp=='\'') trgt->ldat.lv = JSON_VALUE_STR;
                 else {
@@ -323,8 +366,6 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
                     }
                 }
 
-                pt++;
-                while (*pt==' ') pt++;
                 pp = pt;
             }
             else {
@@ -358,7 +399,7 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
         json = temp;
     }
 
-    json->state = JBXL_JSON_PARSED;
+    if (json!=NULL) json->state = JBXL_JSON_PARSED;
     return json;
 }
 
@@ -402,10 +443,11 @@ tJson*  json_array_parse(tJson* json, const char* str, int num)
 {
     char* pp = (char*)str;
     char* pt;
-    if (*pp!='[') return json;
+    if (pp==NULL || *pp!='[') return json;
 
     if (json==NULL) {
         json = new_json_node();
+        if (json==NULL) return NULL;
         json->ldat.id = JSON_TEMP_NODE;
         json->ldat.lv = JSON_VALUE_NULL;
     }
@@ -415,42 +457,51 @@ tJson*  json_array_parse(tJson* json, const char* str, int num)
     }
 
     //
-    int depth = 1;
     pp++;
     while (*pp!='\0') {
         while (*pp==' ') pp++;
-        if (*pp!='\0') while (*pp=='\\') pp += 2;
+        while (*pp=='\\') pp += pp[1]=='\0' ? 1 : 2;
+        if (*pp=='\0') break;
 
         //
         if (*pp=='[') {
             pt = skip_char_pair(pp, '[', ']');
+            if (*pt=='\0') break;
 
             tJson* node = new_json_node();
+            if (node==NULL) {
+                json->state = JBXL_MALLOC_ERROR;
+                return json;
+            }
             node->ldat.id = JSON_ARRAY_NODE;
             node->ldat.lv = JSON_VALUE_ARRAY;
             add_tTree_node(json, node);
             //
             if (json->yngr!=NULL) {
                 int len = (int)(pt - pp) + 1;
-                Buffer temp = set_Buffer(pp, len);
-                json->yngr->ldat.val = pack_Buffer(temp, '\0');
+                Buffer value = json_pack_value(pp, len);
+                if (value.buf==NULL) {
+                    json->state = JBXL_MALLOC_ERROR;
+                    return json;
+                }
+                free_Buffer(&json->yngr->ldat.val);
+                json->yngr->ldat.val = value;
                 json->yngr->ldat.lv  = JSON_VALUE_ARRAY;
-                free_Buffer(&temp);
             }
-            if (num>0 && json->yngr!=NULL) _json_array_parse(json->yngr, num-1);
+            if (num>0 && json->yngr!=NULL) {
+                tJson* array = _json_array_parse(json->yngr, num-1);
+                if (array->state<0) {
+                    json->state = array->state;
+                    return json;
+                }
+            }
 
-            pt++; 
-            while(*pt!=',' && *pt!='}' && *pt!='{' && *pt!='[' && *pt!='\0') pt++;
-
-            depth++;
             pp = pt + 1;
         }
 
         //
         else if (*pp==']') {
-            depth--;
-            if (depth==0) break;
-            pp++;
+            return json;
         }
 
         //
@@ -458,43 +509,66 @@ tJson*  json_array_parse(tJson* json, const char* str, int num)
             char ch = *pp;
             pt = pp + 1;
             while (*pt!='\0') {
-                while (*pt=='\\') pt += 2;
+                while (*pt=='\\') pt += pt[1]=='\0' ? 1 : 2;
                 if (*pt!='\0') {
                     if (*pt==ch) break;
                     pt++;
                 }
             }
 
-            if (*pt!='\0') {
-                int len = (int)(pt - pp) + 1 ;
-                tJson* node = new_json_node();
-                Buffer temp    = set_Buffer(pp, len);
-                node->ldat.key = make_Buffer_bystr("ARRAY_VALUE");
-                node->ldat.val = pack_Buffer(temp, '\0');
-                node->ldat.id  = JSON_ARRAY_VALUE_NODE;
-                node->ldat.lv  = JSON_VALUE_STR;
-                free_Buffer(&temp);
-                add_tTree_node(json, node);
-            
-                pp = pt + 1;
+            if (*pt=='\0') break;
+            int len = (int)(pt - pp) + 1 ;
+            tJson* node = new_json_node();
+            if (node==NULL) {
+                json->state = JBXL_MALLOC_ERROR;
+                return json;
             }
+            node->ldat.key = make_Buffer_bystr("ARRAY_VALUE");
+            node->ldat.val = json_pack_value(pp, len);
+            if (node->ldat.key.buf==NULL || node->ldat.val.buf==NULL) {
+                del_json(&node);
+                json->state = JBXL_MALLOC_ERROR;
+                return json;
+            }
+            node->ldat.id  = JSON_ARRAY_VALUE_NODE;
+            node->ldat.lv  = JSON_VALUE_STR;
+            add_tTree_node(json, node);
+
+            pp = pt + 1;
         }
 
         //
         else if (*pp=='{') {
             pt = skip_char_pair(pp, '{', '}');
+            if (*pt=='\0') break;
 
             int len = (int)(pt - pp) + 1 ;
             tJson* node = new_json_node();
-            Buffer temp    = set_Buffer(pp, len);
+            if (node==NULL) {
+                json->state = JBXL_MALLOC_ERROR;
+                return json;
+            }
             node->ldat.key = make_Buffer_bystr("ARRAY_VALUE");
-            node->ldat.val = pack_Buffer(temp, '\0');
+            node->ldat.val = json_pack_value(pp, len);
+            if (node->ldat.key.buf==NULL || node->ldat.val.buf==NULL) {
+                del_json(&node);
+                json->state = JBXL_MALLOC_ERROR;
+                return json;
+            }
             node->ldat.id  = JSON_ARRAY_VALUE_NODE;
             node->ldat.lv  = JSON_VALUE_OBJ;
-            free_Buffer(&temp);
             
             if (num>0) {
-                node = json_parse_prop(node, (char*)node->ldat.val.buf, num-1);
+                Buffer source = node->ldat.val;
+                node->ldat.val = init_Buffer();
+                tJson* parsed = json_parse_prop(node, (char*)source.buf, num-1);
+                free_Buffer(&source);
+                if (parsed==NULL || parsed->state<0) {
+                    json->state = parsed==NULL ? JBXL_JSON_PARSE_ERROR : parsed->state;
+                    del_json(&node);
+                    return json;
+                }
+                node = parsed;
                 add_tTree_node(json, node);
                 del_json_node(&node);           // ノードを詰める
             }
@@ -513,12 +587,21 @@ tJson*  json_array_parse(tJson* json, const char* str, int num)
         //
         else {
             pt = skip_chars(pp, ",}]");
+            if (pt==NULL) break;
 
             int len = (int)(pt - pp);
             tJson* node = new_json_node();
-            Buffer temp    = set_Buffer(pp, len);
+            if (node==NULL) {
+                json->state = JBXL_MALLOC_ERROR;
+                return json;
+            }
             node->ldat.key = make_Buffer_bystr("ARRAY_VALUE");
-            node->ldat.val = pack_Buffer(temp, '\0');
+            node->ldat.val = json_pack_value(pp, len);
+            if (node->ldat.key.buf==NULL || node->ldat.val.buf==NULL) {
+                del_json(&node);
+                json->state = JBXL_MALLOC_ERROR;
+                return json;
+            }
             node->ldat.id  = JSON_ARRAY_VALUE_NODE;
 
             if (*pp=='\"' || *pp=='\'') node->ldat.lv = JSON_VALUE_STR;
@@ -533,12 +616,13 @@ tJson*  json_array_parse(tJson* json, const char* str, int num)
                 }
             }
 
-            free_Buffer(&temp);
             add_tTree_node(json, node);
             pp = pt;
+            if (*pp=='}') break;
         }
     }
 
+    json->state = JBXL_JSON_PARSE_TERM;
     return json;
 }
 
@@ -554,11 +638,18 @@ tJson*  _json_parse_term(tJson* json, const char* st, const char* ed, const char
 
     json->state = JBXL_JSON_PARSE_TERM;
     if (com!=NULL) {
+        free_Buffer(&json->ldat.val);
         json->ldat.val = set_Buffer((void*)com, -1);
+        if (json->ldat.val.buf==NULL) {
+            json->state = JBXL_MALLOC_ERROR;
+            return json;
+        }
         if (st!=NULL && ed!=NULL) {
             int len = (int)(ed - st) + 1;
-            cat_b2Buffer((char*)st, &(json->ldat.val), len);
-            json->ldat.val.vldsz = (int)strlen((char*)json->ldat.val.buf);
+            if (json->ldat.val.buf==NULL || cat_b2Buffer((char*)st, &(json->ldat.val), len)<0) {
+                json->state = JBXL_MALLOC_ERROR;
+            }
+            else json->ldat.val.vldsz = (int)strlen((char*)json->ldat.val.buf);
         }
     }    
     return json;
@@ -580,6 +671,7 @@ tJson*  json_parse_seq(tJson* json, const char* str, int num)
 */
 tJson*  json_parse_seq(tJson* json, const char* str, int num)
 {
+    if (str==NULL) return json;
     if (json==NULL) {
         json = json_parse_prop(NULL, str, num);
         return json;
@@ -587,7 +679,11 @@ tJson*  json_parse_seq(tJson* json, const char* str, int num)
 
     Buffer buf = dup_Buffer(json->ldat.val);
     free_Buffer(&(json->ldat.val));
-    cat_s2Buffer((char*)str, &buf);
+    if (cat_s2Buffer((char*)str, &buf)<0 || buf.buf==NULL) {
+        free_Buffer(&buf);
+        json->state = JBXL_MALLOC_ERROR;
+        return json;
+    }
 
     json->state = JBXL_JSON_DEFAULT_STATE;
     json = json_parse_prop(json, (char*)buf.buf, num);

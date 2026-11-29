@@ -491,7 +491,7 @@ int  command_CRYPT(Buffer operand, Buffer comment, int sock)
 
     if (!strcmp("AES128CBC", (const char*)operand.buf)) {            // AES 128bit CBC
         tcp_send_crypt_mesg(sock, (char*)"OK\r\n", CRYPT_SharedKey, CRYPT_Type);
-        free(CRYPT_Type);
+        free_EVP_CIPHER(&CRYPT_Type);
         CRYPT_Type = init_EVPAPI_Buffer(SSL_AES128CBC);
     }
     else if (!strcmp("3DES3CBC", (const char*)operand.buf)) {        // 3DES 3key CBC

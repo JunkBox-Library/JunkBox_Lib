@@ -51,13 +51,17 @@ tXML*  xml_parse(char* pp)
     tXML* node;
 
     xml = new_xml_node();                    // アンカー
+    if (xml==NULL) return NULL;
     xml->ldat.id = XML_ANCHOR_NODE;
     xml->state   = JBXL_STATE_ANCHOR;
     xml->depth   = -1;
 
     // パース
     node = xml_main_parse(xml, pp, TRUE);
-    if (node->state<0) return xml;
+    if (node->state<0) {
+        xml->state = node->state;
+        return xml;
+    }
 
     // 元に戻ったか？
     if (xml==node) {
@@ -139,6 +143,7 @@ tXML*  xml_parse_seq(tXML* xml, char* pp)
 
     if (xml==NULL) {
         xml = new_tTree_anchor_node();
+        if (xml==NULL) return NULL;
         //xml->ldat.id = XML_ANCHOR_NODE;
         //xml->depth = -1;
         skip = TRUE;
@@ -189,6 +194,8 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
 tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
 {
     int   n, node_end;
+    tXML* added;
+    tList* attrs = NULL;
     char* node_name = NULL;
     char* node_attr = NULL;
     char* value     = NULL;
@@ -232,7 +239,9 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
             else if (!strncmp(pp+1, "!--", 3)) {
                 n = xml_parse_comment_node(pp, &value);
                 if (n>0) {
-                    xml = add_tTree_node_bystr(xml, XML_COMMENT_NODE, 0, (char*)XML_COMMENT_NODE_KEY, value, NULL, 0);
+                    added = add_tTree_node_bystr(xml, XML_COMMENT_NODE, 0, (char*)XML_COMMENT_NODE_KEY, value, NULL, 0);
+                    if (added==NULL) goto allocation_failed;
+                    xml = added;
                     xml->state = JBXL_XML_NODE_EMPTY;
                     if (xml->prev!=NULL) xml = xml->prev;
                     else n = xml->state = JBXL_XML_SEQUENCE_ERROR;
@@ -243,7 +252,9 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
             else if (*(pp+1)=='!') {
                 n = xml_parse_data_node(pp, &value);
                 if (n>0) {
-                    xml = add_tTree_node_bystr(xml, XML_DATA_NODE, 0, (char*)XML_DATA_NODE_KEY, value, NULL, 0);
+                    added = add_tTree_node_bystr(xml, XML_DATA_NODE, 0, (char*)XML_DATA_NODE_KEY, value, NULL, 0);
+                    if (added==NULL) goto allocation_failed;
+                    xml = added;
                     xml->state = JBXL_XML_NODE_EMPTY;
                     if (xml->prev!=NULL) xml = xml->prev;
                     else n = xml->state = JBXL_XML_SEQUENCE_ERROR;
@@ -255,12 +266,17 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
                 n = xml_parse_processing_node(pp, &node_name, &node_attr);
                 if (n>0) {
                     if (!strncasecmp("xml", node_name, 3)) {
-                        tList* lp = xml_parse_attr(node_attr);
-                        xml = add_tTree_node_bystr(xml, XML_DOC_NODE, 0, node_name, NULL, NULL, 0);
-                        xml->ldat.lst = lp;
+                        attrs = xml_parse_attr(node_attr);
+                        added = add_tTree_node_bystr(xml, XML_DOC_NODE, 0, node_name, NULL, NULL, 0);
+                        if (added==NULL) goto allocation_failed;
+                        xml = added;
+                        xml->ldat.lst = attrs;
+                        attrs = NULL;
                     }
                     else {
-                        xml = add_tTree_node_bystr(xml, XML_PROCESS_NODE, 0, node_name, node_attr, NULL, 0);
+                        added = add_tTree_node_bystr(xml, XML_PROCESS_NODE, 0, node_name, node_attr, NULL, 0);
+                        if (added==NULL) goto allocation_failed;
+                        xml = added;
                     }
                     xml->state = JBXL_XML_NODE_EMPTY;
                     if (xml->prev!=NULL) xml = xml->prev;
@@ -273,9 +289,12 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
                 n = xml_parse_start_node(pp, &node_name, &node_attr, &node_end);
 
                 if (n>0) {
-                    tList* lp = xml_parse_attr(node_attr);
-                    xml = add_tTree_node_bystr(xml, XML_NAME_NODE, 0, node_name, NULL, NULL, 0);
-                    xml->ldat.lst = lp;
+                    attrs = xml_parse_attr(node_attr);
+                    added = add_tTree_node_bystr(xml, XML_NAME_NODE, 0, node_name, NULL, NULL, 0);
+                    if (added==NULL) goto allocation_failed;
+                    xml = added;
+                    xml->ldat.lst = attrs;
+                    attrs = NULL;
 
                     if (node_end) {
                         xml->state = JBXL_XML_NODE_EMPTY;
@@ -290,7 +309,9 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
                         if (m>=0) {
                             n += m;
                             if (value!=NULL) {
-                                xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, value, NULL, NULL, 0);
+                                added = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, value, NULL, NULL, 0);
+                                if (added==NULL) goto allocation_failed;
+                                xml = added;
                                 xml->state = JBXL_XML_NODE_CLOSED;
                                 if (xml->prev!=NULL) {
                                     xml = xml->prev;
@@ -315,7 +336,9 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
                 n = xml_parse_content(pp, &value);
                 if (n>0) {
                     if (value!=NULL) {
-                        xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, value, NULL, NULL, 0);
+                        added = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, value, NULL, NULL, 0);
+                        if (added==NULL) goto allocation_failed;
+                        xml = added;
                         xml->state = JBXL_XML_NODE_CLOSED;
                         if (xml->prev!=NULL) {
                             xml = xml->prev;
@@ -331,12 +354,23 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
         }
 
         // エラー
-        if (n<=0) return xml;
+        if (n<=0) {
+            xml->state = n;
+            return xml;
+        }
 
         pp += n;
         while (*pp==' ' || *pp==CHAR_TAB || *pp==CHAR_LF || *pp==CHAR_CR) pp++;
     }
 
+    return xml;
+
+allocation_failed:
+    free(node_name);
+    free(node_attr);
+    free(value);
+    del_tList(&attrs);
+    xml->state = JBXL_MALLOC_ERROR;
     return xml;
 }
 
@@ -378,7 +412,7 @@ int  xml_parse_start_node(char* pp, char** node_name, char** node_attr, int* nod
     *node_name = NULL;
     *node_attr = NULL;
 
-    if (*pp!='<') return JBXL_XML_PARSE_ERROR;
+    if (pp==NULL || *pp!='<') return JBXL_XML_PARSE_ERROR;
     pt = pp = pp + 1;
     pt = skip_chars(pt, " />");
     if (pt==NULL) return JBXL_XML_PARSE_ERROR;
@@ -615,8 +649,13 @@ tList*  xml_parse_attr(char* pp)
         vl[sz+1] = qt;
         vl[sz+2] = '\0';
 
-        lp = add_tList_node_str(lp, nm, vl);
-        if (lt==NULL) lt = lp;
+        tList* node = add_tList_node_str(lp, nm, vl);
+        if (lt==NULL) lt = node;
+        if (node==NULL) {
+            del_tList(&lt);
+            break;
+        }
+        lp = node;
         pp = pt + 1;
 
         if (*pp!=' ' && *pp!='\0') {
@@ -675,7 +714,10 @@ int  xml_parse_processing_node(char* pp, char** node_name, char** node_attr)
     memcpy(*node_name, pp, mm);
     (*node_name)[mm] = '\0';
 
-    if (isnot_xml_name((unsigned char*)*node_name)) return JBXL_XML_PARSE_ERROR;
+    if (isnot_xml_name((unsigned char*)*node_name)) {
+        freeNull(*node_name);
+        return JBXL_XML_PARSE_ERROR;
+    }
 
     // for attribute
     if (*pt==' ') {
@@ -729,23 +771,17 @@ xml_parse_data_node() に先立って適用させる必要がある．
 */
 int  xml_parse_comment_node(char* pp, char** comment)
 {
-    int   nn, mm;
-    char* pt;
+    int nn, mm;
 
+    if (comment==NULL) return JBXL_ARGS_ERROR;
     *comment = NULL;
-    if (pp==NULL) return JBXL_XML_PARSE_ERROR;
-    if (strncmp(pp, "<!--", 4)) return JBXL_XML_PARSE_ERROR;
+    if (pp==NULL || pp[0]!='<' || pp[1]!='!' || pp[2]!='-' || pp[3]!='-') return JBXL_XML_PARSE_ERROR;
 
-    pt = pp = pp + 4;
-    pt = skip_chars(pt, ">");
+    pp += 4;
+    char* pt = strstr(pp, "-->");
     if (pt==NULL) return JBXL_XML_PARSE_ERROR;
 
-    pt -= 2;
-    if (strncmp(pt, "-->", 3)) return JBXL_XML_PARSE_ERROR;
-
     nn = mm = (int)(pt - pp);
-    if (mm==0) return JBXL_XML_PARSE_ERROR;
-
     nn += 4;
     *comment = (char*)malloc((size_t)(mm+1));
     if (*comment==NULL) return JBXL_MALLOC_ERROR;

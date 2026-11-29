@@ -54,49 +54,45 @@ get_protocol_header_list() の逆．
 */
 Buffer  restore_protocol_header(tList* list, char* deli, int mode, int* hdsz)
 {
-    Buffer buf;
+    if (hdsz!=NULL) *hdsz = 0;
+    if (list==NULL || deli==NULL) return init_Buffer();
 
-    buf = init_Buffer();
-    if (list==NULL) return buf;
-
-    buf = make_Buffer(RECVBUFSZ);
-
-    while(list!=NULL) {
-        if (!strcmp((const char*)(list->ldat.key.buf), HDLIST_FIRST_LINE_KEY)) {
-            copy_Buffer(&(list->ldat.val), &buf);
-            cat_s2Buffer("\r\n", &buf);
+    Buffer buf = make_Buffer(RECVBUFSZ);
+    if (buf.buf==NULL) return buf;
+    for (; list!=NULL; list=list->next) {
+        const char* key = (const char*)list->ldat.key.buf;
+        Buffer* val = &list->ldat.val;
+        if (key==NULL) goto failed;
+        if (!strcmp(key, HDLIST_END_KEY)) break;
+        if (!strcmp(key, HDLIST_CONTENTS_KEY)) break;
+        if (!strcmp(key, HDLIST_FIRST_LINE_KEY)) {
+            if (copy_Buffer(val, &buf)<0) goto failed;
         }
-        else if (!strcmp((const char*)(list->ldat.key.buf), HDLIST_CONTINUE)) {
-            buf.buf[buf.vldsz] = CHAR_TAB;
-            buf.vldsz++;
-            cat_Buffer(&(list->ldat.val), &buf);
-            cat_s2Buffer("\r\n", &buf);
+        else if (!strcmp(key, HDLIST_CONTINUE)) {
+            if (cat_s2Buffer("\t", &buf)<0) goto failed;
+            if (val->buf!=NULL && cat_Buffer(val, &buf)<0) goto failed;
         }
-        else if (!strcmp((const char*)(list->ldat.key.buf), HDLIST_END_KEY)) {
-            break;
+        else {
+            if (cat_Buffer(&list->ldat.key, &buf)<0 || cat_s2Buffer(deli, &buf)<0) goto failed;
+            if (val->buf!=NULL && cat_Buffer(val, &buf)<0) goto failed;
         }
-        else if (strcmp((const char*)(list->ldat.key.buf), HDLIST_CONTENTS_KEY)) {
-            cat_Buffer(&(list->ldat.key), &buf);
-            cat_s2Buffer(deli, &buf);
-            cat_Buffer(&(list->ldat.val), &buf);
-            cat_s2Buffer("\r\n", &buf);
-        }
-
-        list = list->next;
+        if (cat_s2Buffer("\r\n", &buf)<0) goto failed;
     }
-    if (buf.vldsz>0) cat_s2Buffer("\r\n", &buf);
-
-    if (hdsz!=NULL) *hdsz = buf.vldsz;
+    if (buf.vldsz>0 && cat_s2Buffer("\r\n", &buf)<0) goto failed;
+    int headers = buf.vldsz;
 
     if (mode==ON) {
-        int nn = 1;
-        tList* pl = strncmp_tList(list, (char*)HDLIST_CONTENTS_KEY, 0, nn);
-        while (pl!=NULL && pl->ldat.val.buf!=NULL) {
-            cat_Buffer(&(pl->ldat.val), &buf);
-            pl = strncmp_tList(list, (char*)HDLIST_CONTENTS_KEY, 0, ++nn);
+        for (; list!=NULL; list=list->next) {
+            if (list->ldat.key.buf!=NULL && !strcmp((char*)list->ldat.key.buf, HDLIST_CONTENTS_KEY) &&
+                list->ldat.val.buf!=NULL && cat_Buffer(&list->ldat.val, &buf)<0) goto failed;
         }
     }
+    if (hdsz!=NULL) *hdsz = headers;
+    return buf;
 
+failed:
+    free_Buffer(&buf);
+    buf.state = JBXL_ERROR;
     return buf;
 }
 

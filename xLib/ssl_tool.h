@@ -106,6 +106,7 @@ void     free_EVP_CIPHER(EVP_CIPHER** p_cipher);
 
 // SSL/TLS
 SSL_CTX* ssl_client_setup(char* ca);
+SSL*     ssl_client_socket_named(int sock, SSL_CTX* ssl_ctx, const char* hostname);
 SSL*     ssl_client_socket(int sock, SSL_CTX* ssl_ctx,  int mode);
 #define  ssl_client_connect(s, c, m)  ssl_client_socket((s), (c), (m))
 

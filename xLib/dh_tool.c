@@ -935,8 +935,10 @@ Buffer  get_DHspki_ff(char* filename, int ks, JBXL_DH** p_dhkey)
     if (file_exist(filename)) {
         //DEBUG_MODE PRINT_MESG("Load DH public key. ");
         fp = fopen(filename, "rb");
-        pki = read_DHspki_with_private(fp, p_dhkey);
-        fclose(fp);
+        if (fp!=NULL) {
+            pki = read_DHspki_with_private(fp, p_dhkey);
+            fclose(fp);
+        }
         //DEBUG_MODE PRINT_MESG("... done.\n");
         if (pki.buf!=NULL) {
 #if OPENSSL_VERSION_NUMBER >= 0x30000000L

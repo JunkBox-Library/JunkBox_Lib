@@ -16,20 +16,24 @@ MYSQL*  sql_open(char* hostname, char* dbname, char* username, char* passwd, uns
     MYSQL* mysql;
     MYSQL* cnnct;
 
-    Buffer host;
     unsigned short port;
 
     if (hostname==NULL || dbname==NULL || username==NULL || passwd==NULL) return NULL;
 
-    Buffer wrk = make_Buffer_bystr(hostname);
-    decomp_hostport(wrk, &host, &port);
-    free_Buffer(&wrk);
+    Buffer host = make_Buffer_bystr(hostname);
     if (host.buf==NULL) return NULL;
+
+    decomp_hostport(host, NULL, &port);
+    char* separator = strchr((char*)host.buf, ':');
+    if (separator!=NULL) *separator = '\0';
 
     if (tmot==0) tmot = SQL_DEFAULT_TIMEOUT;
 
     mysql = mysql_init(NULL);
-    if (mysql==NULL) return NULL;
+    if (mysql==NULL) {
+        free_Buffer(&host);
+        return NULL;
+    }
 
     if (file_exist(SQL_CONF_FILE)) {
         mysql_options(mysql, MYSQL_READ_DEFAULT_FILE, SQL_CONF_FILE);
@@ -37,9 +41,9 @@ MYSQL*  sql_open(char* hostname, char* dbname, char* username, char* passwd, uns
     mysql_options(mysql, MYSQL_OPT_CONNECT_TIMEOUT, (char*)&tmot);
 
     cnnct = mysql_real_connect(mysql, (char*)host.buf, username, passwd, dbname, (int)port, NULL, 0);
+    free_Buffer(&host);
     if (cnnct==NULL) {
         mysql_close(mysql);
-        mysql = NULL;
         return NULL;
     }
 

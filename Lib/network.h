@@ -131,9 +131,9 @@ int   _tcp_connect(int sock, char* host, int port, int family);                 
 #define  tcp_client_socket_ipv4(h, p)               _tcp_client_socket((h), (p), AF_INET)
 #define  tcp_client_socket_ipv6(h, p)               _tcp_client_socket((h), (p), AF_INET6)
 
-#define  tcp_client_bind_socket(h, s, c)            _tcp_client_bind_socket((h), (c), (s), AF_UNSPEC)
-#define  tcp_client_bind_socket_ipv4(h, s, c)       _tcp_client_bind_socket((h), (c), (s), AF_INET)
-#define  tcp_client_bind_socket_ipv6(h, s, c)       _tcp_client_bind_socket((h), (c), (s), AF_INET6)
+#define  tcp_client_bind_socket(h, s, c)            _tcp_client_bind_socket((h), (s), (c), AF_UNSPEC)
+#define  tcp_client_bind_socket_ipv4(h, s, c)       _tcp_client_bind_socket((h), (s), (c), AF_INET)
+#define  tcp_client_bind_socket_ipv6(h, s, c)       _tcp_client_bind_socket((h), (s), (c), AF_INET6)
 
 #define  tcp_bind(s, p)                             _tcp_bind((s), (p), AD_UNSPEC)
 #define  tcp_bind_ipv4(s, p)                        _tcp_bind((s), (p), AD_INET)

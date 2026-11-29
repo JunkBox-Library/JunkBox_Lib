@@ -12,7 +12,10 @@ opensslライブラリが無くても使用できるように https_tool とは�
 #endif
 
 
+#include <limits.h>
+
 #include "http_tool.h"
+#include "http_file_internal.h"
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -147,8 +150,86 @@ int  send_http_Buffer(int sofd, tList* pl, Buffer* buf)
 }
 
 
+static int  read_http_file(const char* fname, Buffer* body)
+{
+#ifdef WIN32
+    FILE* fp = fopen(fname, "rb");
+    if (fp==NULL) return JBXL_FILE_OPEN_ERROR;
+    struct _stat64 info;
+    int regular = (_fstat64(_fileno(fp), &info)==0 && (info.st_mode & _S_IFMT)==_S_IFREG);
+#else
+    int fd = open(fname, O_RDONLY | O_NONBLOCK);
+    if (fd<0) return JBXL_FILE_OPEN_ERROR;
+    FILE* fp = fdopen(fd, "rb");
+    if (fp==NULL) {
+        close(fd);
+        return JBXL_FILE_OPEN_ERROR;
+    }
+    struct stat info;
+    int regular = (fstat(fd, &info)==0 && S_ISREG(info.st_mode));
+#endif
+    body->vldsz = 0;
+    int result = JBXL_FILE_READ_ERROR;
+    if (regular && info.st_size>=0 && info.st_size<INT_MAX) {
+        int size = (int)info.st_size;
+        result = 0;
+        if (size>0) {
+            *body = make_Buffer(size);
+            if (body->buf==NULL) result = JBXL_MALLOC_ERROR;
+            else if (fread(body->buf, 1, (size_t)size, fp)!=(size_t)size) {
+                free_Buffer(body);
+                result = JBXL_FILE_READ_ERROR;
+            }
+            else body->vldsz = size;
+        }
+    }
+    fclose(fp);
+    return result;
+}
+
+
+int  prepare_http_file_message(tList* pl, const char* fname, Buffer* header, Buffer* body)
+{
+    if (pl==NULL) return JBXL_ARGS_ERROR;
+    body->vldsz = 0;
+    if (fname!=NULL) {
+        int ret = read_http_file(fname, body);
+        if (ret<0) return ret;
+    }
+
+    char length[20];
+    snprintf(length, sizeof(length), "%d", body->vldsz);
+    for (tList* pp=pl; pp!=NULL; pp=pp->next) {
+        const char* key = (const char*)pp->ldat.key.buf;
+        if (key==NULL) return JBXL_ARGS_ERROR;
+        if (!strcmp(key, HDLIST_END_KEY)) break;
+        if (!strcasecmp(key, "Content-Length")) {
+            int ret = copy_s2Buffer(length, &pp->ldat.val);
+            if (ret<0) return ret;
+        }
+    }
+
+    *header = restore_protocol_header(pl, (char*)": ", OFF, NULL);
+    if (header->buf==NULL) return JBXL_MALLOC_ERROR;
+    if (header->vldsz>INT_MAX-body->vldsz) return JBXL_TOOLS_BUFSZ_ERROR;
+    return 0;
+}
+
+
+static int  send_http_bytes(int sofd, const unsigned char* data, int size)
+{
+    int sent = 0;
+    while (sent<size) {
+        int count = tcp_send(sofd, (char*)data+sent, size-sent);
+        if (count<=0) return count<0 ? count : JBXL_NET_SEND_ERROR;
+        sent += count;
+    }
+    return sent;
+}
+
+
 /**
-int  send_http_file(int sofd, tList* pp, const char* fname)
+int  send_http_file(int sofd, tList* pl, const char* fname)
 
 ヘッダとファイルの内容を HTTP通信で送信する．
 
@@ -157,59 +238,23 @@ int  send_http_file(int sofd, tList* pp, const char* fname)
 @param  fname  送信するファイル名．ヘッダのみ送る場合は NULL
 
 @retval  0以上 送信したデータの全サイズ(Byte)
-@retval  JBXL_ARGS_ERROR    リストへのポインタが NULL
-@retval  JBXL_MALLOC_ERROR  メモリ確保エラー
+@retval  0未満 エラー
 */
 int  send_http_file(int sofd, tList* pl, const char* fname)
 {
-    int   sz = 0;
-    FILE* fp = NULL;
-    char  num[20];
-    tList* pp;
-    unsigned char* html;
-    Buffer  buf;
+    Buffer header = init_Buffer();
+    Buffer body = init_Buffer();
 
-    size_t rs;
-    UNUSED(rs);
-
-    if (pl==NULL) return JBXL_ARGS_ERROR;
-    if (fname!=NULL) sz = file_size((char*)fname);
-    if (sz<=0) sz = 0;
-    snprintf(num, 18, "%d", sz);
-
-    // Content-Length の書き換え
-    pp = pl;
-    while(pp!=NULL) {
-        if (!strcasecmp((const char*)(pp->ldat.key.buf), "Content-Length")) {
-            copy_s2Buffer(num, &(pp->ldat.val));
-            break;
-        }
-        pp = pp->next;
+    int ret = prepare_http_file_message(pl, fname, &header, &body);
+    if (ret>=0) ret = send_http_bytes(sofd, header.buf, header.vldsz);
+    if (ret>=0) {
+        int sent = send_http_bytes(sofd, body.buf, body.vldsz);
+        ret = sent<0 ? sent : ret+sent;
     }
 
-    buf = restore_protocol_header(pl, (char*)": ", OFF, NULL);
-
-    if (fname!=NULL && sz!=0) fp = fopen(fname, "rb");
-    if (fp!=NULL) {
-        html = (unsigned char*)malloc(sz+1);
-        if (html==NULL) {
-            fclose(fp);
-            free_Buffer(&buf);
-            return JBXL_MALLOC_ERROR;
-        }
-
-        memset(html, 0, sz+1);
-        rs = fread(html, sz, 1, fp); 
-        fclose(fp);
-
-        cat_b2Buffer(html, &buf, sz);
-        free(html);
-    }
-
-    sz = tcp_send_Buffer(sofd, &buf);
-    free_Buffer(&buf);
-
-    return sz;
+    free_Buffer(&header);
+    free_Buffer(&body);
+    return ret;
 }
 
 
@@ -245,14 +290,15 @@ int  recv_http_header(int sofd, tList** pl, int* len, int tm, FILE* fp, int* sta
     int  connect = TRUE;
 
     if (sofd<=0)   return JBXL_ARGS_ERROR;
-    if (len==NULL) return JBXL_ARGS_ERROR;
+    if (pl==NULL || len==NULL) return JBXL_ARGS_ERROR;
     *len = HTTP_HEADER_UNKNOWN_LEN;
 
+    *pl = NULL;
     mbuf = make_Buffer(RECVBUFSZ);
+    if (mbuf.buf==NULL) return JBXL_MALLOC_ERROR;
 
     sz  = 0;
     lp  = NULL;
-    *pl = NULL;
 
     cc  = tcp_recv_Buffer_wait(sofd, &mbuf, tm);
     com = get_http_method((char*)mbuf.buf);
@@ -313,21 +359,13 @@ int  recv_http_header(int sofd, tList** pl, int* len, int tm, FILE* fp, int* sta
         free_Buffer(&hbuf);
     }*/
 
-    if (com==HTTP_GET_METHOD) *len = 0;
-
-    if (*len==HTTP_HEADER_UNKNOWN_LEN) {
-        if (is_http_header_field(*pl, (char*)"Transfer-Encoding", (char*)"chunked", 1)) {
-            *len = HTTP_HEADER_CHUNKED;
-        }
+    if (strncasecmp_tList(*pl, HDLIST_END_KEY, 0, 1)==NULL ||
+        read_http_body_length(*pl, len)<0) {
+        del_tList(pl);
+        if (state!=NULL) *state = FALSE;
+        return JBXL_NET_RECV_ERROR;
     }
-
-    if (*len==HTTP_HEADER_UNKNOWN_LEN) {
-        Buffer hbuf = search_protocol_header(*pl, (char*)"Content-Length", 1);
-        if (hbuf.buf!=NULL) {
-            *len = atoi((const char*)hbuf.buf);
-            free_Buffer(&hbuf);
-        }
-    }
+    if (com==HTTP_GET_METHOD && *len==HTTP_HEADER_UNKNOWN_LEN) *len = 0;
 
     if (*len==HTTP_HEADER_UNKNOWN_LEN) {
         if (get_http_version_num(*pl)<=1.0 && get_http_status_num(*pl)>=200) {
@@ -407,69 +445,16 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
 @retval 0未満   エラー
 */
+static int http_chunk_read(int sofd, void* context, Buffer* buf, int tm)
+{
+    UNUSED(context);
+    return tcp_recv_Buffer_wait(sofd, buf, tm);
+}
+
+
 int  recv_http_chunked(int sofd, Buffer* buf, int tm, FILE* fp, int* state)
 {
-    int cc, sz, i;
-    int chnksz, hdsz, tlsz;
-    if (state!=NULL) *state = TRUE;
-
-    Buffer tmp = make_Buffer(RECVBUFSZ);
-
-    sz = buf->vldsz;
-    if (sz<=0) {    // chunk のサイズを含んだデータを読み込む
-        cc = tcp_recv_Buffer_wait(sofd, &tmp, tm);
-        if (cc<=0) {
-            if (state!=NULL) *state = FALSE;
-            free_Buffer(&tmp);
-            return cc;
-        }
-    }
-    else {          // 既にコンテンツがある場合は tmpへ移動
-        cat_Buffer(buf, &tmp);
-        clear_Buffer(buf);
-    }
-
-    //
-    chnksz = sz = get_chunked_size((char*)tmp.buf, &hdsz, &tlsz);
-
-    while (chnksz>0) {
-        //
-        if (chnksz+hdsz+tlsz > tmp.vldsz) {
-            cc = recv_http_chunked_remain(sofd, &tmp, chnksz+hdsz+tlsz, tm);
-            if (cc<=0) {
-                sz = cc;
-                break;
-            }
-        }
-    
-        Buffer cat = tmp;
-        cat.buf = tmp.buf + hdsz;
-        cat.vldsz = chnksz;
-        cat_Buffer(&cat, buf);
-        //tmp.buf[tmp.vldsz] = '\0';
-
-        // 次の chunk用にデータをつめる
-        for (i=0; i<tmp.vldsz-chnksz-hdsz-tlsz; i++) {
-            tmp.buf[i] = tmp.buf[chnksz + hdsz + tlsz + i];
-        }
-        tmp.vldsz = tmp.vldsz - chnksz - hdsz - tlsz;
-        //tmp.buf[tmp.vldsz] = '\0';
-
-        if (tmp.vldsz==0) {
-            cc = tcp_recv_Buffer_wait(sofd, &tmp, tm);
-            if (cc<=0) {
-                sz = cc;
-                break;
-            }
-        }
-        chnksz = get_chunked_size((char*)tmp.buf, &hdsz, &tlsz);
-        sz += chnksz;
-    }
-
-    if (fp!=NULL) fwrite(buf->buf, buf->vldsz, 1, fp);
-
-    free_Buffer(&tmp);
-    return sz;
+    return read_http_chunks(sofd, NULL, http_chunk_read, buf, tm, fp, state);
 }
 
 
@@ -969,6 +954,159 @@ void  dump_http_header(FILE* fp, tList* pp)
 }
 
 
+int read_http_body_length(tList* list, int* length)
+{
+    int content = HTTP_HEADER_UNKNOWN_LEN;
+    int chunked = FALSE;
+    int framing = FALSE;
+    for (tList* p=list; p!=NULL; p=p->next) {
+        const char* key = (const char*)p->ldat.key.buf;
+        const char* value = (const char*)p->ldat.val.buf;
+        if (key==NULL) return JBXL_NET_RECV_ERROR;
+        if (!strcmp(key, HDLIST_END_KEY)) break;
+        if (!strcmp(key, HDLIST_CONTINUE) && framing) return JBXL_NET_RECV_ERROR;
+        framing = FALSE;
+        if (!strcasecmp(key, "Transfer-Encoding")) {
+            if (value==NULL || strcasecmp(value, "chunked") || chunked) return JBXL_NET_RECV_ERROR;
+            chunked = framing = TRUE;
+        }
+        if (!strcasecmp(key, "Content-Length")) {
+            if (value==NULL) return JBXL_NET_RECV_ERROR;
+            while (*value==' ' || *value=='\t') value++;
+            if (*value<'0' || *value>'9') return JBXL_NET_RECV_ERROR;
+            int size = 0;
+            while (*value>='0' && *value<='9') {
+                int digit = *value++-'0';
+                if (size>(INT_MAX-digit)/10) return JBXL_NET_RECV_ERROR;
+                size = size*10+digit;
+            }
+            while (*value==' ' || *value=='\t') value++;
+            if (*value!='\0' || (content>=0 && content!=size)) return JBXL_NET_RECV_ERROR;
+            content = size;
+            framing = TRUE;
+        }
+    }
+    if (chunked && content>=0) return JBXL_NET_RECV_ERROR;
+    *length = chunked ? HTTP_HEADER_CHUNKED : content;
+    return 0;
+}
+
+
+// Returns -2 when the size line is incomplete, and -1 when invalid.
+static int http_chunk_size(const unsigned char* data, int available, int* header)
+{
+    int digits = 0, size = 0, extension = FALSE;
+    for (int i=0; i<available && i<LBUF; i++) {
+        unsigned char c = data[i];
+        if (c=='\r') {
+            if (i+1==available) return -2;
+            if (data[i+1]!='\n' || digits==0 || size>INT_MAX-i-4) return -1;
+            *header = i+2;
+            return size;
+        }
+        if (c=='\n' || c=='\0') return -1;
+        if (c==';') extension = TRUE;
+        if (extension) continue;
+        int digit;
+        if (c>='0' && c<='9') digit = c-'0';
+        else if (c>='a' && c<='f') digit = c-'a'+10;
+        else if (c>='A' && c<='F') digit = c-'A'+10;
+        else return -1;
+        if (size>(INT_MAX-digit)/16) return -1;
+        size = size*16+digit;
+        digits++;
+    }
+    return available>=LBUF ? -1 : -2;
+}
+
+
+int read_http_chunks(int sock, void* context, http_chunk_reader read_chunk, Buffer* buf, int tm, FILE* fp, int* state)
+{
+    if (state!=NULL) *state = FALSE;
+    if (buf==NULL) return JBXL_ARGS_ERROR;
+
+    Buffer pending = init_Buffer();
+    Buffer received = make_Buffer(RECVBUFSZ);
+    int result = JBXL_MALLOC_ERROR;
+    if (received.buf==NULL) return result;
+    if (buf->vldsz>0) {
+        result = cat_Buffer(buf, &pending);
+        if (result<0) goto done;
+    }
+    if (buf->buf!=NULL) clear_Buffer(buf);
+
+    int total = 0;
+    for (;;) {
+        int available = pending.vldsz>0 ? pending.vldsz : 0;
+        int header = 0;
+        int size = http_chunk_size(pending.buf, available, &header);
+        if (size==-1) {
+            result = JBXL_NET_RECV_ERROR;
+            break;
+        }
+        if (size==0) {
+            int end = header;
+            // A last chunk ends with an empty trailer line.
+            for (;;) {
+                int line = end;
+                while (end+1<available && !(pending.buf[end]=='\r' && pending.buf[end+1]=='\n')) end++;
+                if (end+1>=available) break;
+                if (end==line) {
+                    if (fp!=NULL && total>0 && fwrite(buf->buf, 1, (size_t)total, fp)!=(size_t)total) {
+                        result = JBXL_FILE_WRITE_ERROR;
+                    }
+                    else {
+                        result = total;
+                        if (state!=NULL) *state = TRUE;
+                    }
+                    goto done;
+                }
+                end += 2;
+            }
+            if (available>=RECVBUFSZ) {
+                result = JBXL_NET_RECV_ERROR;
+                break;
+            }
+            int count = read_chunk(sock, context, &received, tm);
+            if (count<=0) {
+                result = count<0 ? count : JBXL_NET_RECV_ERROR;
+                break;
+            }
+            result = cat_Buffer(&received, &pending);
+            if (result<0) break;
+            continue;
+        }
+        if (size<0 || available<header+size+2) {
+            int count = read_chunk(sock, context, &received, tm);
+            if (count<=0) {
+                result = count<0 ? count : JBXL_NET_RECV_ERROR;
+                break;
+            }
+            result = cat_Buffer(&received, &pending);
+            if (result<0) break;
+            continue;
+        }
+
+        int end = header+size;
+        if (pending.buf[end]!='\r' || pending.buf[end+1]!='\n') {
+            result = JBXL_NET_RECV_ERROR;
+            break;
+        }
+        result = cat_b2Buffer(pending.buf+header, buf, size);
+        if (result<0) break;
+        total += size;
+        pending.vldsz = available-end-2;
+        memmove(pending.buf, pending.buf+end+2, (size_t)pending.vldsz);
+        pending.buf[pending.vldsz] = '\0';
+    }
+
+done:
+    free_Buffer(&pending);
+    free_Buffer(&received);
+    return result;
+}
+
+
 /**
 int  get_chunked_size(char* ptr, int* hdsz, int* tlsz)
 
@@ -980,34 +1118,18 @@ tlsz にChunkで使用されるデータのトレーラのサイズが入る．
 */
 int  get_chunked_size(char* ptr, int* hdsz, int* tlsz)
 {
-    int  ck = 0, hd = 0, tl = 0;
-    char hex[L_32];
-
-    int i = 0;
-    while (ptr[i]!=0x0d && i<L_32) {
-        hex[i] = ptr[i];
-        i++;
-    }
-    if (i==L_32) {
-        if (hdsz!=NULL) *hdsz = 0;
-        if (tlsz!=NULL) *tlsz = 0;
-        return -1;
-    }
-
-    if (ptr[i+1]==0x0a) hd = i + 2;
-    else                hd = i + 1;
-    if (hdsz!=NULL) *hdsz = hd;
-
-    hex[i] = '\0';
-    ck = hexstr2i(hex);
-
-    if (ptr[ck+hd]==0x0d) {
-        tl++;
-        if (ptr[ck+hd+tl]==0x0a) tl++;
-    }
-    if (tlsz!=NULL) *tlsz = tl;
-
-    return ck; 
+    if (hdsz!=NULL) *hdsz = 0;
+    if (tlsz!=NULL) *tlsz = 0;
+    if (ptr==NULL) return -1;
+    size_t length = strlen(ptr);
+    if (length>INT_MAX) return -1;
+    int header;
+    int size = http_chunk_size((unsigned char*)ptr, (int)length, &header);
+    if (size<0) return -1;
+    if (hdsz!=NULL) *hdsz = header;
+    if (tlsz!=NULL && length>=(size_t)(header+size+2) &&
+        ptr[header+size]=='\r' && ptr[header+size+1]=='\n') *tlsz = 2;
+    return size;
 }
 
 
@@ -1456,50 +1578,27 @@ float  get_http_version_num(tList* pl)
 
 int  send_http_res_file(int sofd, char* fname, int mode)
 {
-    int   sz;
-    FILE* fp;
-    char  buf[LBUF];
-    char* html;
-    size_t rs;
-    UNUSED(rs);
+    if (fname==NULL) return JBXL_ARGS_ERROR;
 
-    sz = file_size(fname);
-    if (sz<=0) {
-        sz = 0;
-        mode = HTTP_CONNECTION_CLOSE;
-    }
+    Buffer body = init_Buffer();
+    int ret = read_http_file(fname, &body);
+    if (ret<0) return ret;
 
-    tcp_send(sofd, (char*)"HTTP/1.1 200 OK\r\n", 0);
-    tcp_send(sofd, (char*)"Accept-Ranges: bytes\r\n", 0);
-    tcp_send(sofd, (char*)"Pragma: no-cache\r\n", 0);
-    tcp_send(sofd, (char*)"Cache-Control: no-cache\r\n", 0);
-    memset(buf, 0, LBUF);
-    snprintf(buf, LBUF-2, "Content-Length: %d\r\n", sz);
-    tcp_send(sofd, buf, 0);
-    if (mode==HTTP_CONNECTION_CLOSE) tcp_send(sofd, (char*)"Connection: Close\r\n", 0);
-    else {
-        tcp_send(sofd, (char*)"Keep-Alive: timeout=1800, max=100\r\n", 0);
-        tcp_send(sofd, (char*)"Connection: Keep-Alive\r\n", 0);
-    }
-    tcp_send(sofd, (char*)"\r\n", 0);
+    char header[LBUF];
+    const char* connection = (mode==HTTP_CONNECTION_CLOSE || body.vldsz==0) ?
+        "Connection: Close\r\n" :
+        "Keep-Alive: timeout=1800, max=100\r\nConnection: Keep-Alive\r\n";
+    int size = snprintf(header, sizeof(header),
+        "HTTP/1.1 200 OK\r\n"
+        "Accept-Ranges: bytes\r\n"
+        "Pragma: no-cache\r\n"
+        "Cache-Control: no-cache\r\n"
+        "Content-Length: %d\r\n%s\r\n", body.vldsz, connection);
 
-    if (sz!=0) fp = fopen(fname, "rb");
-    else       fp = NULL;
-    if (fp==NULL) return JBXL_FILE_OPEN_ERROR;
-
-    html = (char*)malloc(sz);
-    if (html==NULL) {
-        fclose(fp);
-        return JBXL_MALLOC_ERROR;
-    }
-    memset(html, 0, sz);
-
-    rs = fread(html, sz, 1, fp); 
-    tcp_send(sofd, html, sz);
-    fclose(fp);
-
-    free(html);
-    return sz;
+    ret = send_http_bytes(sofd, (const unsigned char*)header, size);
+    if (ret>=0) ret = send_http_bytes(sofd, body.buf, body.vldsz);
+    free_Buffer(&body);
+    return ret;
 }
 
 

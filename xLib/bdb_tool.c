@@ -13,6 +13,8 @@
 */
 
 
+#include <limits.h>
+
 #include "bdb_tool.h"
 #include "jbxl_state.h"
 
@@ -33,21 +35,14 @@ DB*  open_fdb(char* fname, unsigned int mode)
 */
 DB*  open_fdb(char* fname, unsigned int mode)
 {
-    DB* dp;
-
     if (fname==NULL) return NULL;
+    DB* dp = NULL;
+    if (db_create(&dp, NULL, 0)!=0) return NULL;
 
-    int ret = db_create(&dp, NULL, 0);
-    if (ret==0) {
-        ret = dp->open(dp, NULL, fname, NULL, DB_HASH, (u_int32_t)mode, 0600);
-    }
-
-    if (ret!=0) {
-        DEBUG_MODE {
-            dp->err(dp, ret, "DB->open");
-            PRINT_MESG("dbname is %s\n", fname);
-        }
-        return NULL;
+    int result = dp->open(dp, NULL, fname, NULL, DB_HASH, (u_int32_t)mode, 0600);
+    if (result!=0) {
+        DEBUG_MODE dp->err(dp, result, "DB->open");
+        close_fdb(&dp);
     }
     return dp;
 }
@@ -90,6 +85,19 @@ int  check_fdb_file(char* fname)
 }
 
 
+static int fdb_set_key(DBT* key, Buffer id)
+{
+    if (id.buf==NULL) return FALSE;
+    size_t size = id.vldsz>0 ? (size_t)id.vldsz : strlen((char*)id.buf);
+    if (size==0 || size>INT_MAX) return FALSE;
+
+    memset(key, 0, sizeof(*key));
+    key->data = id.buf;
+    key->size = (u_int32_t)size;
+    return TRUE;
+}
+
+
 /**
 int   set_fdb_data(DB* dp, Buffer id, Buffer dbdata)
 
@@ -108,29 +116,17 @@ int   set_fdb_data(DB* dp, Buffer id, Buffer dbdata)
 */
 int   set_fdb_data(DB* dp, Buffer id, Buffer dbdata)
 {
-    DBT  key, data;
-    int  ret;
- 
-    memset(&key,  0, sizeof(DBT));
-    memset(&data, 0, sizeof(DBT));
-
-    key.data = id.buf;
-    key.size = id.vldsz;
-    if (key.size<=0) {
-        key.size = strlen((char*)id.buf);
-        if (key.size<=0) return JBXL_BDB_DATASZ_ERROR;
-    }
-
+    DBT key, data = {0};
+    if (dp==NULL || !fdb_set_key(&key, id)) return JBXL_BDB_KEY_ERROR;
+    if (dbdata.buf==NULL || dbdata.vldsz<=0) return JBXL_BDB_DATASZ_ERROR;
     data.data = dbdata.buf;
     data.size = dbdata.vldsz;
-    if (data.size<=0) return JBXL_BDB_DATASZ_ERROR;
-
-    ret = dp->put(dp, NULL, &key, &data, 0);
-    if (ret!=0) {
-        DEBUG_MODE dp->err(dp, ret, "DB->put");
+    int result = dp->put(dp, NULL, &key, &data, 0);
+    if (result!=0) {
+        DEBUG_MODE dp->err(dp, result, "DB->put");
         return JBXL_BDB_PUT_ERROR;
     }
-    return data.size;
+    return dbdata.vldsz;
 }
 
 
@@ -153,35 +149,11 @@ int   set_fdb_data_file(char* fname, Buffer id, Buffer dbdata)
 */
 int   set_fdb_data_file(char* fname, Buffer id, Buffer dbdata)
 {
-    DBT  key, data;
-    DB*  dp;
-    int  ret;
- 
-    dp = open_fdb(fname, DB_CREATE);
+    DB* dp = open_fdb(fname, DB_CREATE);
     if (dp==NULL) return JBXL_BDB_OPEN_ERROR;
-
-    memset(&key,  0, sizeof(DBT));
-    memset(&data, 0, sizeof(DBT));
-
-    key.data  = (char*)(id.buf);
-    key.size = id.vldsz;
-    if (key.size<=0) {
-        key.size = strlen((char*)id.buf);
-        if (key.size<=0) return JBXL_BDB_KEY_ERROR;
-    }
-
-    data.data = (char*)dbdata.buf;
-    data.size = dbdata.vldsz;
-    if (data.size<=0) return JBXL_BDB_DATASZ_ERROR;
-
-    ret = dp->put(dp, NULL, &key, &data, 0);
+    int result = set_fdb_data(dp, id, dbdata);
     close_fdb(&dp);
-
-    if (ret!=0) {
-        DEBUG_MODE dp->err(dp, ret, "DB->put");
-        return JBXL_BDB_PUT_ERROR;
-    }
-    return data.size;
+    return result;
 }
 
 
@@ -197,7 +169,7 @@ Buffer  get_fdb_data(DB* dp, Buffer id)
           読み取ったデータの型はプログラマが把握していなければならない．
           読み取ったデータは使用が終ったら free_Buffer()関数等により開放されなければならない．
 
-          データの取得に失敗した場合は JBXL_BDB_GET_ERROR が,メモリの確保に失敗した場合は JBXL_BDB_MOMERY_ERROR が stateに格納されて返される．
+          データの取得に失敗した場合は JBXL_BDB_GET_ERROR が,メモリの確保に失敗した場合は JBXL_BDB_MEMORY_ERROR が stateに格納されて返される．
           失敗した場合はいずれの場合も, メンバ変数 bufの値がNULLになって返される．
 
     引数: dp     -- データベースのファイルディスクリプタ．
@@ -209,40 +181,19 @@ Buffer  get_fdb_data(DB* dp, Buffer id)
 */
 Buffer  get_fdb_data(DB* dp, Buffer id)
 {
-    int  ret;
-    DBT  key, data;
-    Buffer dbdata;
-
-    memset(&key,  0, sizeof(DBT));
-    memset(&data, 0, sizeof(DBT));
-
-    dbdata   = init_Buffer();
-    key.data = (void*)id.buf;
-    key.size = (u_int32_t)id.vldsz;
-    if (key.size<=0) {
-        key.size = strlen((char*)id.buf);
-        if (key.size<=0) {
-            dbdata.state = JBXL_BDB_MEMOEY_ERROR;
-            return dbdata;
-        }
+    Buffer result = init_Buffer();
+    DBT key, data = {0};
+    if (dp==NULL || !fdb_set_key(&key, id)) {
+        result.state = JBXL_BDB_KEY_ERROR;
+        return result;
     }
-
-    ret = dp->get(dp, NULL, &key, &data, 0);
-    if (ret!=0) {
-        dbdata.state = JBXL_DBD_MEMORY_ERROR;
-        return dbdata;
+    if (dp->get(dp, NULL, &key, &data, 0)!=0 || data.size>INT_MAX) {
+        result.state = JBXL_BDB_GET_ERROR;
+        return result;
     }
-
-    dbdata = make_Buffer(data.size+1);        // +1 is for string
-    if (dbdata.buf==NULL) {
-        dbdata.state = JBXL_BDB_GET_ERROR;
-        return dbdata;
-    }
-    memcpy(dbdata.buf, data.data, data.size);
-    dbdata.vldsz = data.size;
-    dbdata.buf[data.size] = '\0';            // for string
-
-    return dbdata;
+    result = data.size==0 ? make_Buffer(0) : set_Buffer(data.data, (int)data.size);
+    if (result.buf==NULL) result.state = JBXL_BDB_MEMORY_ERROR;
+    return result;
 }
 
 
@@ -260,7 +211,7 @@ Buffer  get_fdb_data_file(char* fname, Buffer id)
 
           データベースファイル fnameのオープンに失敗した場合は Buffer型変数の
           メンバ変数 stateに JBXL_BDB_OPEN_ERROR が格納されて返される．データの取得に失敗した
-          場合は JBXL_BDB_GET_ERROR が,メモリの確保に失敗した場合は JBXL_DBD_MEMORY_ERROR が格納されて返される．
+          場合は JBXL_BDB_GET_ERROR が,メモリの確保に失敗した場合は JBXL_BDB_MEMORY_ERROR が格納されて返される．
           失敗した場合はいずれの場合も,メンバ変数bufの値がNULLになって返される．
 
     引数: fname  -- データベースのファイル名(通常拡張子は除く)．
@@ -272,49 +223,15 @@ Buffer  get_fdb_data_file(char* fname, Buffer id)
 */
 Buffer  get_fdb_data_file(char* fname, Buffer id)
 {
-    int  ret;
-    DBT  key, data;
-    DB*  dp;
-    Buffer dbdata;
-
-    dbdata = init_Buffer();
-    dp = open_fdb(fname, DB_RDONLY);
+    DB* dp = open_fdb(fname, DB_RDONLY);
     if (dp==NULL) {
-        dbdata.state = JBXL_BDB_OPEN_ERROR;
-        return dbdata;
+        Buffer result = init_Buffer();
+        result.state = JBXL_BDB_OPEN_ERROR;
+        return result;
     }
-
-    memset(&key,  0, sizeof(DBT));
-    memset(&data, 0, sizeof(DBT));
-
-    key.data = (char*)(id.buf);
-    key.size = id.vldsz;
-    if (key.size<=0) {
-        key.size = strlen((char*)id.buf);
-        if (key.size<=0) {
-            dbdata.state = JBXL_BDB_KEY_ERROR;
-            return dbdata;
-        }
-    }
-
-    ret = dp->get(dp, NULL, &key, &data, 0);
+    Buffer result = get_fdb_data(dp, id);
     close_fdb(&dp);
-    if (ret!=0) {
-        dbdata.state = JBXL_BDB_GET_ERROR;
-        return dbdata;
-    }
-
-    dbdata = make_Buffer(data.size+1);        // +1 is for string
-    if (dbdata.buf==NULL) {
-        dbdata.state = JBXL_BDB_MEMORY_ERROR;
-        return dbdata;
-    }
-
-    dbdata.vldsz = data.size;
-    memcpy(dbdata.buf, data.data, data.size);
-    dbdata.buf[data.size] = '\0';            // for string
-
-    return dbdata;
+    return result;
 }
 
 
@@ -334,20 +251,11 @@ int   del_fdb_data(DB* dp, Buffer id)
 */
 int   del_fdb_data(DB* dp, Buffer id)
 {
-    DBT  key;
-    int  ret;
- 
-    memset(&key, 0, sizeof(DBT));
-    key.data = (char*)(id.buf);
-    key.size = id.vldsz;
-    if (key.size<=0) {
-        key.size = strlen((char*)id.buf);
-        if (key.size<=0) return FALSE;
-    }
-    ret = dp->del(dp, NULL, &key, 0);
-
-    if (ret!=0) {
-        DEBUG_MODE dp->err(dp, ret, "DB->del");
+    DBT key;
+    if (dp==NULL || !fdb_set_key(&key, id)) return FALSE;
+    int result = dp->del(dp, NULL, &key, 0);
+    if (result!=0) {
+        DEBUG_MODE dp->err(dp, result, "DB->del");
         return FALSE;
     }
     return TRUE;
@@ -370,29 +278,11 @@ int   del_fdb_data_file(char* fname, Buffer id)
 */
 int   del_fdb_data_file(char* fname, Buffer id)
 {
-    DBT  key;
-    DB*  dp;
-    int  ret;
- 
-    dp = open_fdb(fname, 0);
+    DB* dp = open_fdb(fname, 0);
     if (dp==NULL) return FALSE;
-
-    memset(&key, 0, sizeof(DBT));
-    key.data = (char*)(id.buf);
-    key.size = id.vldsz;
-    if (key.size<=0) {
-        key.size = strlen((char*)id.buf);
-        if (key.size<=0) return FALSE;
-    }
-
-    ret = dp->del(dp, NULL, &key, 0);
+    int result = del_fdb_data(dp, id);
     close_fdb(&dp);
-
-    if (ret!=0) {
-        DEBUG_MODE dp->err(dp, ret, "DB->del");
-        return FALSE;
-    }
-    return TRUE;
+    return result;
 }
 
 
@@ -415,20 +305,28 @@ tList*  get_all_fdb_data(DB* dp)
 
     if (dp==NULL) return NULL;
 
-    dp->cursor(dp, NULL, &crsp, 0);
-    if (crsp==NULL) return NULL;
+    if (dp->cursor(dp, NULL, &crsp, 0)!=0 || crsp==NULL) return NULL;
     
     memset(&key,  0, sizeof(DBT));
     memset(&data, 0, sizeof(DBT));
 
     ret = crsp->c_get(crsp, &key, &data, DB_NEXT);
     while (ret==0) {
-        id = make_Buffer_bin(key.data,  key.size);
+        if (key.size>INT_MAX || data.size>INT_MAX) {
+            del_tList(&lp);
+            break;
+        }
+        id = make_Buffer_bin(key.data, key.size);
         dt = make_Buffer_bin(data.data, data.size);
-        lt = add_tList_node_Buffer(lt, id, dt);
-        if (lp==NULL) lp = lt;
+        tList* node = (id.buf!=NULL && dt.buf!=NULL) ? add_tList_node_Buffer(lt, id, dt) : NULL;
         free_Buffer(&id);
         free_Buffer(&dt);
+        if (node==NULL) {
+            del_tList(&lp);
+            break;
+        }
+        lt = node;
+        if (lp==NULL) lp = lt;
 
         ret = crsp->c_get(crsp, &key, &data, DB_NEXT);
     }

@@ -25,9 +25,9 @@ char*   get_passwd(char* user_id)
 char*   get_passwd(char* user_id)
 {
     struct passwd* pw;
-    struct spwd*   sp;
     char*  pass;
 
+    if (user_id==NULL) return NULL;
     pass = (char*)malloc(LPASS+1);
     if (pass==NULL) return NULL;
     memset(pass, 0, LPASS+1);
@@ -43,7 +43,7 @@ char*   get_passwd(char* user_id)
 
 #ifdef HAVE_GETSPNAM
     // for /etc/shadow
-    sp = getspnam((const char*)user_id);
+    struct spwd* sp = getspnam((const char*)user_id);
     if (sp!=NULL) {
         strncpy(pass, sp->sp_pwdp, LPASS);
         return pass;
@@ -200,8 +200,10 @@ char*   x2crypt(char* pass, char* bsalt)
     if (pass==NULL || bsalt==NULL) return NULL;
 
     csalt = get_line(bsalt, 1);
+    if (csalt==NULL) return NULL;
     cpass = crypt(pass, csalt);
     freeNull(csalt);
+    if (cpass==NULL || cpass[0]=='*') return NULL;
     csalt = get_line(bsalt, 2);
     if (csalt==NULL) return NULL;
 
@@ -215,17 +217,16 @@ char*   x2crypt(char* pass, char* bsalt)
         if (lsalt!=0) {
             int passlen = strlen(cpass);
             dpass = cut_str(cpass, lsalt, passlen-1);
-            cpass = crypt(dpass, csalt);
+            cpass = dpass==NULL ? NULL : crypt(dpass, csalt);
             freeNull(dpass);
-            dpass = cut_str(cpass, lsalt, passlen-1);
+            if (cpass!=NULL && cpass[0]!='*') dpass = cut_str(cpass, lsalt, passlen-1);
         }
     }
     else if (strlen(cpass)==LEN_DESPASS) {
         dpass = cut_str(cpass, LEN_DESSALT, LEN_DESPASS-1);
-        freeNull(cpass);
-        cpass = crypt(dpass, csalt);
+        cpass = dpass==NULL ? NULL : crypt(dpass, csalt);
         freeNull(dpass);
-        dpass = cut_str(cpass, LEN_DESSALT, LEN_DESPASS-1);
+        if (cpass!=NULL && strlen(cpass)==LEN_DESPASS) dpass = cut_str(cpass, LEN_DESSALT, LEN_DESPASS-1);
     }
 
     freeNull(csalt);
@@ -263,7 +264,8 @@ int  check_passwd(char* passwd, char* cryptpass)
 
         if (lsalt!=0) {
             salt = cut_str(cryptpass, 0, lsalt-1);
-            if (!strcmp(crypt(passwd, salt), cryptpass)) {
+            const char* hash = salt==NULL ? NULL : crypt(passwd, salt);
+            if (hash!=NULL && !strcmp(hash, cryptpass)) {
                 samepass = TRUE;
             }
             free(salt);
@@ -272,7 +274,8 @@ int  check_passwd(char* passwd, char* cryptpass)
     else if (strlen(cryptpass)==LEN_DESPASS) {
         // DES
         salt = cut_str(cryptpass, 0, LEN_DESSALT-1);
-        if (!strcmp(crypt(passwd, salt), cryptpass)) {
+        const char* hash = salt==NULL ? NULL : crypt(passwd, salt);
+        if (hash!=NULL && !strcmp(hash, cryptpass)) {
             samepass = TRUE;
         }
         free(salt);
@@ -300,8 +303,9 @@ saltn無し -- -1
 */
 int  check_salt(char* passwd)
 {
+    if (passwd==NULL) return -1;
     int ret = -1;
-    int len = strlen(passwd);
+    size_t len = strlen(passwd);
 
     if (LEN_DESPASS<len) {
         if (passwd[0]=='$' && passwd[2]=='$' && passwd[11]=='$') {

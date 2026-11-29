@@ -8,7 +8,7 @@ AM_CFLAGS += -Wno-stringop-truncation -Wno-stringop-overflow
 AM_CFLAGS += -Wno-format-truncation 
 
 
-SRC = asn1_tool.c asn1_node.c llsd_tool.c bvh_tool.c sip_tool.c http_tool.c ipaddr_tool.c protocol.c smtp_tool.c mime_tool.c 
+SRC = http_file_internal.h asn1_tool.c asn1_node.c llsd_tool.c bvh_tool.c sip_tool.c http_tool.c ipaddr_tool.c protocol.c smtp_tool.c mime_tool.c
 
 
 

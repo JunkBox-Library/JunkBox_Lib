@@ -390,7 +390,7 @@ char*  decode_mime_string(char* mime)
         }
         memset(buf, 0, len+1);
 
-        if (str[0]=='\"' && str[len-1]=='\"' && str[len-2]!='\\') {
+        if (len>=2 && str[0]=='\"' && str[len-1]=='\"' && str[len-2]!='\\') {
             memcpy(buf, str+1, len-2);
             buf[len-2] = '\0';
         }

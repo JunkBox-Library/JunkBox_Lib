@@ -461,7 +461,7 @@ void   copy_matrix(matrix src, matrix dst)
     int  i;
 
     if (src.mx==NULL  || dst.mx==NULL)  return;
-    if ((src.r!=dst.r)||(dst.n!=dst.n)) return;
+    if ((src.r!=dst.r)||(src.n!=dst.n)) return;
 
     for (i=0; i<src.n; i++) dst.sz[i] = src.sz[i];
     for (i=0; i<src.r; i++) dst.mx[i] = src.mx[i];
@@ -483,7 +483,7 @@ void   copy_imatrix(imatrix src, imatrix dst)
     int  i;
 
     if (src.mx==NULL  || dst.mx==NULL)  return;
-    if ((src.r!=dst.r)||(dst.n!=dst.n)) return;
+    if ((src.r!=dst.r)||(src.n!=dst.n)) return;
 
     for (i=0; i<src.n; i++) dst.sz[i] = src.sz[i];
     for (i=0; i<src.r; i++) dst.mx[i] = src.mx[i];
@@ -977,11 +977,11 @@ matrix  trans_matrix(matrix a)
     c.n = c.r = 0;
     c.sz = NULL;
     c.mx = NULL;
-    if (a.mx==NULL || a.n!=2) return c; 
+    if (a.mx==NULL || a.sz==NULL || a.n!=2) return c;
 
     sz[0] = a.sz[1];
     sz[1] = a.sz[0];
-    c = make_matrix(a.n, sz); 
+    c = make_matrix(2, sz);
  
     for (k=0; k<c.r; k++) {
         i = k/a.sz[1];

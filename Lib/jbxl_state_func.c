@@ -71,6 +71,7 @@ void  jbxl_init_state_info(void)
     }
 
     jbxl_add_state(JBXL_STATE_ANCHOR, "JBXL_STATE_ANCHOR", "アンカー");
+    if (_jbxl_state_pointer==NULL) return;
     _jbxl_state_list = _jbxl_state_pointer;
     jbxl_add_all_states();
 }
@@ -78,6 +79,7 @@ void  jbxl_init_state_info(void)
 
 void  jbxl_add_state(int id, const char* smb, const char* str)
 {
-    _jbxl_state_pointer = add_tList_node_bystr(_jbxl_state_pointer, id, 0, smb, str, NULL, 0);
+    tList* node = add_tList_node_bystr(_jbxl_state_pointer, id, 0, smb, str, NULL, 0);
+    if (node!=NULL) _jbxl_state_pointer = node;
 }
 

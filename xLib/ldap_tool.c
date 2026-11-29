@@ -263,31 +263,39 @@ int  check_ldap_passwd(LDAP* ld, JBXL_LDAP_Dn* user, JBXL_LDAP_Dn* ldap_bind)
     //char* dn_attr[] = {_tochar("distinguishedName"), NULL};
     char* dn_attr[] = {_tochar("distinguishedName"), _tochar("commonName"), NULL};
 
-    if (ld==NULL) return JBXL_ARGS_ERROR;
+    if (ld==NULL || user==NULL || ldap_bind==NULL) return JBXL_ARGS_ERROR;
 
     if (user->base.buf==NULL) user->base = dup_Buffer(ldap_bind->base);
     if (user->base.buf==NULL) return JBXL_LDAP_BASE_ERROR;
 
-    //
-    if (user->dnbind.buf==NULL) {
-        return JBXL_LDAP_NO_USER_ERROR;
-    }
-    else {
-        Buffer tmp = erase_sBuffer(user->dnbind, "*");
-        copy_Buffer(&tmp, &user->dnbind);
-        free_Buffer(&tmp);
-    }
-    if (user->dnbind.buf[0]=='\0') {
-        return JBXL_LDAP_NO_USER_ERROR;
-    }
+    if (user->dnbind.buf==NULL || user->dnbind.buf[0]=='\0') return JBXL_LDAP_NO_USER_ERROR;
+    if (user->passwd.buf==NULL || user->passwd.buf[0]=='\0') return JBXL_LDAP_PASSWD_ERROR;
 
-    Buffer cond = make_Buffer_bystr("uid=");
-    cat_Buffer(&user->dnbind, &cond);
+    Buffer cond = make_Buffer_bystr("(uid=");
+    if (cond.buf==NULL) return JBXL_MALLOC_ERROR;
+    for (const unsigned char* p=user->dnbind.buf; *p!='\0'; p++) {
+        int added;
+        if (*p=='*' || *p=='(' || *p==')' || *p=='\\' || *p>=128) {
+            char escaped[4];
+            snprintf(escaped, sizeof(escaped), "\\%02x", *p);
+            added = cat_s2Buffer(escaped, &cond);
+        }
+        else added = cat_b2Buffer((void*)p, &cond, 1);
+        if (added<0) {
+            free_Buffer(&cond);
+            return added;
+        }
+    }
+    if (cat_s2Buffer(")", &cond)<0) {
+        free_Buffer(&cond);
+        return JBXL_MALLOC_ERROR;
+    }
 
     LDAPMessage* res = NULL;
-    ldap_search_s(ld, (char*)user->base.buf, LDAP_SCOPE_SUBTREE, (char*)cond.buf, dn_attr, 0, &res);
+    int searched = ldap_search_s(ld, (char*)user->base.buf, LDAP_SCOPE_SUBTREE, (char*)cond.buf, dn_attr, 0, &res);
     free_Buffer(&cond);
-    if (res==NULL) {
+    if (searched!=LDAP_SUCCESS || res==NULL) {
+        if (res!=NULL) ldap_msgfree(res);
         return JBXL_LDAP_USER_ERROR;
     }
 
@@ -308,6 +316,10 @@ int  check_ldap_passwd(LDAP* ld, JBXL_LDAP_Dn* user, JBXL_LDAP_Dn* ldap_bind)
     ldap_msgfree(res);
     return 0;
 */
+    if (ldap_count_entries(ld, res)!=1) {
+        ldap_msgfree(res);
+        return JBXL_LDAP_NO_ENTRY_ERROR;
+    }
     ent = ldap_first_entry(ld, res);
     if (ent==NULL) {
         ldap_msgfree(res);
@@ -315,36 +327,23 @@ int  check_ldap_passwd(LDAP* ld, JBXL_LDAP_Dn* user, JBXL_LDAP_Dn* ldap_bind)
     }
 
     attr = ldap_first_attribute(ld, ent, &ber);
-    ber_free(ber, 0);
+    if (ber!=NULL) ber_free(ber, 0);
     if (attr==NULL) {
         ldap_msgfree(res);
         return JBXL_LDAP_NO_ATTR_ERROR;
     }
 
-    char** dn = ldap_get_values(ld, ent, attr); 
-    if (dn==NULL || *dn==NULL) {
-        ldap_memfree(attr);
-        ldap_msgfree(res);
-        return JBXL_LDAP_NO_VAL_ERROR;
-    }
-    
-    // ユーザチェック   Password "" is OK!! Ohhh GeroGero!!
-    if (user->passwd.buf==NULL || user->passwd.buf[0]=='\0') return JBXL_LDAP_PASSWD_ERROR;
-
-    Buffer dName = make_Buffer_bystr(*dn);
-    // distinguishedName 情報がない場合に，DNを生成する．
-    if (!strncasecmp(attr, "commonName", 10)) {
-        ins_s2Buffer("cn=", &dName);
-        cat_s2Buffer(",", &dName);
-        cat_Buffer(&ldap_bind->base, &dName);
-    }
+    char* dn = ldap_get_dn(ld, ent);
     ldap_memfree(attr);
     ldap_msgfree(res);
-    free(*dn);
-        
+    if (dn==NULL || *dn=='\0') {
+        if (dn!=NULL) ldap_memfree(dn);
+        return JBXL_LDAP_NO_VAL_ERROR;
+    }
+
     // パスワード確認
-    int ret = ldap_simple_bind_s(ld, (const char*)dName.buf, (char*)user->passwd.buf);
-    free_Buffer(&dName);
+    int ret = ldap_simple_bind_s(ld, dn, (char*)user->passwd.buf);
+    ldap_memfree(dn);
     if (ret!=LDAP_SUCCESS) return JBXL_LDAP_PASSWD_ERROR;
 
     // 念のため，セッションを確認

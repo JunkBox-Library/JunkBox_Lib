@@ -681,11 +681,16 @@ int   replace_sip_contact_dstipport(tList* lp, char* ipaddr, unsigned short port
 
     i = 0;
     ip = strstr((char*)frip.buf, dstip);
+    pt = strstr((char*)frpt.buf, dstport);
+    if (ip==NULL || pt==NULL) {
+        free_Buffer(&frip);
+        free_Buffer(&frpt);
+        return FALSE;
+    }
     while (ip[i]!='\0' && ip[i]!=';' && ip[i]!='"') i++;
     ip[i] = '\0';
 
     i = 0;
-    pt = strstr((char*)frpt.buf, dstport);
     while (pt[i]!='\0' && pt[i]!=';' && pt[i]!='"') i++;
     pt[i] = '\0';
 

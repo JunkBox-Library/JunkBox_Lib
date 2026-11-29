@@ -54,7 +54,7 @@ int main()
     //print_message("N = %d\n", n);
 
     print_message("-----------------------\n");
-    ret = xml_inverse_parse(tt, XML_INDENT_FORMAT);
+    ret = xml_inverse_parse(tt, XML_SPACE4_FORMAT);
     print_message("%s\n", buf.buf);
     print_message("\n");
     print_message("%s\n", ret.buf);

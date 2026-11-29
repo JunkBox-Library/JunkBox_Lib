@@ -730,6 +730,7 @@ int  decomp_hostport(Buffer buf, Buffer* host, unsigned short* port)
 
     if (host!=NULL) {
         Buffer hostport = dup_Buffer(buf);
+        if (hostport.buf==NULL) return FALSE;
     
         int i = 0;
         while (hostport.buf[i]!='\0' && hostport.buf[i]!=':') i++;
@@ -1251,22 +1252,24 @@ int  put_Buffer_ringBuffer(ringBuffer* rb, Buffer* buf)
     if (rb==NULL) return JBXL_ARGS_ERROR;
     rb->state = JBXL_NORMAL;
 
-    if (buf==NULL)     return JBXL_ARGS_ERROR;
-    if (rb->buf==NULL) return JBXL_TOOLS_BUF_ERROR;
-    if (rb->datasz + buf->vldsz > rb->bufsz) {
+    if (buf==NULL || buf->vldsz<0) return JBXL_ARGS_ERROR;
+    if (buf->vldsz==0) return 0;
+    if (rb->buf==NULL || buf->buf==NULL) return JBXL_TOOLS_BUF_ERROR;
+    if (buf->vldsz>rb->bufsz-rb->datasz) {
         rb->state = JBXL_ERROR;
         return JBXL_TOOLS_BUFSZ_ERROR;
     }
 
-    if (rb->epoint + buf->vldsz <= rb->bufsz) {
-        memcpy(&(rb->buf[rb->epoint]), buf->buf, buf->vldsz);
-        rb->epoint = rb->epoint + buf->vldsz;
-        if (rb->epoint==rb->bufsz) rb->epoint = 0;
-    }
-    else {
-        memcpy(&(rb->buf[rb->epoint]), buf->buf, rb->bufsz - rb->epoint);
-        memcpy(rb->buf, &(buf->buf[rb->bufsz - rb->epoint]), buf->vldsz - (rb->bufsz - rb->epoint));
-        rb->epoint = rb->epoint + buf->vldsz - rb->bufsz;
+    int first = rb->bufsz-rb->epoint;
+    if (first>buf->vldsz) first = buf->vldsz;
+    int rest = buf->vldsz-first;
+
+    memcpy(rb->buf+rb->epoint, buf->buf, first);
+    rb->epoint += first;
+    if (rb->epoint==rb->bufsz) rb->epoint = 0;
+    if (rest>0) {
+        memcpy(rb->buf, buf->buf+first, rest);
+        rb->epoint = rest;
     }
 
     rb->datasz += buf->vldsz;

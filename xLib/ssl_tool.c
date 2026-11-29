@@ -22,6 +22,8 @@ This product includes software developed by the OpenSSL Project
 for use in the OpenSSL Toolkit. (http://www.openssl.org/)
 */
 
+#include <limits.h>
+
 #include "ssl_tool.h"
 #include "dh_tool.h"
 
@@ -669,40 +671,33 @@ init_EVPAPI_Buffer() によって指定された方法により 暗号文bufを�
 */
 Buffer  decode_EVPAPI_Buffer(Buffer buf, Buffer shdkey, EVP_CIPHER* cipher)
 {
-    int  sz, ss;
-    Buffer dec;
-    EVP_CIPHER_CTX* ctx;
-    unsigned char*  iv;
+    Buffer result = init_Buffer();
+    if (buf.buf==NULL || buf.vldsz<0 || shdkey.buf==NULL || cipher==NULL) return result;
 
-    dec = init_Buffer();
-    if (shdkey.buf==NULL || cipher==NULL) return dec;
+    int key_size = EVP_CIPHER_key_length(cipher);
+    int block_size = EVP_CIPHER_block_size(cipher);
+    int iv_size = EVP_CIPHER_iv_length(cipher);
+    if (key_size<=0 || iv_size<0 || iv_size>SSL_IV_SIZE || shdkey.vldsz<SSL_IV_SIZE ||
+        shdkey.vldsz<key_size || block_size<=0 || buf.vldsz>INT_MAX-block_size) return result;
 
-    iv  = (unsigned char*)&(shdkey.buf[shdkey.vldsz - SSL_IV_SIZE]);
+    EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+    if (ctx==NULL) return result;
 
-#if OPENSSL_VERSION_NUMBER < 0x10101000L
-    ctx = (EVP_CIPHER_CTX*)malloc(sizeof(EVP_CIPHER_CTX));  // v1.1.0
-    memset(ctx, 0, sizeof(EVP_CIPHER_CTX));
-    EVP_CIPHER_CTX_init(ctx);
-#else
-    ctx = EVP_CIPHER_CTX_new();                             // v1.1.1
-    EVP_CIPHER_CTX_reset(ctx);
-#endif
-    
-    EVP_DecryptInit_ex(ctx, cipher, NULL, shdkey.buf, iv);
-
-    dec = make_Buffer(buf.vldsz + EVP_CIPHER_CTX_block_size(ctx) + 1);
-    if (dec.buf==NULL) return dec;
-
-    EVP_DecryptUpdate(ctx, dec.buf, &sz, buf.buf, buf.vldsz);
-    EVP_DecryptFinal_ex(ctx, &(dec.buf[sz]), &ss);
-    dec.vldsz = sz + ss;
-    dec.buf[dec.vldsz] = '\0';
-
-#if OPENSSL_VERSION_NUMBER < 0x10101000L
-    EVP_CIPHER_CTX_cleanup(ctx);
-#endif
-    free(ctx);
-    return dec;
+    const unsigned char* iv = shdkey.buf+shdkey.vldsz-SSL_IV_SIZE;
+    if (EVP_DecryptInit_ex(ctx, cipher, NULL, shdkey.buf, iv)==1) {
+        result = make_Buffer(buf.vldsz+block_size);
+        int count, tail;
+        if (result.buf!=NULL) {
+            if (EVP_DecryptUpdate(ctx, result.buf, &count, buf.buf, buf.vldsz)==1 &&
+                EVP_DecryptFinal_ex(ctx, result.buf+count, &tail)==1) {
+                result.vldsz = count+tail;
+                result.buf[result.vldsz] = '\0';
+            }
+            else free_Buffer(&result);
+        }
+    }
+    EVP_CIPHER_CTX_free(ctx);
+    return result;
 }
 
 
@@ -721,49 +716,33 @@ init_EVPAPI_Buffer() によって指定された方法により buf を暗号化
 */
 Buffer  encode_EVPAPI_Buffer(Buffer buf, Buffer shdkey, EVP_CIPHER* cipher)
 {
-    int  i, len, ss=0, sz;
-    Buffer enc;
-    EVP_CIPHER_CTX* ctx;
-    unsigned char*  iv;
+    Buffer result = init_Buffer();
+    if (buf.buf==NULL || buf.vldsz<0 || shdkey.buf==NULL || cipher==NULL) return result;
 
-    enc = init_Buffer();
-    //if (CRYPT_SharedKey==NULL || CRYPT_Type==NULL) return enc;
-    if (shdkey.buf==NULL || cipher==NULL) return enc;
+    int key_size = EVP_CIPHER_key_length(cipher);
+    int block_size = EVP_CIPHER_block_size(cipher);
+    int iv_size = EVP_CIPHER_iv_length(cipher);
+    if (key_size<=0 || iv_size<0 || iv_size>SSL_IV_SIZE || shdkey.vldsz<SSL_IV_SIZE ||
+        shdkey.vldsz<key_size || block_size<=0 || buf.vldsz>INT_MAX-block_size) return result;
 
-    iv  = (unsigned char*)&(shdkey.buf[shdkey.vldsz - SSL_IV_SIZE]);
+    EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+    if (ctx==NULL) return result;
 
-#if OPENSSL_VERSION_NUMBER < 0x10101000L
-    ctx = (EVP_CIPHER_CTX*)malloc(sizeof(EVP_CIPHER_CTX));  // v1.1.0
-    memset(ctx, 0, sizeof(EVP_CIPHER_CTX));
-    EVP_CIPHER_CTX_init(ctx);
-#else
-    ctx = EVP_CIPHER_CTX_new();                             // v1.1.1
-    EVP_CIPHER_CTX_reset(ctx);
-#endif
-
-    EVP_EncryptInit_ex(ctx, cipher, NULL, shdkey.buf, iv);
-
-    len = buf.vldsz;
-    enc = make_Buffer(len + EVP_CIPHER_CTX_block_size(ctx));
-    if (enc.buf==NULL) return enc;
-
-    for (i=0; i<len/SSL_ENC_BLCKSZ; i++) {
-        EVP_EncryptUpdate(ctx, &(enc.buf[ss]), &sz, &(buf.buf[i*SSL_ENC_BLCKSZ]), SSL_ENC_BLCKSZ);
-        ss += sz;
+    const unsigned char* iv = shdkey.buf+shdkey.vldsz-SSL_IV_SIZE;
+    if (EVP_EncryptInit_ex(ctx, cipher, NULL, shdkey.buf, iv)==1) {
+        result = make_Buffer(buf.vldsz+block_size);
+        int count, tail;
+        if (result.buf!=NULL) {
+            if (EVP_EncryptUpdate(ctx, result.buf, &count, buf.buf, buf.vldsz)==1 &&
+                EVP_EncryptFinal_ex(ctx, result.buf+count, &tail)==1) {
+                result.vldsz = count+tail;
+                result.buf[result.vldsz] = '\0';
+            }
+            else free_Buffer(&result);
+        }
     }
-    if (len%SSL_ENC_BLCKSZ!=0) {
-        EVP_EncryptUpdate(ctx, &(enc.buf[ss]), &sz, &(buf.buf[i*SSL_ENC_BLCKSZ]), len%SSL_ENC_BLCKSZ);
-        ss += sz;
-    }
-    EVP_EncryptFinal_ex(ctx, &(enc.buf[ss]), &sz);
-    enc.vldsz = ss + sz;
-
-#if OPENSSL_VERSION_NUMBER < 0x10101000L
-    EVP_CIPHER_CTX_cleanup(ctx);
-#endif
-    free(ctx);
-    //EVP_CIPHER_CTX_free(ctx);
-    return  enc;
+    EVP_CIPHER_CTX_free(ctx);
+    return result;
 }
 
 
@@ -835,7 +814,11 @@ SSL_CTX*  ssl_client_setup(char* ca)
     if (ssl_ctx==NULL) return NULL;
 
     // 認証局データを読み込む（PEMデータ）
-    if (ca!=NULL) SSL_CTX_load_verify_locations(ssl_ctx, ca, NULL);
+    if (ca!=NULL && SSL_CTX_load_verify_locations(ssl_ctx, ca, NULL)!=1) {
+        SSL_CTX_free(ssl_ctx);
+        return NULL;
+    }
+    if (ca==NULL) SSL_CTX_set_default_verify_paths(ssl_ctx);
 
     return ssl_ctx;
 }
@@ -850,49 +833,58 @@ SSL/TLS のストリームを作成し，ソケットと関連付ける．@n
 @param  sock     SSL通信を行うソケット．
 @param  ssl_ctx  SSLコンテキストへのポインタ．
 @param  mode     サーバ証明書のチェックを行うか？
-@param  mode     @b ON:  行う．認証エラーの場合は NULL を返す．
-@param  mode     @b OFF: ここでは行わない．ca が NULLの場合は強制的に OFFになる．
+@param  mode     @b ON:  SSL_CTX に設定した接続先ホスト名と証明書を照合する．
+@param  mode     @b OFF: この関数では検証を追加しない．
 
 @retval NULL以外 SSL用ストリームへのポインタ．
 @retval NULL     エラー．
 
 @attention この関数によって取得した SSL* 変数は，必ず ssl_close() でクローズすること．
 */
-SSL*  ssl_client_socket(int sock, SSL_CTX* ssl_ctx, int mode)
+static SSL* connect_ssl_client(int sock, SSL_CTX* ctx, int verify, const char* hostname)
 {
-    if (ssl_ctx==NULL) return NULL;
-    //
-    SSL* ssl = SSL_new(ssl_ctx);
-    if (ssl==NULL) {
-        //SSL_CTX_free(ssl_ctx);
-        return NULL;
-    }
+    if (ctx==NULL) return NULL;
+    SSL* ssl = SSL_new(ctx);
+    if (ssl==NULL) return NULL;
 
-    int ret = SSL_set_fd(ssl, sock);
-    if (ret!=1) {
-        ssl_close(ssl);
-        return NULL;
-    }
-
-    // サーバへ接続
-    ret = SSL_connect(ssl);
-    if (ret!=1) {
-        ssl_close(ssl);
-        return NULL;
-    }
-
-    // サーバ証明書のチェック
-    if (mode==ON) {
-        long lrt = SSL_get_verify_result(ssl);
-        if (lrt!=X509_V_OK) {
-            ssl_close(ssl);
-            return NULL;
+    if (verify) {
+#if OPENSSL_VERSION_NUMBER >= 0x10100000L
+        X509_VERIFY_PARAM* params = SSL_get0_param(ssl);
+        unsigned char ip[16];
+        if (hostname!=NULL) {
+            int numeric = inet_pton(AF_INET, hostname, ip)==1 || inet_pton(AF_INET6, hostname, ip)==1;
+            int configured = numeric ? X509_VERIFY_PARAM_set1_ip_asc(params, hostname)
+                                     : SSL_set1_host(ssl, hostname);
+            if (configured!=1 || (!numeric && SSL_set_tlsext_host_name(ssl, hostname)!=1)) goto fail;
         }
+        else if (X509_VERIFY_PARAM_get0_host(params, 0)==NULL) goto fail;
+#else
+        goto fail;
+#endif
+        SSL_set_verify(ssl, SSL_VERIFY_PEER, NULL);
     }
 
+    if (SSL_set_fd(ssl, sock)!=1 || SSL_connect(ssl)!=1) goto fail;
+    if (verify && SSL_get_verify_result(ssl)!=X509_V_OK) goto fail;
     return ssl;
+
+fail:
+    SSL_free(ssl);
+    return NULL;
 }
 
+
+SSL* ssl_client_socket(int sock, SSL_CTX* ssl_ctx, int mode)
+{
+    return connect_ssl_client(sock, ssl_ctx, mode==ON, NULL);
+}
+
+
+SSL* ssl_client_socket_named(int sock, SSL_CTX* ssl_ctx, const char* hostname)
+{
+    if (hostname==NULL || *hostname=='\0') return NULL;
+    return connect_ssl_client(sock, ssl_ctx, TRUE, hostname);
+}
 
 /**
 SSL_CTX*  ssl_server_setup(char* crt_fn, char* key_fn, char* chn_fn)
@@ -994,33 +986,8 @@ int  ssl_read_fullchain_cert_file(SSL_CTX* ssl_ctx, char* file)
 */
 int  ssl_read_fullchain_cert_file(SSL_CTX* ssl_ctx, char* file)
 {
-    int ret = 0;
-    if (file==NULL) return ret;
-
-    BIO*  bio  = NULL;
-    X509* x509 = NULL;    
-
-    bio = BIO_new(BIO_s_file());
-    if (bio==NULL) return ret;
-    BIO_read_filename(bio, file);
-
-    // cert
-    x509 = PEM_read_bio_X509(bio, NULL, NULL, NULL);
-    if (x509!=NULL) {
-        ret = SSL_CTX_use_certificate(ssl_ctx, x509);
-    }
-    // chain
-    if (ret==1) {
-        x509 = PEM_read_bio_X509(bio, NULL, NULL, NULL);
-        while(x509!=NULL) {
-            ret = SSL_CTX_add_extra_chain_cert(ssl_ctx, x509);
-            x509 = PEM_read_bio_X509(bio, NULL, NULL, NULL);
-        }
-    }
-
-    BIO_free(bio);
-
-    return ret;
+    if (ssl_ctx==NULL || file==NULL) return 0;
+    return SSL_CTX_use_certificate_chain_file(ssl_ctx, file);
 }
 
 
@@ -1280,7 +1247,7 @@ int  ssl_send_mesgln(SSL* ssl, char* mesg)
     if (buf==NULL) return JBXL_MALLOC_ERROR;
     
     strncpy(buf, mesg, sz);
-    strncat(buf, "\r\n", 2);
+    memcpy(buf+sz-3, "\r\n", 3);
     cc = ssl_send(ssl, buf, strlen(buf));
     
     free(buf);
@@ -1756,7 +1723,7 @@ int  ssl_tcp_send_mesgln(int sock, SSL* ssl, char* mesg)
     if (buf==NULL) return JBXL_MALLOC_ERROR;
     
     strncpy(buf, mesg, sz);
-    strncat(buf, "\r\n", 2);
+    memcpy(buf+sz-3, "\r\n", 3);
     cc = ssl_tcp_send(sock, ssl, buf, strlen(buf));
     
     free(buf);

@@ -4,12 +4,34 @@
 @author  Fumi.Iseki (C)
 */
 
+#include <limits.h>
+
 #include "asn1_tool.h"
 
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////
 // ASN.1/DER
 //
+
+static int der_size(const unsigned char* buf, int available, int* value_size)
+{
+    if (buf==NULL || available<2 || (buf[0]&31)==31) return 0;
+    int size = buf[1];
+    int header = 2;
+    if (size>=128) {
+        int count = size-128;
+        if (count==0 || count>(int)sizeof(int) || count>available-header) return 0;
+        size = 0;
+        while (count-- > 0) {
+            if (size>(INT_MAX-buf[header])/256) return 0;
+            size = size*256+buf[header++];
+        }
+    }
+    if (size>available-header) return 0;
+    if (value_size!=NULL) *value_size = size;
+    return header+size;
+}
+
 
 /**
 int  skip_DER_node(Buffer param, unsigned char node, int ls, int* lp) 
@@ -33,26 +55,9 @@ int  skip_DER_node(Buffer param, unsigned char node, int ls, int* lp)
 */
 int  skip_DER_node(Buffer param, unsigned char node, int ls, int* lp) 
 {
-    int i, sz=-1;
-
-    if ((unsigned char)param.buf[ls]==node) {
-        if ((unsigned char)param.buf[ls+1]>=0x80) {
-            sz = (int)param.buf[ls+1] - 128;
-            *lp = 0;
-            for (i=ls+2; i<ls+sz+2; i++) {
-                *lp *= 256;
-                *lp += (unsigned char)param.buf[i];
-            }    
-        }
-        else {
-            sz = 0;
-            *lp = (int)param.buf[ls+1];
-        }
-        //if ((unsigned char)param.buf[ls]==JBXL_ASN1_BIT) sz++;
-        sz = ls + sz + 2;
-    }
-
-    return sz;
+    if (param.buf==NULL || lp==NULL || ls<0 || ls>=param.vldsz || param.buf[ls]!=node) return -1;
+    int count = der_size(param.buf+ls, param.vldsz-ls, lp);
+    return count==0 ? -1 : ls+count-*lp;
 }
 
 
@@ -74,7 +79,9 @@ Buffer  node2DER(Buffer pt, unsigned char node)
     Buffer    buf;
 
     len = get_size_toDER(pt, node);  
+    if (len<=0) return init_Buffer();
     buf = make_Buffer(len);
+    if (buf.buf==NULL) return buf;
     sz = pt.vldsz;
     pp = len - sz;                  // ノード値の格納場所の先頭
     memcpy(buf.buf+pp, pt.buf, sz);
@@ -128,59 +135,30 @@ Buffer  int2bin_DER(long int n)
 */
 Buffer  int2bin_DER(long int n)
 {
-    int  ii, cnt;
-    unsigned long int div;
-    Buffer bin;
-
-    cnt = 1;
-    div = n;
-    while(div>=256) {
-        div >>= 8;
-        cnt++;
+    unsigned long bits = (unsigned long)n;
+    unsigned char data[sizeof(bits)];
+    for (size_t i=sizeof(data); i>0; i--) {
+        data[i-1] = (unsigned char)bits;
+        bits >>= 8;
     }
-    bin = make_Buffer(cnt+1);           // cnt : バイト数
-    ii = cnt - 1;
-
-    while(n>=256) {
-        bin.buf[ii--] = (unsigned char)(n % 256);
-        n >>= 8;
-    }
-    bin.buf[0] = (unsigned char)n;
-
-    // 負数ではない場合 先頭に 0x00 を追加
-    if (n>0 && bin.buf[0]>=0x80) {     
-        for (ii=cnt; ii>0; ii--) bin.buf[ii] = bin.buf[ii-1];
-        bin.buf[0] = 0x00;
-        cnt++;
-    }
-
-    bin.vldsz  = cnt;
-
-    return bin;
+    size_t first = 0;
+    while (first+1<sizeof(data) &&
+           ((data[first]==0 && data[first+1]<128) ||
+            (data[first]==255 && data[first+1]>=128))) first++;
+    return set_Buffer(data+first, (int)(sizeof(data)-first));
 }
 
 
 long int  bin2int_DER(Buffer buf)
 {
-    if (buf.buf==NULL || buf.vldsz==0) return 0;
-
-    int i;
-    int sz = buf.vldsz;
-    unsigned char* pp = buf.buf;
-
-    int minus = OFF;
-    if (*pp & 0x80) {   // 負数
-        minus = ON;
-        for (i=0; i<sz; i++) pp[i] = pp[i] ^ 0xff;  // bit反転
+    if (buf.buf==NULL || buf.vldsz<=0 || buf.vldsz>(int)sizeof(long)) return 0;
+    int negative = (buf.buf[0]&128)!=0;
+    long value = 0;
+    for (int i=0; i<buf.vldsz; i++) {
+        int byte = negative ? 255-buf.buf[i] : buf.buf[i];
+        value = value*256+byte;
     }
-
-    long int ret = pp[sz-1];
-    for (i=sz-2; i>=0; i--) {
-        ret += pp[i] * 256;
-    }
-    if (minus) ret = - (ret + 1);
-
-    return ret;
+    return negative ? -value-1 : value;
 }
 
 
@@ -200,6 +178,7 @@ int  get_size_toDER(Buffer pt, unsigned char node)
     int  sz, div, cnt;
 
     sz = pt.vldsz;
+    if (sz<0 || sz>INT_MAX-8 || (sz>0 && pt.buf==NULL)) return 0;
     if (node==JBXL_ASN1_BIT) sz++;    // 未使用bit数を格納する先頭データ用
 
     cnt = 1;                    // ノード長のバイト数
@@ -232,22 +211,58 @@ DER形式のバイナリをパースして，tDER (tTree) 形式のツリー構�
 
 @attention この関数によって取得した木構造 tDER は必ず del_DER() で消去すること．
 */
+static int der_parse_children(tDER* parent, const Buffer* buf, int depth)
+{
+    if (depth>128 || buf->vldsz<0 || buf->buf==NULL) return FALSE;
+
+    for (int pos=0; pos<buf->vldsz;) {
+        int value_size;
+        int size = der_size(buf->buf+pos, buf->vldsz-pos, &value_size);
+        if (size==0) return FALSE;
+        tDER* node = new_DER_node();
+        if (node==NULL) return FALSE;
+
+        node->ldat.id = buf->buf[pos];
+        node->ldat.lv = size;
+        node->ldat.val = set_Buffer(buf->buf+pos+size-value_size, value_size);
+        if (node->ldat.val.buf==NULL) {
+            del_DER(&node);
+            return FALSE;
+        }
+        add_DER_node(parent, node);
+        if (node->ldat.id & JBXL_ASN1_CNSTRCTD) {
+            if (!der_parse_children(node, &node->ldat.val, depth+1)) return FALSE;
+            free_Buffer(&node->ldat.val);
+        }
+        pos += size;
+    }
+    return TRUE;
+}
+
+
 tDER*  DER_parse(tDER* der, Buffer* buf)
 {
-    if (buf==NULL || buf->buf==NULL) return NULL;
+    if (buf==NULL || buf->buf==NULL || buf->vldsz<=0) return NULL;
 
-    if (der==NULL) {
-        der = new_DER_node();
-        der->ldat.id = JBXL_ASN1_ANCHOR;
-        der->ldat.lv = buf->vldsz;
-        der->state   = JBXL_STATE_ANCHOR;
+    tDER* root = new_DER_node();
+    if (root==NULL) return NULL;
+    root->ldat.id = JBXL_ASN1_ANCHOR;
+    root->ldat.lv = buf->vldsz;
+    root->state = JBXL_STATE_ANCHOR;
+    if (!der_parse_children(root, buf, 0)) {
+        del_DER(&root);
+        return NULL;
     }
-    
-    int sz = get_DER_size(buf->buf, NULL);
-    if (sz > buf->vldsz) return NULL;     // データが短い
+    if (der==NULL) return root;
 
-    _DER_parse_children(der, buf);
-    
+    tDER* child = root->next;
+    root->next = root->yngr = NULL;
+    while (child!=NULL) {
+        tDER* next = child->ysis;
+        add_DER_node(der, child);
+        child = next;
+    }
+    del_DER(&root);
     return der;
 }
 
@@ -255,33 +270,8 @@ tDER*  DER_parse(tDER* der, Buffer* buf)
 void  _DER_parse_children(tDER* der, Buffer* buf)
 {
     if (der==NULL) return;
-    if (buf==NULL) buf = &(der->ldat.val);
-    if (buf->buf==NULL) return;
-
-    unsigned char* pp = buf->buf;
-
-    int pos = 0;
-    do {
-        int sz = get_DER_size(pp+pos, NULL);
-        if (sz > buf->vldsz - pos) return; 
-
-        tDER* tmp = new_DER_node();
-        int len = set_DER_node(tmp, pp+pos); 
-        if (len==0) {
-            del_DER_node(&tmp);
-            return;
-        }
-        //
-        add_DER_node(der, tmp);
-        if (tmp->ldat.id & JBXL_ASN1_CNSTRCTD) {
-            _DER_parse_children(tmp, NULL);
-            free_Buffer(&(tmp->ldat.val));      // メモリが勿体ないので解放
-        }
-        pos += len;
-
-    } while (pos<buf->vldsz);
-    
-    return;
+    if (buf==NULL) buf = &der->ldat.val;
+    if (!der_parse_children(der, buf, 0)) der->state = JBXL_ERROR;
 }
 
 
@@ -316,7 +306,7 @@ int  get_DER_size(unsigned char* buf, int* valsz)
 DER形式のバイナリ buf に格納されている最初のデータの，全体の長さとノード値の長さを返す．@n
 返された値は計算上の値であり，bufがそれだけのデータを持っていない可能性もある@n
 
-@param[in]   buf      解析を行う DER形式のバイナリー
+@param[in]   buf      完全な長さフィールドを含む DERバイナリー．外部入力には DER_parse() を使う．
 @param[out]  valsz    ノード値のデータの長さを格納する変数．NULLなら計算しない．
 
 @return          データ全体の長さ
@@ -324,33 +314,7 @@ DER形式のバイナリ buf に格納されている最初のデータの，全
 */
 int  get_DER_size(unsigned char* buf, int* valsz)
 {
-    if (buf==NULL) return 0;
-
-    int cnt = 0;
-    int len = 0;
-    cnt++;
-    buf++;
-    if (*buf>=0x80) {
-        int i;
-        int sz = (int)(*buf - 0x80);
-        cnt++;
-        buf++;
-        for (i=0; i<sz; i++) {
-            len = len*256 + (int)(*buf);
-            cnt++;
-            buf++;
-        } 
-    }
-    else {
-        len  = (int)(*buf);
-        cnt++;
-        buf++;
-    }
-    
-    if (valsz!=NULL) *valsz = len;
-    cnt += len;
-
-    return cnt;
+    return der_size(buf, INT_MAX, valsz);
 }
 
 
