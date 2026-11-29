@@ -1,6 +1,7 @@
-rm -f aclocal.m4
-autoheader
+#!/bin/sh
+set -e
+
 aclocal
+autoheader
 automake -c -a
-autoupdate
 autoconf
