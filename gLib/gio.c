@@ -6,11 +6,75 @@
 @author   Fumi.Iseki (C)
 */
 
+#include <stdint.h>
+
 #include "gio.h"
 #include "jbxl_state.h"
 
 
 IRBound  ExRBound;
+
+
+static int write_cmn_entry(FILE* fp, const CmnHead* hd)
+{
+    const uint32_t fields[] = {
+        (uint32_t)hd->kind, (uint32_t)hd->xsize, (uint32_t)hd->ysize,
+        (uint32_t)hd->zsize, (uint32_t)hd->depth, hd->bsize, hd->lsize, (uint32_t)hd->option
+    };
+    unsigned char wire[CMN_HEADER_WIRE_SIZE];
+    for (size_t i=0; i<sizeof(fields)/sizeof(fields[0]); i++) {
+        for (int j=0; j<4; j++) wire[i*4+j] = (unsigned char)(fields[i]>>(24-j*8));
+    }
+    return fwrite(wire, 1, sizeof(wire), fp)==sizeof(wire);
+}
+
+
+static int read_cmn_entry(FILE* fp, CmnHead* hd)
+{
+    unsigned char wire[CMN_HEADER_WIRE_SIZE];
+    if (fread(wire, 1, sizeof(wire), fp)!=sizeof(wire)) return FALSE;
+    uint32_t fields[8] = {0};
+    for (size_t i=0; i<sizeof(fields)/sizeof(fields[0]); i++) {
+        for (int j=0; j<4; j++) fields[i] = (fields[i]<<8)|wire[i*4+j];
+    }
+    hd->kind = (int32_t)fields[0];
+    hd->xsize = (int32_t)fields[1];
+    hd->ysize = (int32_t)fields[2];
+    hd->zsize = (int32_t)fields[3];
+    hd->depth = (int32_t)fields[4];
+    hd->bsize = fields[5];
+    hd->lsize = fields[6];
+    hd->option = (int32_t)fields[7];
+    return TRUE;
+}
+
+
+// Select the on-disk layout by total length, independently of the host ABI.
+static int seek_cmn_payload(FILE* fp, CmnHead* hd, int infer_data)
+{
+    if (fseek(fp, 0, SEEK_END)!=0) return FALSE;
+    long length = ftell(fp);
+    uint64_t expected = (uint64_t)CMN_HEADER_WIRE_SIZE+hd->bsize+hd->lsize;
+    if (length<0 || (uint64_t)length<expected) return FALSE;
+    uint64_t extra = (uint64_t)length-expected;
+    int header = CMN_HEADER_WIRE_SIZE;
+    if (extra==4 || extra==16) header += (int)extra;
+    else if (extra!=0) {
+        if (!infer_data || hd->lsize!=0 || extra>UINT32_MAX) return FALSE;
+        hd->lsize = (uint32_t)extra;
+    }
+    return fseek(fp, header, SEEK_SET)==0;
+}
+
+
+static int read_cmn_block(FILE* fp, uByte** block, unsigned int size)
+{
+    if (size==0) return 0;
+    *block = malloc(size);
+    if (*block==NULL) return JBXL_GRAPH_MEMORY_ERROR;
+    if (fread(*block, 1, size, fp)!=size) return JBXL_GRAPH_HEADER_ERROR;
+    return 0;
+}
 
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -573,7 +637,6 @@ CT_3DM 場合はそのまま共通形式(ヘッダ種別 CT_3DM)で保存する�
 int  write_ct_file(const char* fn, CmnHead* hd)
 {
     CTHead  chd;
-    CmnHead cmd;
     FILE*  fp;
     sByte* ptr;
     sWord* wp;
@@ -644,21 +707,15 @@ int  write_ct_file(const char* fn, CmnHead* hd)
     }
 
     fseek(fp, 0, 0);
-    if (checkBit(hd->kind, CT_3DM)) {
-        cmd = *hd;
-        hton_st(&cmd.entry, 4);
-        fwrite(&cmd.entry, sizeof(CmnHead_Entry), 1, fp);
-    }
-    fwrite(&chd, sizeof(CTHead), 1, fp);
-
+    int result = 0;
+    if (checkBit(hd->kind, CT_3DM) && !write_cmn_entry(fp, hd)) result = JBXL_FILE_WRITE_ERROR;
     wp = (sWord*)ptr;
     hton_ar(wp, lsize);
-    fwrite(ptr, lsize, 1, fp);
-
-    fclose(fp);
+    if (result==0 && (fwrite(&chd, sizeof(chd), 1, fp)!=1 ||
+                      fwrite(ptr, 1, lsize, fp)!=(size_t)lsize)) result = JBXL_FILE_WRITE_ERROR;
+    if (fclose(fp)!=0) result = JBXL_FILE_WRITE_ERROR;
     free(ptr);
-    
-    return  0;
+    return result;
 }
 
 
@@ -676,19 +733,16 @@ int  write_cmn_file(const char* fn, CmnHead* hd)
 */
 int  write_cmn_file(const char* fn, CmnHead* hd)
 {
-    FILE*   fp;
-    CmnHead cd;
+    if (fn==NULL || hd==NULL || (hd->bsize>0 && hd->buf==NULL) ||
+        (hd->lsize>0 && hd->grptr==NULL)) return JBXL_GRAPH_IVDARG_ERROR;
+    FILE* fp = fopen(fn, "wb");
+    if (fp==NULL) return JBXL_GRAPH_OPFILE_ERROR;
 
-    if ((fp=fopen(fn,"wb"))==NULL) return JBXL_GRAPH_OPFILE_ERROR;
-
-    cd = *hd;
-    hton_st(&cd.entry, 4);
-    fwrite(&cd.entry, sizeof(CmnHead_Entry), 1, fp);
-    if (hd->bsize>0) fwrite(hd->buf, hd->bsize, 1, fp);
-    if (hd->lsize>0) fwrite(hd->grptr, hd->lsize, 1, fp);
-
-    fclose(fp);
-    return 0;
+    int written = write_cmn_entry(fp, hd) &&
+        (hd->bsize==0 || fwrite(hd->buf, 1, hd->bsize, fp)==hd->bsize) &&
+        (hd->lsize==0 || fwrite(hd->grptr, 1, hd->lsize, fp)==hd->lsize);
+    int closed = fclose(fp);
+    return written && closed==0 ? 0 : JBXL_FILE_WRITE_ERROR;
 }
 
 
@@ -711,59 +765,30 @@ CmnHead  read_xxx_file(const char* fn)
 */
 CmnHead  read_xxx_file(const char* fn)
 {
-    FILE* fp;
-    int   i;
-    sWord*  wptr;
     CmnHead hd;
-    size_t rs;
-    UNUSED(rs);
-
     init_CmnHead(&hd);
-
-    int fsz = file_size(fn);
-    if ((fp=fopen(fn,"rb"))==NULL) {
+    FILE* fp = fn==NULL ? NULL : fopen(fn, "rb");
+    if (fp==NULL) {
         hd.xsize = JBXL_GRAPH_OPFILE_ERROR;
         return hd;
     }
 
-    int hsz = sizeof(CmnHead_Entry);
-    fseek(fp,0,0);
-    rs = fread(&hd.entry, hsz, 1, fp);
-    ntoh_st(&hd.entry, 4);
-    hd.buf = NULL;
-    hd.grptr = NULL;
-
-    if (hd.kind>=0 && hd.kind<=NUM_KDATA) { 
-        hd.zsize = Max(hd.zsize, 1);
-
-        if (fsz == (int)(hsz + hd.bsize + hd.lsize) + 4 ) hsz = 36;     // x86 file
-        if (fsz == (int)(hsz + hd.bsize + hd.lsize) + 16) hsz = 48;     // x64 file
-        //
-        if (fsz == (int)(hsz + hd.bsize + hd.lsize)) {
-            fseek(fp, hsz, 0);
-            hd.buf   = (uByte*)malloc(hd.bsize);
-            hd.grptr = (uByte*)malloc(hd.lsize);
-            if ((hd.bsize>0 && hd.buf==NULL) || hd.grptr==NULL) {
-                init_CmnHead(&hd);
-                hd.xsize = JBXL_GRAPH_HEADER_ERROR;
-                fclose(fp);
-                return hd;
-            }
-            memset(hd.buf,   0, hd.bsize);
-            memset(hd.grptr, 0, hd.lsize);
-
-            rs = fread(hd.buf, hd.bsize, 1, fp);
-            wptr = (sWord*)hd.buf;
-            ntoh_ar(wptr, hd.bsize);
-
-            rs = fread(hd.grptr, hd.lsize, 1, fp);
-            if (hd.depth==16) {
-                wptr = (sWord*)hd.grptr;
-                for(i=0; i<hd.xsize*hd.ysize*hd.zsize; i++) wptr[i] = ntohs(wptr[i]);
-            }
-            fclose(fp);
-            return hd;
+    if (read_cmn_entry(fp, &hd) && hd.kind>=0 && hd.kind<=NUM_KDATA &&
+        seek_cmn_payload(fp, &hd, FALSE)) {
+        int result = read_cmn_block(fp, &hd.buf, hd.bsize);
+        if (result==0) result = read_cmn_block(fp, &hd.grptr, hd.lsize);
+        if (result==0 && hd.bsize>0) ntoh_ar((sWord*)hd.buf, hd.bsize);
+        if (result==0 && hd.depth==16 && hd.lsize>0) {
+            sWord* pixels = (sWord*)hd.grptr;
+            for (unsigned int i=0; i<hd.lsize/2; i++) pixels[i] = ntohs(pixels[i]);
         }
+        if (result<0) {
+            free_CmnHead(&hd);
+            hd.xsize = result;
+        }
+        else hd.zsize = Max(hd.zsize, 1);
+        fclose(fp);
+        return hd;
     }
 
     if (hd.kind==RAS_MAGIC) {
@@ -773,7 +798,7 @@ CmnHead  read_xxx_file(const char* fn)
     }
     
     hd = read_ct_data(fp);
-    if (fsz != (int)(hd.lsize+hd.bsize)) {
+    if ((uint64_t)file_size(fn) != (uint64_t)hd.lsize+hd.bsize) {
         hd.xsize = hd.ysize = hd.depth = 0;
         hd = read_user_data(fp, &hd);
     }
@@ -795,50 +820,32 @@ CmnHead  read_cmn_header(const char* fn)
 @retval JBXL_GRAPH_OPFILE_ERROR @b xsizeメンバ: ファイルオープンエラー．
 @retval JBXL_GRAPH_MEMORY_ERROR @b xsizeメンバ: メモリエラー．
 */
-CmnHead  read_cmn_header(const char* fn)
+static CmnHead read_cmn(const char* fn, int load_pixels)
 {
-    FILE*   fp;
     CmnHead hd;
-    size_t rs;
-    UNUSED(rs);
-
     init_CmnHead(&hd);
-    int fsz = file_size(fn);
-
-    if ((fp=fopen(fn,"rb"))==NULL) {
+    FILE* fp = fn==NULL ? NULL : fopen(fn, "rb");
+    if (fp==NULL) {
         hd.xsize = JBXL_GRAPH_OPFILE_ERROR;
         return hd;
     }
-
-    int hsz = sizeof(CmnHead_Entry);
-    fseek(fp, 0, 0);
-    rs = fread(&hd.entry, hsz, 1, fp);
-    ntoh_st(&hd.entry, 4);
-    hd.buf = NULL;
-    hd.grptr = NULL;
-
-    if (fsz == (int)(hsz + hd.bsize + hd.lsize) + 4 ) hsz = 36;     // x86 file
-    if (fsz == (int)(hsz + hd.bsize + hd.lsize) + 16) hsz = 48;     // x64 file
-    fseek(fp, hsz, 0);
-
-    if (hd.bsize>0) {
-        hd.buf = (uByte*)malloc(hd.bsize);
-        if (hd.buf==NULL) {
-            init_CmnHead(&hd);
-            hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
-            fclose(fp);
-            return hd;
-        }
-        memset(hd.buf, 0, hd.bsize);
-        rs = fread(hd.buf, hd.bsize, 1, fp);
+    int result = JBXL_GRAPH_HEADER_ERROR;
+    if (read_cmn_entry(fp, &hd) && seek_cmn_payload(fp, &hd, TRUE)) {
+        result = read_cmn_block(fp, &hd.buf, hd.bsize);
+        if (result==0 && load_pixels) result = read_cmn_block(fp, &hd.grptr, hd.lsize);
     }
-    else  {
-        hd.bsize = 0;
-        hd.buf = NULL;
-    }
-
     fclose(fp);
+    if (result<0) {
+        free_CmnHead(&hd);
+        hd.xsize = result;
+    }
     return hd;
+}
+
+
+CmnHead  read_cmn_header(const char* fn)
+{
+    return read_cmn(fn, FALSE);
 }
 
 
@@ -856,59 +863,7 @@ CmnHead  read_cmn_file(const char* fn)
 */
 CmnHead  read_cmn_file(const char* fn)
 {
-    FILE*   fp;
-    CmnHead hd;
-    size_t rs;
-    UNUSED(rs);
-
-    init_CmnHead(&hd);
-    int fsz = file_size(fn);
-
-    if ((fp=fopen(fn,"rb"))==NULL) {
-        hd.xsize = JBXL_GRAPH_OPFILE_ERROR;
-        return hd;
-    }
-    
-    int hsz = sizeof(CmnHead_Entry);
-    fseek(fp, 0, 0);
-    rs = fread(&hd.entry, hsz, 1, fp);
-    ntoh_st(&hd.entry, 4);
-    hd.buf = NULL;
-    hd.grptr = NULL;
-
-    if (fsz == (int)(hsz + hd.bsize + hd.lsize) + 4 ) hsz = 36;     // x86 file
-    if (fsz == (int)(hsz + hd.bsize + hd.lsize) + 16) hsz = 48;     // x64 file
-    fseek(fp, hsz, 0);
-
-    if (hd.bsize>0) {
-        hd.buf = (uByte*)malloc(hd.bsize);
-        if (hd.buf==NULL) {
-            init_CmnHead(&hd);
-            hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
-            fclose(fp);
-            return hd;
-        }
-        memset(hd.buf, 0, hd.bsize);
-        rs = fread(hd.buf, hd.bsize, 1, fp);
-    }
-    else  {
-        hd.bsize = 0;
-        hd.buf = NULL;
-    }
-
-    if (hd.lsize<=0) hd.lsize = file_size(fn) - hsz - hd.bsize;
-    hd.grptr = (uByte*)malloc(hd.lsize);
-    if (hd.grptr==NULL) {
-        free_CmnHead(&hd);
-        hd.xsize = JBXL_GRAPH_MEMORY_ERROR;
-        fclose(fp);
-        return hd;
-    }
-    memset(hd.grptr, 0, hd.lsize);
-    rs = fread(hd.grptr, hd.lsize, 1, fp);
-
-    fclose(fp);
-    return hd;
+    return read_cmn(fn, TRUE);
 }
 
 

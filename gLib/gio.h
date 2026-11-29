@@ -9,9 +9,9 @@
 @date     2007 6/27
 @author   Fumi.Iseki (C)
 
-@bug x86 と x64 では CmnHead のサイズが異なるので，x86 と x64 でデータファイルには基本的に互換性がない．@n
-参考：sizeof(CmnHead) = x86: 32Byte, x64: 44Byte ただしパッティングで 48Byte @n
-現状は  read_xxx_file(), read_cmn_file() および read_cmn_header() については 小手先でごまかしている．
+@note 共通ヘッダのファイル表現はビッグエンディアンの32バイト．
+CmnHead のポインタおよびメモリ上のパディングは保存しない．
+長さが一致する旧36・48バイトヘッダは読み込み時に対応する．
 */
 
 

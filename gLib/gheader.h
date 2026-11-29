@@ -15,7 +15,7 @@
 ---
 @par Common形式
 @code
-    CmnHead_Entry   cmhd   : common header. 36Byte. 
+    CmnHead_Entry   cmhd   : common header. 32Byte.
     Graphic　       Header : 画像データ固有のヘッダ
     Graphic         Data   : データ
 @endcode
@@ -23,7 +23,7 @@
 
 @par UN_KNOWN_DATA
 @code
-    CmnHead_Entry   cmhd    : common header. 36Byte.　（省略可）
+    CmnHead_Entry   cmhd    : common header. 32Byte.　（省略可）
     Any Graphic             : 任意のグラフィックデータ
     [Graphic　      Header] : 画像データ固有のヘッダ
     [Graphic        Data]   : データ
@@ -34,7 +34,7 @@ Common Headerは省略可（省略した場合は，本来のファイル形式�
 
 @par RAS_DATA
 @code
-    CmnHead_Entry   cmhd : common header. 36Byte. （省略可）
+    CmnHead_Entry   cmhd : common header. 32Byte. （省略可）
     RasHead         rshd : SunRasterのヘッダー．32Byte. メンバは int型. 
     Graphic         Data : データ
 @endcode
@@ -42,7 +42,7 @@ Common Headerは省略可．Sun Rasterの一番単純な型(Starndard型)
 
 @par USERSET_DATA
 @code
-    CmnHead_Entry   cmhd : common header. 36Byte. （省略可）
+    CmnHead_Entry   cmhd : common header. 32Byte. （省略可）
     ANY HEADER           : ユーザ指定のヘッダ． 
     Graphic         Data : データ
 @endcode
@@ -106,7 +106,10 @@ typedef struct _RasHead {
 // 共通ヘッダ
 //
 
-// ファイル用
+// ファイル上の共通ヘッダ長（8個の32ビット整数）
+#define CMN_HEADER_WIRE_SIZE 32
+
+// 共通ヘッダのメタデータ（ホストバイト順）
 typedef struct _CmnHead_Entry {
     int kind;                   ///< Kind of Graphics Format
     int xsize;                  ///< Width of Graphics
@@ -119,7 +122,7 @@ typedef struct _CmnHead_Entry {
 } CmnHead_Entry;
 
 // 作業用
-// x86 と x64 でサイズが変化するので注意！
+// ポインタを含むため sizeof(CmnHead) は ABI に依存する．
 typedef struct _CmnHead {
     union {
         CmnHead_Entry entry;
