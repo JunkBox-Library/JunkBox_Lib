@@ -199,8 +199,22 @@ JP2KImage  read_jp2k_data(unsigned char* data, int len, int format)
         return jp;
     }
 
+    if (codec==NULL) {
+        jp.state = JBXL_GRAPH_MEMORY_ERROR;
+        return jp;
+    }
+    if (data==NULL || len<=0) {
+        opj_destroy_decompress(codec);
+        jp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return jp;
+    }
     opj_setup_decoder(codec, &parameters);
     stream = opj_cio_open((opj_common_ptr)codec, data, len);
+    if (stream==NULL) {
+        opj_destroy_decompress(codec);
+        jp.state = JBXL_GRAPH_MEMORY_ERROR;
+        return jp;
+    }
     jp.image = opj_decode(codec, stream);
     if (jp.image==NULL) {
         opj_cio_close(stream);
@@ -218,31 +232,65 @@ JP2KImage  read_jp2k_data(unsigned char* data, int len, int format)
 }
 
 
+/**
+BSGraph  jp2k_toBSGraph(JP2KImage jp)
+
+JPEG2000 の画像データを BSGraph (成分ごとのスライス) に変換する．
+
+出力の大きさは縮小後の画像の大きさ (ws x hs)，スライス数は成分数．
+成分ごとの大きさ (サブサンプリングされた成分を含む) は comps[k].w, h に従って拡大して参照する．
+符号付きの成分は 0 起点に直し，8bit を超える精度の成分は上位 8bit に縮める．
+
+@param  jp  JPEG2000 の画像データ．
+@return 変換されたグラフィックデータ．
+@retval JBXL_GRAPH_NODATA_ERROR @b stateメンバ: 画像データが無い．
+@retval JBXL_GRAPH_IVDDATA_ERROR @b stateメンバ: 成分の大きさや精度が不正．
+*/
 BSGraph  jp2k_toBSGraph(JP2KImage jp)
 {
     BSGraph vp;
-    int i, j, k, yp, yz, zp;
+    int i, j, k;
 
     memset(&vp, 0, sizeof(BSGraph));
     if (jp.image==NULL || jp.image->comps==NULL) {
         vp.state = JBXL_GRAPH_NODATA_ERROR;
         return vp;
     }
+    if (jp.ws<=0 || jp.hs<=0 || jp.col<=0 || (unsigned int)jp.col>jp.image->numcomps) {
+        vp.state = JBXL_GRAPH_IVDDATA_ERROR;
+        return vp;
+    }
+    for (k=0; k<jp.col; k++) {
+        opj_image_comp_t* comp = &jp.image->comps[k];
+        // OpenJPEG 1.x では符号付き，2.x では符号無しの型なので long long で比較する．
+        long long cw = (long long)comp->w, ch = (long long)comp->h, prec = (long long)comp->prec;
+        if (comp->data==NULL || cw<=0 || ch<=0 || cw>INT_MAX/ch || prec<=0 || prec>31) {
+            vp.state = JBXL_GRAPH_IVDDATA_ERROR;
+            return vp;
+        }
+    }
 
     vp = make_BSGraph(jp.ws, jp.hs, jp.col);
     if (vp.gp==NULL) return vp;
 
     for (k=0; k<jp.col; k++) {
-        zp = k*jp.ws*jp.hs;
+        opj_image_comp_t* comp = &jp.image->comps[k];
+        int cw = (int)comp->w;
+        int ch = (int)comp->h;
+        int prec = (int)comp->prec;
+        size_t zp = (size_t)k*jp.ws*jp.hs;
         for (j=0; j<jp.hs; j++) {
-            yp = j*jp.xs;
-            yz = j*jp.ws + zp;
+            int cj = (int)Min((long long)j*ch/jp.hs, ch-1);
+            size_t yz = zp + (size_t)j*jp.ws;
             for (i=0; i<jp.ws; i++) {
-                vp.gp[yz + i] = (uByte)jp.image->comps[k].data[yp + i];  // as Byte境界
+                int ci = (int)Min((long long)i*cw/jp.ws, cw-1);
+                long long value = comp->data[(size_t)cj*cw + ci];
+                if (comp->sgnd) value += 1LL<<(prec-1);
+                if (prec>8) value >>= prec - 8;
+                vp.gp[yz + i] = (uByte)Max(0LL, Min(value, 255LL));
             }
         }
     }
-
     return vp;
 }
 

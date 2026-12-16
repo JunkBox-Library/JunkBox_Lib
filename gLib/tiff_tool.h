@@ -29,6 +29,8 @@ typedef struct {
 } TIFFImage;
 
 
+// 最後に IFD を読んだ TIFF データのバイト順がホストと異なるか．互換性のために残している．
+// IFD の値は読み込み時にホストで扱える形に変換されるので，値の取得関数はこのフラグを参照しない．
 extern int  TIFF_Swap_Flag;
 
 

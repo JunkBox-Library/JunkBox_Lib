@@ -37,6 +37,7 @@ this software is based on OpenJPEG. http://www.openjpeg.org/
 #define JP2K_VER_15     15
 #define JP2K_VER_20     20
 #define JP2K_VER_21     21
+#define JP2K_VER_25     25
 
 
 #include "gdata.h"

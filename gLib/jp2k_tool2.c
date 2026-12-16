@@ -73,11 +73,7 @@ void  setup_jp2k(JP2KImage* jp)
 
     // 設定されないものについては，未対応
     jp->cmode = GRAPH_COLOR_UNKNOWN;
-#if OPENJPEG_VER < JP2K_VER_25
-    int depth = (int)jp->image->comps->bpp;
-#else
-    int depth = (int)jp->image->comps->prec;
-#endif
+    int depth = (int)jp->image->comps->prec;    // bpp は OpenJPEG 2.x では使われない
 
     DEBUG_MODE PRINT_MESG("JBXL::JPEG2KIMage::setup_image: INFO: xs  = %d, ys = %d, col = %d, depth = %d\n", jp->xs, jp->ys, jp->col, depth);
     if (depth==0 || depth==8) {
@@ -189,6 +185,12 @@ JP2KImage  read_jp2k_data(const char* fname, int format)
     else {
         PRINT_MESG("ERROR: JBXL::readJPEG2KData: unknown file format!\n");
         opj_stream_destroy(stream);
+        jp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return jp;
+    }
+    if (codec==NULL) {
+        opj_stream_destroy(stream);
+        jp.state = JBXL_GRAPH_MEMORY_ERROR;
         return jp;
     }
 
@@ -199,13 +201,15 @@ JP2KImage  read_jp2k_data(const char* fname, int format)
         return jp;
     }
 
-    // allow_partial
+#if OPENJPEG_VER >= JP2K_VER_25
+    // allow_partial (OpenJPEG 2.5 以降)
     if (!opj_decoder_set_strict_mode(codec, OPJ_FALSE)) {       // #define OPJ_FALSE 0
         opj_stream_destroy(stream);
         opj_destroy_codec(codec);
         jp.state = JBXL_GRAPH_ERROR;
         return jp;
     }
+#endif
 
     /*
     if (!opj_codec_set_threads(codec, 1)) {
@@ -247,27 +251,62 @@ JP2KImage  read_jp2k_data(const char* fname, int format)
 }
 
 
+/**
+BSGraph  jp2k_toBSGraph(JP2KImage jp)
+
+JPEG2000 の画像データを BSGraph (成分ごとのスライス) に変換する．
+
+出力の大きさは縮小後の画像の大きさ (ws x hs)，スライス数は成分数．
+成分ごとの大きさ (サブサンプリングされた成分を含む) は comps[k].w, h に従って拡大して参照する．
+符号付きの成分は 0 起点に直し，8bit を超える精度の成分は上位 8bit に縮める．
+
+@param  jp  JPEG2000 の画像データ．
+@return 変換されたグラフィックデータ．
+@retval JBXL_GRAPH_NODATA_ERROR @b stateメンバ: 画像データが無い．
+@retval JBXL_GRAPH_IVDDATA_ERROR @b stateメンバ: 成分の大きさや精度が不正．
+*/
 BSGraph  jp2k_toBSGraph(JP2KImage jp)
 {
     BSGraph vp;
-    int i, j, k, yp, yz, zp;
+    int i, j, k;
 
     memset(&vp, 0, sizeof(BSGraph));
     if (jp.image==NULL || jp.image->comps==NULL) {
         vp.state = JBXL_GRAPH_NODATA_ERROR;
         return vp;
     }
+    if (jp.ws<=0 || jp.hs<=0 || jp.col<=0 || (unsigned int)jp.col>jp.image->numcomps) {
+        vp.state = JBXL_GRAPH_IVDDATA_ERROR;
+        return vp;
+    }
+    for (k=0; k<jp.col; k++) {
+        opj_image_comp_t* comp = &jp.image->comps[k];
+        // OpenJPEG 1.x では符号付き，2.x では符号無しの型なので long long で比較する．
+        long long cw = (long long)comp->w, ch = (long long)comp->h, prec = (long long)comp->prec;
+        if (comp->data==NULL || cw<=0 || ch<=0 || cw>INT_MAX/ch || prec<=0 || prec>31) {
+            vp.state = JBXL_GRAPH_IVDDATA_ERROR;
+            return vp;
+        }
+    }
 
     vp = make_BSGraph(jp.ws, jp.hs, jp.col);
     if (vp.gp==NULL) return vp;
 
     for (k=0; k<jp.col; k++) {
-        zp = k*jp.ws*jp.hs;
+        opj_image_comp_t* comp = &jp.image->comps[k];
+        int cw = (int)comp->w;
+        int ch = (int)comp->h;
+        int prec = (int)comp->prec;
+        size_t zp = (size_t)k*jp.ws*jp.hs;
         for (j=0; j<jp.hs; j++) {
-            yp = j*jp.xs;
-            yz = j*jp.ws + zp;
+            int cj = (int)Min((long long)j*ch/jp.hs, ch-1);
+            size_t yz = zp + (size_t)j*jp.ws;
             for (i=0; i<jp.ws; i++) {
-                vp.gp[yz + i] = (uByte)jp.image->comps[k].data[yp + i];  // as Byte境界
+                int ci = (int)Min((long long)i*cw/jp.ws, cw-1);
+                long long value = comp->data[(size_t)cj*cw + ci];
+                if (comp->sgnd) value += 1LL<<(prec-1);
+                if (prec>8) value >>= prec - 8;
+                vp.gp[yz + i] = (uByte)Max(0LL, Min(value, 255LL));
             }
         }
     }

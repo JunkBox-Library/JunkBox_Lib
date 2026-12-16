@@ -8,8 +8,17 @@
 #include "window.h"
 
 
-double  X_Dx, X_Dy, X_Wx, X_Wy;
-double  X_Now = 0.0, Y_Now = 0.0;
+JBXL_THREAD_LOCAL double  X_Dx = 0.0, X_Dy = 0.0, X_Wx = 0.0, X_Wy = 0.0;
+JBXL_THREAD_LOCAL double  X_Now = 0.0, Y_Now = 0.0;
+
+
+// ワールド座標をスクリーン座標に変換する．int の範囲外 (NaN を含む) にならないように丸める．
+static int  window_coord(double v)
+{
+    if (!(v>-(double)(INT_MAX/4))) return -(INT_MAX/4);
+    if (v>(double)(INT_MAX/4)) return INT_MAX/4;
+    return (int)v;
+}
 
 
 /**
@@ -48,8 +57,8 @@ void  wSetPixel(WSGraph vp, double x, double y, int cc)
 {
     int  i, j;
 
-    i = (int)((x - X_Wx)*X_Dx + 0.5);
-    j = (int)((X_Wy - y)*X_Dy + 0.5);
+    i = window_coord((x - X_Wx)*X_Dx + 0.5);
+    j = window_coord((X_Wy - y)*X_Dy + 0.5);
 
     SetPixel(vp, i, j, cc);
 }
@@ -70,8 +79,8 @@ int  wGetPixel(WSGraph vp, double x, double y)
 {
     int  i, j;
 
-    i = (int)((x - X_Wx)*X_Dx + 0.5);
-    j = (int)((X_Wy - y)*X_Dy + 0.5);
+    i = window_coord((x - X_Wx)*X_Dx + 0.5);
+    j = window_coord((X_Wy - y)*X_Dy + 0.5);
 
     return GetPixel(vp, i, j);
 }
@@ -93,10 +102,10 @@ void  wLine(WSGraph vp, double x1, double y1, double x2, double y2, int cc)
 {
     int  i1, j1, i2, j2;
 
-    i1 = (int)((x1 - X_Wx)*X_Dx + 0.5);
-    i2 = (int)((x2 - X_Wx)*X_Dx + 0.5);
-    j1 = (int)((X_Wy - y1)*X_Dy + 0.5);
-    j2 = (int)((X_Wy - y2)*X_Dy + 0.5);
+    i1 = window_coord((x1 - X_Wx)*X_Dx + 0.5);
+    i2 = window_coord((x2 - X_Wx)*X_Dx + 0.5);
+    j1 = window_coord((X_Wy - y1)*X_Dy + 0.5);
+    j2 = window_coord((X_Wy - y2)*X_Dy + 0.5);
 
     line(vp, i1, j1, i2, j2, cc);
 }

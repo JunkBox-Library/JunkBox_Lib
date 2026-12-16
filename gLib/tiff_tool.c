@@ -24,6 +24,53 @@ static int tiff_range(size_t length, size_t offset, size_t count)
 }
 
 
+// ファイルのバイト順 (TRUE: リトルエンディアン) で 16bit, 32bit 値を読む．
+static unsigned int tiff_u16(const unsigned char* ptr, int little)
+{
+    if (little) return (unsigned int)ptr[0] | ((unsigned int)ptr[1]<<8);
+    return ((unsigned int)ptr[0]<<8) | (unsigned int)ptr[1];
+}
+
+
+static unsigned int tiff_u32(const unsigned char* ptr, int little)
+{
+    if (little) return (unsigned int)ptr[0] | ((unsigned int)ptr[1]<<8) | ((unsigned int)ptr[2]<<16) | ((unsigned int)ptr[3]<<24);
+    return ((unsigned int)ptr[0]<<24) | ((unsigned int)ptr[1]<<16) | ((unsigned int)ptr[2]<<8) | (unsigned int)ptr[3];
+}
+
+
+// IFD エントリの値フィールド (4Byte) をホストで扱える形にする．
+// 値が 4Byte に収まる場合，1Byte型はファイル上の並びのまま，2Byte型は 0番目を下位 16bit,
+// 1番目を上位 16bit に入れる．それ以外 (4Byte型の値，オフセット) は 32bit 値．
+static uDWord tiff_entry_value(const unsigned char* ptr, int type, uDWord count, int little)
+{
+    int unit = get_tiff_type_length(type);
+    if (unit==1 && count<=4) {
+        uDWord value;
+        memcpy(&value, ptr, sizeof(value));
+        return value;
+    }
+    if (unit==2 && count<=2) return tiff_u16(ptr, little) | (tiff_u16(ptr+2, little)<<16);
+    return tiff_u32(ptr, little);
+}
+
+
+// 外部に置かれた値の配列を，ファイルのバイト順からホストのバイト順に変換する．
+static void tiff_array_to_host(unsigned char* data, int type, size_t size, int little)
+{
+    size_t unit = get_tiff_type_length(type);
+    if (type==TIFF_TYPE_RATIONAL || type==TIFF_TYPE_SRATIONAL) unit = 4;
+    if (unit<=1 || little==is_little_endian()) return;
+    for (size_t i=0; i+unit<=size; i+=unit) {
+        for (size_t j=0; j<unit/2; j++) {
+            unsigned char tmp = data[i+j];
+            data[i+j] = data[i+unit-1-j];
+            data[i+unit-1-j] = tmp;
+        }
+    }
+}
+
+
 /**
 TIFF_ifd**  read_tiff_file(const char* fname)
 
@@ -87,6 +134,13 @@ TIFF形式のデータから num番目の IFDデータを取り出す．
 @retval ifd->type  is seq number of this image (num)
 @retval ifd->count is number of IFDs in this image
 @retval ifd->value is next image IFD offset. if this is 0, next image does not exist
+
+各エントリの tag, type, count はホストのバイト順に変換される．value は値が 4Byte に収まる場合，
+1Byte型はファイル上の並び，2Byte型は 0番目が下位 16bit，1番目が上位 16bit，それ以外は 32bit 値になる．
+値の取り出しには get_tiff_uint_field() などを使う (TIFF_Swap_Flag には依存しない)．
+
+@attention buf は完全で信頼できる TIFF データでなければならない (範囲の確認は行わない)．
+           ファイルから読む場合は read_tiff_file() を使う．
 */
 TIFF_ifd*  get_tiff_ifd(unsigned char* buf, int num)
 {
@@ -97,44 +151,26 @@ TIFF_ifd*  get_tiff_ifd(unsigned char* buf, int num)
 static TIFF_ifd* read_ifd(unsigned char* buf, size_t length, int num)
 {
     TIFF_ifd* ifd = NULL;
-    int  i, k;
+    int  i, k, little;
 
     if (buf==NULL || length<8 || num==0) return NULL;
-    TIFF_Swap_Flag = FALSE;
 
     // Endian
-    if (buf[0]=='I' && buf[1]=='I') {
-        if (is_big_endian()) TIFF_Swap_Flag = TRUE;
-    }
-    else if (buf[0]=='M' && buf[1]=='M') {
-        if (is_little_endian()) TIFF_Swap_Flag = TRUE;
-    }
-    else {
-        return NULL;
-    }
+    if      (buf[0]=='I' && buf[1]=='I') little = TRUE;
+    else if (buf[0]=='M' && buf[1]=='M') little = FALSE;
+    else return NULL;
+    TIFF_Swap_Flag = little!=is_little_endian();    // 互換性のために設定する．取得関数は参照しない．
 
-    unsigned char* ptr = buf + 2;
-    unsigned short version;
-    memcpy(&version, ptr, sizeof(version));
-    if (TIFF_Swap_Flag) version = swaps(version);
-    if (version!=42) {
-        return NULL;
-    }
-
-    ptr += 2;
-    unsigned int offset;
-    memcpy(&offset, ptr, sizeof(offset));
-    if (TIFF_Swap_Flag) offset = swapl(offset);
-
+    if (tiff_u16(buf+2, little)!=42) return NULL;   // version
+    unsigned int offset = tiff_u32(buf+4, little);
     if (num<0) num = 1;
+
     k = 0;
     while (k!=num && offset!=0) {
         k++;
         if (!tiff_range(length, offset, 2)) return NULL;
-        ptr = buf + offset;
-        unsigned short nn;
-        memcpy(&nn, ptr, sizeof(nn));
-        if (TIFF_Swap_Flag) nn = swaps(nn);
+        unsigned char* ptr = buf + offset;
+        unsigned short nn = (unsigned short)tiff_u16(ptr, little);
         if (!tiff_range(length, offset, 2+(size_t)nn*12+4)) return NULL;
         ptr += 2;
 
@@ -144,31 +180,22 @@ static TIFF_ifd* read_ifd(unsigned char* buf, size_t length, int num)
                 return NULL;
             }
             memset(ifd, 0, sizeof(TIFF_ifd)*(nn+1));
-            //
-            memset(&ifd[0], 0, 12);
             ifd[0].type  = num;
             ifd[0].count = nn;
-
             for (i=1; i<=nn; i++) {
-                if (k==num) {
-                    memcpy(&ifd[i], ptr, 12);
-                    if (TIFF_Swap_Flag) {
-                        ifd[i].tag   = swaps(ifd[i].tag);
-                        ifd[i].type  = swaps(ifd[i].type);
-                        ifd[i].count = swapl(ifd[i].count);
-                        ifd[i].value = swapl(ifd[i].value);
-                    }
-                    ifd[i].ex_value = NULL;
-                }
+                ifd[i].tag   = (uWord)tiff_u16(ptr, little);
+                ifd[i].type  = (sWord)tiff_u16(ptr+2, little);
+                ifd[i].count = tiff_u32(ptr+4, little);
+                ifd[i].value = tiff_entry_value(ptr+8, ifd[i].type, ifd[i].count, little);
+                ifd[i].ex_value = NULL;
                 ptr += 12;
             }
         }
         else {
-            for (i=0; i<nn; i++) ptr += 12;
+            ptr += (size_t)nn*12;
         }
 
-        memcpy(&offset, ptr, sizeof(offset));
-        if (TIFF_Swap_Flag) offset = swapl(offset);
+        offset = tiff_u32(ptr, little);
     }
 
     if (ifd!=NULL) ifd[0].value = offset;
@@ -186,6 +213,7 @@ static void process_ifd(TIFF_ifd* ptr, unsigned char* buf, size_t length)
 {
     if (ptr==NULL || buf==NULL) return;
     int i, j;
+    int little = buf[0]=='I';
     int cnt = ptr->count;
     int width=0, height=0, depth=1, bdepth=1, comp=1, color=0;
     int tilew=0, tileh=0;
@@ -212,11 +240,11 @@ static void process_ifd(TIFF_ifd* ptr, unsigned char* buf, size_t length)
             if (offsize==SIZE_MAX) goto invalid;
             ifd->ex_value = malloc(offsize+1);
             if (ifd->ex_value==NULL) goto invalid;
-            if (offsize>4) memcpy(ifd->ex_value, buf+ifd->value, offsize);
-            else {
-                unsigned int value = TIFF_Swap_Flag ? (unsigned int)swapl(ifd->value) : ifd->value;
-                memcpy(ifd->ex_value, &value, offsize);
+            if (offsize>4) {
+                memcpy(ifd->ex_value, buf+ifd->value, offsize);
+                tiff_array_to_host((unsigned char*)ifd->ex_value, ifd->type, offsize, little);
             }
+            else memcpy(ifd->ex_value, &ifd->value, offsize);   // ASCII: ファイル上の並びのまま
             ((unsigned char*)ifd->ex_value)[offsize] = '\0';
         }
 
@@ -494,33 +522,25 @@ unsigned int  get_tiff_uint_field(TIFF_ifd* ifd, int offset)
         ifd->type!=TIFF_TYPE_RATIONAL && ifd->type!=TIFF_TYPE_SRATIONAL) return 0;
     if (offset<0) offset = 0;
 
-    unsigned int ret = 0;
-    int len = get_tiff_type_length(ifd->type);
-    unsigned char* ptr = NULL;
+    size_t len  = get_tiff_type_length(ifd->type);
+    size_t unit = (ifd->type==TIFF_TYPE_RATIONAL || ifd->type==TIFF_TYPE_SRATIONAL) ? 4 : len;
+    if ((size_t)offset>=(size_t)ifd->count*(len/unit)) return 0;
 
-    if (ifd->count>4u/(unsigned)len) ptr = (unsigned char*)ifd->ex_value;
-    else ptr = (unsigned char*)&(ifd->value);
-
-    if (ifd->type==TIFF_TYPE_RATIONAL || ifd->type==TIFF_TYPE_SRATIONAL) len /= 2;
-
-    if (ptr==NULL || (size_t)offset>=(size_t)ifd->count*(get_tiff_type_length(ifd->type)/len)) return 0;
-    if (ptr==(unsigned char*)&ifd->value) {
-        if (len==4) return ifd->value;
-        if (len==2) {
-            unsigned int shift = (TIFF_Swap_Flag!=is_big_endian()) ? 16*(1-offset) : 16*offset;
-            return (ifd->value>>shift)&0xffff;
-        }
-    }
-    if (len==2) {
-        if (TIFF_Swap_Flag) ret = swaps(*(unsigned short*)(ptr + offset*2));
-        else                ret = *(unsigned short*)(ptr + offset*2);
-    }
-    else if (len==4) {
-        if (TIFF_Swap_Flag) ret = swapl(*(unsigned int*)(ptr + offset*4));
-        else                ret = *(unsigned int*)(ptr + offset*4);
+    if ((size_t)ifd->count*len<=4) {        // 値フィールドに入っている
+        if (unit==4) return ifd->value;
+        return (ifd->value>>(16*offset))&0xffff;
     }
 
-    return ret;
+    unsigned char* ptr = (unsigned char*)ifd->ex_value;
+    if (ptr==NULL) return 0;
+    if (unit==2) {
+        unsigned short value;
+        memcpy(&value, ptr + (size_t)offset*2, sizeof(value));
+        return value;
+    }
+    unsigned int value;
+    memcpy(&value, ptr + (size_t)offset*4, sizeof(value));
+    return value;
 }
 
 
@@ -529,23 +549,26 @@ double  get_tiff_double_field(TIFF_ifd* ifd, int offset)
     if (ifd==NULL) return 0.0;
     if (ifd->type!=TIFF_TYPE_FLOAT && ifd->type!=TIFF_TYPE_DOUBLE) return 0.0;
     if (offset<0) offset = 0;
+    if ((uDWord)offset>=ifd->count) return 0.0;
 
-    double ret = 0.0;
-    int    len = get_tiff_type_length(ifd->type);
-    unsigned char* ptr = NULL;
+    size_t len = get_tiff_type_length(ifd->type);
+    if ((size_t)ifd->count*len<=4) {        // 値フィールドに入っている (FLOAT 1個)
+        float value;
+        uDWord bits = ifd->value;
+        memcpy(&value, &bits, sizeof(value));
+        return value;
+    }
 
-    if (ifd->count>4u/(unsigned)len) ptr = (unsigned char*)ifd->ex_value;
-    else ptr = (unsigned char*)&(ifd->value);
-
-    if (ptr==NULL || (uDWord)offset>=ifd->count) return 0.0;
+    unsigned char* ptr = (unsigned char*)ifd->ex_value;
+    if (ptr==NULL) return 0.0;
     if (len==4) {
-        ret = *(float*)(ptr + offset*4);
+        float value;
+        memcpy(&value, ptr + (size_t)offset*4, sizeof(value));
+        return value;
     }
-    else if (len==8) {
-        ret = *(double*)(ptr + offset*8);
-    }
-
-    return ret;
+    double value;
+    memcpy(&value, ptr + (size_t)offset*8, sizeof(value));
+    return value;
 }
 
 

@@ -18,6 +18,7 @@ CmnHead のポインタおよびメモリ上のパディングは保存しない
 #include "gdata.h"
 
 
+// read_wsg_file() が境界データ付きのファイルを読んだときの境界データ．プロセス全体で共有する．
 extern  IRBound ExRBound;
 
 

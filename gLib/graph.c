@@ -198,6 +198,8 @@ void  local2world(WSGraph gd, WSGraph vp, vector ox, vector oz, vector ex, doubl
         snf = *psnf;
     }
 
+    if (vp.gp==NULL) return;
+
     rb.xmin = rb.ymin = rb.zmin = 0;
     rb.misc = ON;
     topola(ex, &cst, &snt, &csf, &snf);
@@ -228,8 +230,108 @@ void  local2world(WSGraph gd, WSGraph vp, vector ox, vector oz, vector ex, doubl
 }
 
 
+// 塗りつぶし用の作業スタック (区間 l〜r, 行 y, スライス z)
+typedef struct {
+    int  l, r, y, z;
+} PaintSpan;
+
+typedef struct {
+    PaintSpan* span;
+    size_t     num;
+    size_t     size;
+} PaintStack;
+
+
+static int  paint_push(PaintStack* st, int l, int r, int y, int z)
+{
+    if (st->num==st->size) {
+        size_t size = st->size==0 ? 256 : st->size*2;
+        if (size>SIZE_MAX/sizeof(PaintSpan)) return FALSE;
+        PaintSpan* span = (PaintSpan*)realloc(st->span, size*sizeof(PaintSpan));
+        if (span==NULL) return FALSE;
+        st->span = span;
+        st->size = size;
+    }
+    st->span[st->num].l = l;
+    st->span[st->num].r = r;
+    st->span[st->num].y = y;
+    st->span[st->num].z = z;
+    st->num++;
+    return TRUE;
+}
+
+
+// 画素 idx が塗る対象 (mn〜mx の範囲内で，まだ印が無い) か．
+static int  paint_target(const sWord* gp, const uByte* mark, size_t idx, int mn, int mx)
+{
+    return gp[idx]>=mn && gp[idx]<=mx && !(mark[idx>>3] & (1<<(idx&7)));
+}
+
+
+// vp の (x,y,z) から始めて，mn〜mx の画素を c で塗る．zs 枚のスライスを対象とする．
+// スライス内は 4近傍 (conn8 なら 8近傍)，スライス間は z方向に隣接する画素をつなぐ．
+// 再帰を使わず，走査線単位に処理する．まず塗る区間を全て求めてから塗るので，
+// 作業領域が確保できない場合は画像を変更せずに JBXL_GRAPH_MEMORY_ERROR を返す．
+// 始点が mn〜mx の範囲外なら何もしない．呼び出し側で引数を確認すること．
+static int  paint_region(WSGraph vp, int x, int y, int z, int zs, int mn, int mx, int c, int conn8)
+{
+    PaintStack st   = {NULL, 0, 0};     // 調べる区間の候補
+    PaintStack done = {NULL, 0, 0};     // 塗る区間
+    int    i, n, ok;
+    int    xs = vp.xs, ys = vp.ys;
+    size_t ps = (size_t)vp.xs*vp.ys;
+
+    if (ps>(SIZE_MAX-7)/(size_t)zs) return JBXL_GRAPH_MEMORY_ERROR;
+    uByte* mark = (uByte*)calloc(1, (ps*zs+7)/8);       // 塗る画素の印
+    if (mark==NULL) return JBXL_GRAPH_MEMORY_ERROR;
+
+    ok = paint_push(&st, x, x, y, z);
+    while (ok && st.num>0) {
+        PaintSpan s = st.span[--st.num];
+        size_t base = (size_t)s.z*ps + (size_t)s.y*xs;
+        if (!paint_target(vp.gp, mark, base+s.l, mn, mx)) continue;
+
+        int l = s.l, r = s.l;
+        while (l>0    && paint_target(vp.gp, mark, base+l-1, mn, mx)) l--;
+        while (r<xs-1 && paint_target(vp.gp, mark, base+r+1, mn, mx)) r++;
+        for (i=l; i<=r; i++) mark[(base+i)>>3] |= (uByte)(1<<((base+i)&7));
+        ok = paint_push(&done, l, r, s.y, s.z);
+
+        // 上下の行と前後のスライスで，塗る対象となる区間の先頭を積む．
+        for (n=0; n<4 && ok; n++) {
+            int ny = s.y, nz = s.z, d = 0;
+            if      (n==0) { ny = s.y - 1; d = conn8; }
+            else if (n==1) { ny = s.y + 1; d = conn8; }
+            else if (n==2) nz = s.z - 1;
+            else           nz = s.z + 1;
+            if (ny<0 || ny>=ys || nz<0 || nz>=zs) continue;
+
+            size_t nbase = (size_t)nz*ps + (size_t)ny*xs;
+            int lo = Max(l-d, 0);
+            int hi = Min(r+d, xs-1);
+            for (i=lo; i<=hi && ok; i++) {
+                int in   = paint_target(vp.gp, mark, nbase+i, mn, mx);
+                int prev = i>lo && paint_target(vp.gp, mark, nbase+i-1, mn, mx);
+                if (in && !prev) ok = paint_push(&st, i, i, ny, nz);
+            }
+        }
+    }
+
+    if (ok) {
+        for (size_t k=0; k<done.num; k++) {
+            sWord* row = vp.gp + (size_t)done.span[k].z*ps + (size_t)done.span[k].y*xs;
+            for (i=done.span[k].l; i<=done.span[k].r; i++) row[i] = (sWord)c;
+        }
+    }
+    free(st.span);
+    free(done.span);
+    free(mark);
+    return ok ? JBXL_NORMAL : JBXL_GRAPH_MEMORY_ERROR;
+}
+
+
 /**
-void  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
+int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 
 2Dグラフィックの塗りつぶし．@n
 2Dグラフィック vpの点(x,y)から始めて, mn〜mx の輝度値を c で塗りつぶす．
@@ -241,81 +343,31 @@ void  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 @param  mx  塗りつぶされる輝度値の最大値．
 @param  c   塗りつぶしの輝度値．
 @param  m   モード @n 
-            @b 8: 8近傍の塗りつぶし @n
+            @b 8, -8: 8近傍の塗りつぶし @n
             @b その他: 4近傍の塗りつぶし 
+
+@retval JBXL_NORMAL             正常終了 (始点の輝度値が mn〜mx の範囲外で，何も塗らなかった場合を含む)．
+@retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
+@retval JBXL_GRAPH_IVDARG_ERROR (x,y) が範囲外，または c (sWord に変換した値) が mn〜mx の範囲内．
+@retval JBXL_GRAPH_MEMORY_ERROR 作業領域を確保できない．画像は変更されない．
+
+対象は先頭の 2D スライス．再帰は使わない．
 */
-void  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
+int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 {
-    int  i, j, k, cc;
-
-    if (c<=mx && c>=mn) {
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if ((sWord)c<=mx && (sWord)c>=mn) {
         fprintf(stderr,"PAINT: c = %d. Not be %d< c <%d\n\n",c,mn,mx); 
-        return;
+        return JBXL_GRAPH_IVDARG_ERROR;
     }
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys) return JBXL_GRAPH_IVDARG_ERROR;
 
-    cc = vp.gp[y*vp.xs+x];
-    if (cc>mx || cc<mn) return;
-
-    while(x>0) {
-        if (vp.gp[y*vp.xs+x-1]>mx || vp.gp[y*vp.xs+x-1]<mn) break;
-        x--; 
-    }
-    k = x;
-
-    while(k<vp.xs) {
-        if (vp.gp[y*vp.xs+k]>mx || vp.gp[y*vp.xs+k]<mn) break;
-        vp.gp[y*vp.xs+k] = c; 
-        k++;
-    }
-    k--;
-
-    for (i=x; i<=k; i++){ 
-        if (y-1>=0 && y-1<vp.ys){ 
-            j = (y-1)*vp.xs+i;
-            if (vp.gp[j]<=mx && vp.gp[j]>=mn) {
-                paint(vp, i, y-1, mn, mx, c, m);
-            }
-
-            if (Xabs(m)==8) {  // 8-neighborhood *
-                if (i-1>=0) {
-                    if (vp.gp[j-1]<=mx && vp.gp[j-1]>=mn) {
-                        paint(vp, i-1, y-1, mn, mx, c, m);
-                    }
-                }
-                if (i+1<vp.xs) {
-                    if (vp.gp[j+1]<=mx && vp.gp[j+1]>=mn) {
-                        paint(vp, i+1, y-1, mn, mx, c, m);
-                    }
-                }
-            }
-        }
-
-        if (y+1>=0 && y+1<vp.ys){
-            j = (y+1)*vp.xs+i;
-            if (vp.gp[j]<=mx && vp.gp[j]>=mn) {
-                paint(vp, i, y+1, mn, mx, c, m);
-            }
-
-            if (Xabs(m)==8) {  // 8-neighborhood 
-                if (i-1>=0) {
-                    if (vp.gp[j-1]<=mx && vp.gp[j-1]>=mn) {
-                        paint(vp, i-1, y+1, mn, mx, c, m);
-                    }
-                }
-                if (i+1<vp.xs) {
-                    if (vp.gp[j+1]<=mx && vp.gp[j+1]>=mn) {
-                        paint(vp, i+1, y+1, mn, mx, c, m);
-                    }
-                }
-            }
-        }
-    }
-    return;
+    return paint_region(vp, x, y, 0, 1, mn, mx, c, Xabs(m)==8);
 }
 
 
 /**
-void  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
+int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 
 3Dグラフィックの塗りつぶし．@n
 3Dグラフィック vpの点(x,y,z)から始めて, mn〜mx の輝度値を c で塗りつぶす．
@@ -325,63 +377,40 @@ void  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 @param  mn     塗りつぶされる輝度値の最小値
 @param  mx     塗りつぶされる輝度値の最大値．
 @param  c      塗りつぶしの輝度値．
-@param  m      モード．マイナスの場合は途中経過を表示． @n
-               @b +-8: 8近傍の塗りつぶし @n
-               @b その他: 4近傍の塗りつぶし
+@param  m      モード． @n
+               @b +-8: スライス内は 8近傍の塗りつぶし @n
+               @b その他: スライス内は 4近傍の塗りつぶし
 
-注：プログラム中で EGMAX を使用．
+@retval JBXL_NORMAL             正常終了 (始点の輝度値が mn〜mx の範囲外で，何も塗らなかった場合を含む)．
+@retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
+@retval JBXL_GRAPH_IVDARG_ERROR (x,y,z) が範囲外，または c (sWord に変換した値) が mn〜mx の範囲内．
+@retval JBXL_GRAPH_MEMORY_ERROR 作業領域を確保できない．画像は変更されない．
+
+スライス間は z方向に隣接する画素をつなぐ．再帰も作業用の輝度値も使わない．
 */
-void  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
+int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 {
-    int  i;
- 
-    _paint_3d(vp, x, y, z, mn, mx, SWORDMAX, m);
-    for (i=0; i<vp.xs*vp.ys*vp.zs; i++) {
-        if (vp.gp[i]==SWORDMAX) vp.gp[i] = c;
+    int zs = Max(vp.zs, 1);
+
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if ((sWord)c<=mx && (sWord)c>=mn) {
+        fprintf(stderr,"PAINT3D: c = %d. Not be %d< c <%d\n\n",c,mn,mx); 
+        return JBXL_GRAPH_IVDARG_ERROR;
     }
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys || z<0 || z>=zs) return JBXL_GRAPH_IVDARG_ERROR;
+
+    return paint_region(vp, x, y, z, zs, mn, mx, c, Xabs(m)==8);
 }
 
 
 /**
-void  _paint_3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
+int  _paint_3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 
-paint3d() の補助関数
+paint3d() と同じ．互換性のために残している．
 */
-void  _paint_3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
+int  _paint_3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 {
-    int  i, j, ps, cc;
-    WSGraph xp;
-
-    ps  = vp.xs*vp.ys;
-    xp.xs = vp.xs;
-    xp.ys = vp.ys;
-    xp.zs = 1;
-    xp.gp = &(vp.gp[z*ps]);
-    xp.state = vp.state;
-
-    cc = xp.gp[y*xp.xs+x];
-    if (cc>mx || cc<mn) return;
-    paint(xp, x, y, mn, mx, c, m);
-    if (m<0) {
-        DEBUG_MODE fprintf(stderr,"_paint_3d: zz = %d\n",z);
-    }
-
-    for (i=0; i<ps; i++) {
-        if (xp.gp[i]==c) {
-            x = i%vp.xs;
-            y = i/vp.xs;
-            if (z-1>=0) {
-                j = (z-1)*ps+y*vp.xs+x;
-                if (vp.gp[j]<=mx && vp.gp[j]>=mn) _paint_3d(vp, x, y, z-1, mn, mx, c, m);
-            }
-            if (z+1<vp.zs) {
-                j = (z+1)*ps+y*vp.xs+x;
-                if (vp.gp[j]<=mx && vp.gp[j]>=mn) _paint_3d(vp, x, y, z+1, mn, mx, c, m);
-            }
-        }
-    }
-
-    return;
+    return paint3d(vp, x, y, z, mn, mx, c, m);
 }
 
 
@@ -537,7 +566,14 @@ void triangle(WSGraph vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc
         maxx = Max(x3, maxx);
         maxy = Max(y2, maxy);
         maxy = Max(y3, maxy);
-    
+
+        // 画像の範囲内だけを塗る
+        minx = Max(minx, 0);
+        miny = Max(miny, 0);
+        maxx = Min(maxx, vp.xs-1);
+        maxy = Min(maxy, vp.ys-1);
+        if (vp.gp==NULL) return;
+
         for (j=miny; j<=maxy; j++) {
             for (i=minx; i<=maxx; i++) {
                 if (isinctri(x1, y1, x2, y2, x3, y3, i, j)) Px(vp, i, j) = cc;
@@ -571,7 +607,7 @@ int  isinctri(int x1, int y1, int x2, int y2, int x3, int y3, int xx, int yy)
 
 
 /**
-void  box(WSGraph vp, int x1, int y1, int x2, int y2, int cc, int mode) 
+int  box(WSGraph vp, int x1, int y1, int x2, int y2, int cc, int mode) 
 
 点(x1,y1)-(x2,y2)を対角とした四角形を描く．線の濃度は cc．@n
 modeが 1以上なら，四角形の内部を塗りつぶす．
@@ -579,24 +615,31 @@ modeが 1以上なら，四角形の内部を塗りつぶす．
 @param  vp               操作対象となるグラフィックデータ構造体．
 @param  (x1,y1)-(x2,y2)  四角形の対角の座標．
 @param  cc               線の濃度．
-@param  mode             @b ON なら四角形の内部の0〜ccをccで塗りつぶす．
+@param  mode             @b ON なら四角形の内部の 0〜cc-1 を ccで塗りつぶす．
+
+@retval JBXL_NORMAL  正常終了．中心が画像の外にある場合は塗りつぶさない．
+@retval その他       塗りつぶしのエラー (paint() の戻り値)．枠は描画済み．
 
 @par 使用例
 @code
 box(vp, 100, 100, 200, 200, 1000, 0);   // (100,100),(200,200)を対角とした四角形を描く 
 @endcode
 */
-void  box(WSGraph vp, int x1, int y1, int x2, int y2, int cc, int mode) 
+int  box(WSGraph vp, int x1, int y1, int x2, int y2, int cc, int mode) 
 {
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+
     line(vp, x1, y1, x2, y1, cc);
     line(vp, x2, y1, x2, y2, cc);
     line(vp, x2, y2, x1, y2, cc);
     line(vp, x1, y2, x1, y1, cc);
 
     if (mode==ON) {
-        paint(vp, (x1+x2)/2, (y1+y2)/2, 0, cc-1, cc, 4); 
+        int cx = (int)(((long long)x1+x2)/2);
+        int cy = (int)(((long long)y1+y2)/2);
+        if (cx>=0 && cx<vp.xs && cy>=0 && cy<vp.ys) return paint(vp, cx, cy, 0, cc-1, cc, 4); 
     }
-    return;
+    return JBXL_NORMAL;
 }
 
 
@@ -781,7 +824,7 @@ void  line3d(WSGraph gd, int x1, int y1, int z1, int x2, int y2, int z2, int cc)
 
 
 /**
-void  circle(WSGraph gd, int x, int y, int r, int cc, int mode)
+int  circle(WSGraph gd, int x, int y, int r, int cc, int mode)
 
 2Dの円の描画．点(x,y)を中心に半径rで濃度 ccの円を書く．
 
@@ -789,23 +832,34 @@ void  circle(WSGraph gd, int x, int y, int r, int cc, int mode)
 @param  x, y  円の中心の座標．
 @param  r     円の半径．
 @param  cc    線の濃度．
-@param  mode  @b ON なら円の内部の 0〜ccを ccで塗りつぶす．
+@param  mode  @b ON なら円の内部の 0〜cc-1 を ccで塗りつぶす．
+
+@retval JBXL_NORMAL             正常終了．r==0 なら何も描かない．中心が画像の外にある場合は塗りつぶさない．
+@retval JBXL_GRAPH_NODATA_ERROR gd.gp が NULL．
+@retval JBXL_GRAPH_IVDARG_ERROR r が負．
+@retval JBXL_GRAPH_MEMORY_ERROR メモリエラー．
+@retval その他                  塗りつぶしのエラー (paint() の戻り値)．円周は描画済み．
+
+画像の範囲外の部分は描画しない．
 */
-void  circle(WSGraph gd, int x, int y, int r, int cc, int mode)
+int  circle(WSGraph gd, int x, int y, int r, int cc, int mode)
 {
     double yy, dy, dt;
-    int i, nn, cx;
+    int i, nn;
     int ix, iy, ux=1;
     int *px, *py;
 
-    if (r<=0) return;
+    if (gd.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (r<0) return JBXL_GRAPH_IVDARG_ERROR;
+    if (r==0) return JBXL_NORMAL;
+    if (r>INT_MAX/2) return JBXL_GRAPH_IVDARG_ERROR;
 
-    px = (int*)malloc(sizeof(int)*(r+1));
-    py = (int*)malloc(sizeof(int)*(r+1));
+    px = (int*)malloc(sizeof(int)*((size_t)r+1));
+    py = (int*)malloc(sizeof(int)*((size_t)r+1));
     if (px==NULL || py==NULL) {
         if (px!=NULL) free(px);
         if (py!=NULL) free(py);
-        return;
+        return JBXL_GRAPH_MEMORY_ERROR;
     }
     memset(px, 0, sizeof(int)*(r+1));
     memset(py, 0, sizeof(int)*(r+1));
@@ -817,9 +871,8 @@ void  circle(WSGraph gd, int x, int y, int r, int cc, int mode)
     px[0] = ix;
     py[0] = iy;
 
-    cx = (y+iy)*gd.xs + (x+ix);
-    gd.gp[cx] = cc;
-    while(iy>=ix) {
+    set_idat(gd, x+ix, y+iy, 0, cc);
+    while(iy>=ix && nn<r) {
         ix = ix + ux;
         dt = -ux/yy;
         dy = ix*dt;
@@ -874,15 +927,16 @@ void  circle(WSGraph gd, int x, int y, int r, int cc, int mode)
         set_idat(gd, x+ix, y+iy, 0, cc);
     }
 
-    if (mode==ON) paint(gd, x, y, 0, cc-1, cc, 4);
-
     free(px);
     free(py);
+
+    if (mode==ON && x>=0 && x<gd.xs && y>=0 && y<gd.ys) return paint(gd, x, y, 0, cc-1, cc, 4);
+    return JBXL_NORMAL;
 }
 
 
 /**
-void  circle3d(WSGraph vp, vector ox, vector ex, int rr, int cc, int mode)
+int  circle3d(WSGraph vp, vector ox, vector ex, int rr, int cc, int mode)
 
 3D的な円の描画．
 
@@ -891,27 +945,37 @@ void  circle3d(WSGraph vp, vector ox, vector ex, int rr, int cc, int mode)
 @param  ex    円の中心の法線ベクトル．
 @param  rr    円の半径．
 @param  cc    線の濃度．
-@param  mode  @b ON なら円の内部の 0〜ccを ccで塗りつぶす．
+@param  mode  @b ON なら円の内部の 0〜cc-1 を ccで塗りつぶす．
+
+@retval JBXL_NORMAL 正常終了．
+@retval その他      エラー (gd.gp が NULL，作業領域の確保や circle() の失敗)．この場合 gd は変更されない．
 */
-void  circle3d(WSGraph gd, vector ox, vector ex, int rr, int cc, int mode)
+int  circle3d(WSGraph gd, vector ox, vector ex, int rr, int cc, int mode)
 {
     vector   oz;
     WSGraph  vp;
 
+    if (gd.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (rr<0 || rr>(INT_MAX-3)/2) return JBXL_GRAPH_IVDARG_ERROR;
     vp = make_WSGraph(2*rr+3, 2*rr+3, 1);
-    if (vp.gp==NULL) return;
-    circle(vp, rr+1, rr+1, rr, cc, mode);
+    if (vp.gp==NULL) return vp.state;
+    int ret = circle(vp, rr+1, rr+1, rr, cc, mode);
+    if (ret!=JBXL_NORMAL) {
+        free(vp.gp);
+        return ret;
+    }
 
     oz = set_vector((vp.xs-1)/2., (vp.ys-1)/2., 0.0);
     ex = unit_vector(ex);
     local2world(gd, vp, ox, oz, ex, NULL, NULL);
 
     free(vp.gp);
+    return JBXL_NORMAL;
 }
 
 
 /**
-void  pool(WSGraph gd, vector a, vector b, int rr, int cc)
+int  pool(WSGraph gd, vector a, vector b, int rr, int cc)
 
 3D的な円柱の描画．中身はccで塗りつぶされる．
 
@@ -920,35 +984,40 @@ void  pool(WSGraph gd, vector a, vector b, int rr, int cc)
 @param  b   円柱のもう一方の底面の円の中心の座標ベクトル．
 @param  rr  円柱の半径．
 @param  cc  線と塗りつぶしの濃度．
+
+@retval JBXL_NORMAL 正常終了．
+@retval その他      エラー (gd.gp が NULL，作業領域の確保や circle() の失敗)．この場合 gd は変更されない．
 */
-void  pool(WSGraph gd, vector a, vector b, int rr, int cc)
+int  pool(WSGraph gd, vector a, vector b, int rr, int cc)
 {
-    int  i, ll, cz;
+    int  i, ll, ret = JBXL_NORMAL;
     vector  ox, oz, ev;
     WSGraph vp, px;
 
+    if (gd.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (rr<0 || rr>(INT_MAX-3)/2) return JBXL_GRAPH_IVDARG_ERROR;
     ox = sub_vector(b, a);
     ll = (int)(ox.n + 0.5);
     vp = px = make_WSGraph(2*rr+3, 2*rr+3, ll);
-    if (vp.gp==NULL) return;
+    if (vp.gp==NULL) return vp.state;
 
-    for (i=0; i<vp.zs; i++) {
-        cz = i*vp.xs*vp.ys;
-        px.gp = &(vp.gp[cz]);
-        circle(px, rr+1, rr+1, rr, cc, ON);
+    for (i=0; i<vp.zs && ret==JBXL_NORMAL; i++) {
+        px.gp = &(vp.gp[(size_t)i*vp.xs*vp.ys]);
+        ret = circle(px, rr+1, rr+1, rr, cc, ON);
     }
     
-    oz = set_vector((vp.xs-1)/2., (vp.ys-1)/2., 0.);
-    ev = unit_vector(ox);
-    local2world(gd, vp, a, oz, ev, NULL, NULL);
+    if (ret==JBXL_NORMAL) {
+        oz = set_vector((vp.xs-1)/2., (vp.ys-1)/2., 0.);
+        ev = unit_vector(ox);
+        local2world(gd, vp, a, oz, ev, NULL, NULL);
+    }
     free(vp.gp);
-
-    return;
+    return ret;
 }
 
 
 /**
-void  torus(WSGraph gd, vector ox, vector ex, int rr, int ra, int cc)
+int  torus(WSGraph gd, vector ox, vector ex, int rr, int ra, int cc)
 
 3D的なトーラスの描画．中身はccで塗りつぶされる．
 
@@ -958,21 +1027,26 @@ void  torus(WSGraph gd, vector ox, vector ex, int rr, int ra, int cc)
 @param  rr  トーラスの半径(トーラスの中心から断面の円の中心まで)．
 @param  ra  トーラスの断面の円の半径
 @param  cc  線と塗りつぶしの濃度．
+
+@retval JBXL_NORMAL 正常終了．
+@retval その他      エラー (gd.gp が NULL，作業領域の確保や circle3d() の失敗)．この場合 gd は変更されない．
 */
-void  torus(WSGraph gd, vector ox, vector ex, int rr, int ra, int cc)
+int  torus(WSGraph gd, vector ox, vector ex, int rr, int ra, int cc)
 {
-    int  i, nn;
+    int  i, nn, ret = JBXL_NORMAL;
     double  dt, th, xx, yy, zz, sn, cs;
     WSGraph vp;
     vector  ve, vo, vz;
 
+    if (gd.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (rr<0 || ra<0 || rr>(INT_MAX-3)/2-ra) return JBXL_GRAPH_IVDARG_ERROR;
     vp = make_WSGraph(2*(rr+ra)+3, 2*(rr+ra)+3, 2*ra+3);
-    if (vp.gp==NULL) return;
+    if (vp.gp==NULL) return vp.state;
     nn = (int)(2*PI*(rr+ra)*2);
-    dt = 2.0*PI/nn;
+    dt = 2.0*PI/Max(nn, 1);
 
     zz = (vp.zs-1)/2.;
-    for (i=0; i<nn; i++) {
+    for (i=0; i<nn && ret==JBXL_NORMAL; i++) {
         th = dt*i;
         sn = sin(th);
         cs = cos(th);
@@ -980,19 +1054,21 @@ void  torus(WSGraph gd, vector ox, vector ex, int rr, int ra, int cc)
         yy = (vp.ys-1)/2. - rr*sn;
         vo = set_vector(xx, yy, zz);
         ve = set_vector(sn, cs, 0.0);
-        circle3d(vp, vo, ve, ra, cc, ON);
+        ret = circle3d(vp, vo, ve, ra, cc, ON);
     }
-    vz = set_vector((vp.xs-1)/2., (vp.ys-1)/2., (vp.zs-1)/2.);
-    ex = unit_vector(ex);
 
-    local2world(gd, vp, ox, vz, ex, NULL, NULL);
+    if (ret==JBXL_NORMAL) {
+        vz = set_vector((vp.xs-1)/2., (vp.ys-1)/2., (vp.zs-1)/2.);
+        ex = unit_vector(ex);
+        local2world(gd, vp, ox, vz, ex, NULL, NULL);
+    }
     free(vp.gp);
-    return;
+    return ret;
 }
 
 
 /**
-void  sphere(WSGraph vp, vector a, int r, int cc, int mode)
+int  sphere(WSGraph vp, vector a, int r, int cc, int mode)
 
 球の描画．
  
@@ -1004,8 +1080,13 @@ void  sphere(WSGraph vp, vector a, int r, int cc, int mode)
               @b  1: 円を重ねて球を作る．中身はccで塗りつぶされる．@n
               @b -1: 極座標で球を作る．vpとの境界に壁を作る．@n
               @b それ以外: 極座標で球を作る．
+
+@retval JBXL_NORMAL             正常終了．
+@retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
+@retval JBXL_GRAPH_IVDARG_ERROR r が負．
+@retval その他                  mode=1 での circle() のエラー．それまでのスライスは描画済み．
 */
-void  sphere(WSGraph vp, vector a, int r, int cc, int mode)
+int  sphere(WSGraph vp, vector a, int r, int cc, int mode)
 {
     int i, j, k, rx, nn, s = 1;
     double th, fi, cs, sn, cf, sf, dt;
@@ -1014,6 +1095,8 @@ void  sphere(WSGraph vp, vector a, int r, int cc, int mode)
     IRBound rb;
  
     memset(&xp, 0, sizeof(WSGraph));
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (r<0) return JBXL_GRAPH_IVDARG_ERROR;
 
     if (mode==1) {
         xp.xs = vp.xs;
@@ -1022,9 +1105,12 @@ void  sphere(WSGraph vp, vector a, int r, int cc, int mode)
 
         for (k=(int)(a.z-r+0.5); k<=(int)(a.z+r+0.5); k++) {
             if (k>=0 && k<vp.zs) {
-                xp.gp = &vp.gp[k*vp.xs*vp.ys];
-                rx = (int)(sqrt(r*r-(a.z-k)*(a.z-k))+0.5);
-                circle(xp, (int)a.x, (int)a.y, rx, cc, ON);
+                double dd = (double)r*r - (a.z-k)*(a.z-k);
+                if (dd<0.0) continue;
+                xp.gp = &vp.gp[(size_t)k*vp.xs*vp.ys];
+                rx = (int)(sqrt(dd)+0.5);
+                int ret = circle(xp, (int)a.x, (int)a.y, rx, cc, ON);
+                if (ret!=JBXL_NORMAL) return ret;
             }
         }   
     }
@@ -1032,7 +1118,7 @@ void  sphere(WSGraph vp, vector a, int r, int cc, int mode)
         rb.xmin = rb.ymin = rb.zmin = 0;
         rb.misc = OFF;
 
-        nn = (int)(2*PI*r + 0.5)*2;
+        nn = Max((int)(2*PI*r + 0.5)*2, 1);
         dt = PI/nn;
         for (i=0; i<=nn; i++) {
             th = dt*i;
@@ -1060,7 +1146,7 @@ void  sphere(WSGraph vp, vector a, int r, int cc, int mode)
             }
         }
     }
-    return;
+    return JBXL_NORMAL;
 }
 
 
@@ -1077,6 +1163,11 @@ WSGraph  x_reverse_wsg(WSGraph vp)
     int  i, j, cy;
     WSGraph  wp;
 
+    if (vp.gp==NULL) {
+        memset(&wp, 0, sizeof(WSGraph));
+        wp.state = JBXL_GRAPH_NODATA_ERROR;
+        return wp;
+    }
     wp = make_WSGraph(vp.xs, vp.ys, 1);
     if (wp.gp==NULL) {
         memset(&wp, 0, sizeof(WSGraph));
@@ -1142,21 +1233,30 @@ WSGraph  cut_object(WSGraph vp, int cc, IRBound* rb, int blank)
  
 @param      vp     操作対象となるグラフィックデータ構造体．
 @param      cc     抜き出す画像の輝度値．これ以上御輝度値部分を抜き出す．
-@param[out] rb     指定しない．抜き出された画像の境界情報が入る．
-@param      blank  余白
+@param[out] rb     指定しない．抜き出された画像の境界情報が入る．NULL なら返さない．
+@param      blank  余白．余白を付けた範囲は元の画像の範囲内に制限される．
  
 @return 抜き出されたグラフィックデータ．
+@retval JBXL_GRAPH_NODATA_ERROR @b stateメンバ: vp.gpが NULL，または cc以上の部分が無い．
 */
 WSGraph  cut_object(WSGraph vp, int cc, IRBound* rb, int blank)
 {
     int  i, j, k, cx, ax;
     WSGraph xp;
+    IRBound dummy;
 
+    memset(&xp, 0, sizeof(WSGraph));
+    if (rb==NULL) rb = &dummy;
     init_IRBound(rb);
+    if (vp.gp==NULL || vp.xs<=0 || vp.ys<=0) {
+        xp.state = JBXL_GRAPH_NODATA_ERROR;
+        return xp;
+    }
+    if (vp.zs<=0) vp.zs = 1;
 
-    for (i=0; i<vp.xs; i++) 
+    for (k=0; k<vp.zs; k++) 
     for (j=0; j<vp.ys; j++)
-    for (k=0; k<vp.zs; k++) {
+    for (i=0; i<vp.xs; i++) {
         cx = vp.xs*vp.ys*k + vp.xs*j + i;
         if (vp.gp[cx]>=cc) {
             rb->xmax = Max(rb->xmax, i);
@@ -1167,39 +1267,36 @@ WSGraph  cut_object(WSGraph vp, int cc, IRBound* rb, int blank)
             rb->zmin = Min(rb->zmin, k);
         }
     }
-
-    if (blank!=0) {
-        rb->xmax += blank;
-        rb->ymax += blank;
-        rb->zmax += blank;
-        rb->xmin -= blank;
-        rb->ymin -= blank;
-        rb->zmin -= blank;
-        rb->xmin = Max(rb->xmin, 0);
-        rb->ymin = Max(rb->ymin, 0);
-        rb->zmin = Max(rb->zmin, 0);
-        rb->zmax = Min(rb->zmax, vp.zs-1);
-    }
-
-    xp.xs = rb->xmax - rb->xmin + 1;
-    xp.ys = rb->ymax - rb->ymin + 1;
-    xp.zs = rb->zmax - rb->zmin + 1;
-    xp = make_WSGraph(xp.xs, xp.ys, xp.zs);
-    if (xp.gp==NULL) {
-        xp.state = JBXL_GRAPH_MEMORY_ERROR;
+    if (rb->xmin>rb->xmax) {        // 対象が無い
+        xp.state = JBXL_GRAPH_NODATA_ERROR;
         return xp;
     }
 
-    for (i=0; i<xp.xs; i++) {
+    if (blank!=0) {
+        rb->xmax = Min((long)rb->xmax + blank, vp.xs-1);
+        rb->ymax = Min((long)rb->ymax + blank, vp.ys-1);
+        rb->zmax = Min((long)rb->zmax + blank, vp.zs-1);
+        rb->xmin = Max((long)rb->xmin - blank, 0);
+        rb->ymin = Max((long)rb->ymin - blank, 0);
+        rb->zmin = Max((long)rb->zmin - blank, 0);
+        if (rb->xmin>rb->xmax || rb->ymin>rb->ymax || rb->zmin>rb->zmax) {
+            xp.state = JBXL_GRAPH_NODATA_ERROR;
+            return xp;
+        }
+    }
+
+    xp = make_WSGraph(rb->xmax - rb->xmin + 1, rb->ymax - rb->ymin + 1, rb->zmax - rb->zmin + 1);
+    if (xp.gp==NULL) return xp;
+
+    for (k=0; k<xp.zs; k++) {
         for (j=0; j<xp.ys; j++) {
-            for (k=0; k<xp.zs; k++) {
+            for (i=0; i<xp.xs; i++) {
                 cx = xp.xs*xp.ys*k + xp.xs*j + i;
                 ax = vp.xs*vp.ys*(k+rb->zmin) + vp.xs*(j+rb->ymin) + (i+rb->xmin);
                 if (vp.gp[ax]>=cc) xp.gp[cx] = vp.gp[ax];
             }
         }
     }
-
     return xp;
 }
 
@@ -1215,6 +1312,8 @@ void  set_around(WSGraph vp, int cc)
 void  set_around(WSGraph vp, int cc)
 {
     int  i, px1, px2;
+
+    if (vp.gp==NULL || vp.xs<=0 || vp.ys<=0) return;
 
     for (i=0; i<vp.xs; i++){
         px1 = i;
@@ -1236,11 +1335,13 @@ WSGraph  zoom_WSGraph(WSGraph vp, int zm, int mode)
 
 グラフィックデータ拡大する．
 
-@param  vp    変換する Word型単純グラフィックデータ．
-@param  zm    倍率．
+@param  vp    変換する Word型単純グラフィックデータ．2Dのみ (先頭のスライス)．
+@param  zm    倍率 (1以上)．
 @param  mode  モード．@b 1: 線形補間拡大，@b その他: 単純拡大
 
 @return 拡大したグラフィックデータ．
+@retval JBXL_GRAPH_NODATA_ERROR @b stateメンバ: vp.gpが NULL
+@retval JBXL_GRAPH_IVDARG_ERROR @b stateメンバ: 倍率または拡大後のサイズが不正
 */
 WSGraph  zoom_WSGraph(WSGraph vp, int zm, int mode)
 {
@@ -1249,17 +1350,17 @@ WSGraph  zoom_WSGraph(WSGraph vp, int zm, int mode)
     sWord ws, wt;
 
     memset(&vx, 0, sizeof(WSGraph));
-    if (zm<1) {
+    if (vp.gp==NULL) {
+        vx.state = JBXL_GRAPH_NODATA_ERROR;
+        return vx;
+    }
+    if (zm<1 || vp.xs<=0 || vp.ys<=0 || vp.xs>INT_MAX/zm || vp.ys>INT_MAX/zm) {
         vx.state = JBXL_GRAPH_IVDARG_ERROR;
         return vx;
     }
 
     vx = make_WSGraph(vp.xs*zm, vp.ys*zm, 1);
-    if (vx.gp==NULL) {
-        memset(&vx, 0, sizeof(WSGraph));
-        vx.state = JBXL_GRAPH_MEMORY_ERROR;
-        return vx;
-    }
+    if (vx.gp==NULL) return vx;
 
     if (mode==1){
         for(j=0; j<vp.ys; j++) {
@@ -1301,40 +1402,46 @@ WSGraph  grab_WSGraph(WSGraph vp, int x1, int y1, int x2, int y2)
 
 WSGraph型データの (x1,y1)-(x2,y2)の矩形部分だけを取り出す．
 
-(x1,y1)-(x2,y2)が元のデータのサイズを越える場合は,元のデータに合わせられる．
+(x1,y1)-(x2,y2)が元のデータのサイズを越える場合は,元のデータに合わせられる（負の座標も含む）．
 
-@param  vp               操作対象グラフィックデータ
+@param  vp               操作対象グラフィックデータ (先頭のスライスを対象とする)
 @param  (x1,y1),(x2,y2)  矩形の対角の座標．
 
 @return 取り出したグラフィックデータ．
+@retval JBXL_GRAPH_NODATA_ERROR @b stateメンバ: vp.gpが NULL
+@retval JBXL_GRAPH_IVDARG_ERROR @b stateメンバ: 矩形が元のデータと重ならない
 */
 WSGraph  grab_WSGraph(WSGraph vp, int x1, int y1, int x2, int y2)
 {
     int  i, j, xs, xe, ys, ye, xsize, ysize;
     WSGraph xp;
 
-    xs = Min(x1, x2);
-    xe = Max(x1, x2);
-    xe = Min(xe, vp.xs-1);
-    ys = Min(y1, y2);
-    ye = Max(y1, y2);
-    ye = Min(ye, vp.ys-1);
+    memset(&xp, 0, sizeof(WSGraph));
+    if (vp.gp==NULL) {
+        xp.state = JBXL_GRAPH_NODATA_ERROR;
+        return xp;
+    }
+
+    xs = Max(Min(x1, x2), 0);
+    xe = Min(Max(x1, x2), vp.xs-1);
+    ys = Max(Min(y1, y2), 0);
+    ye = Min(Max(y1, y2), vp.ys-1);
+    if (xs>xe || ys>ye) {
+        xp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return xp;
+    }
+
     xsize = xe - xs + 1;
     ysize = ye - ys + 1;
 
     xp = make_WSGraph(xsize, ysize, 1);
-    if (xp.gp==NULL) {
-        memset(&xp, 0, sizeof(WSGraph));
-        xp.state = JBXL_GRAPH_MEMORY_ERROR;
-        return xp;
-    }
+    if (xp.gp==NULL) return xp;
 
     for (j=0; j<ysize; j++) {
         for (i=0; i<xsize; i++) {
             Px(xp, i, j) = Px(vp, i+xs, j+ys);
         }
     }
-
     return xp;
 }
 
@@ -1344,7 +1451,9 @@ void  copy_WSGraph(WSGraph src, WSGraph dst)
 
 WSGraph型データのバッファ部をコピーする．とにかくコピーする．できるだけコピーする．
 
-コピー元とコピー先のバッファ部のサイズが合わない場合,コピー結果は保証されない．
+バッファ部の先頭から，小さい方の要素数だけコピーし，コピー先の残りは 0 にする．
+コピー元とコピー先の画像サイズ (xs, ys) が異なる場合，画像としての位置関係は保たれない．
+どちらかの gpが NULL，またはサイズが不正な場合は何もしない．
 
 @param  src  コピー元グラフィックデータ
 @param  dst  コピー先グラフィックデータ
@@ -1353,12 +1462,16 @@ void  copy_WSGraph(WSGraph src, WSGraph dst)
 {
     int  i, ssz, dsz, sz;
 
+    if (src.gp==NULL || dst.gp==NULL) return;
     if (src.zs<=0) src.zs = 1;
     if (dst.zs<=0) dst.zs = 1;
+    if (src.xs<=0 || src.ys<=0 || src.xs>INT_MAX/src.ys || src.xs*src.ys>INT_MAX/src.zs) return;
+    if (dst.xs<=0 || dst.ys<=0 || dst.xs>INT_MAX/dst.ys || dst.xs*dst.ys>INT_MAX/dst.zs) return;
+
     ssz = src.xs*src.ys*src.zs;
     dsz = dst.xs*dst.ys*dst.zs;
     sz  = Min(ssz, dsz);
-    
+
     for (i=0;  i<sz;  i++) dst.gp[i] = src.gp[i];
     for (i=sz; i<dsz; i++) dst.gp[i] = 0;
     return;

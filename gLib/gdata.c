@@ -642,25 +642,24 @@ sWord型単純グラフィックデータ(WSGraph)を int型単純グラフィ�
 
 @param  vp  変換する sWord型単純グラフィックデータ
 @return 変換された int型単純グラフィックデータ(ISGraph)．
+        vp.gpが NULL の場合は stateメンバが JBXL_GRAPH_NODATA_ERROR，
+        サイズが不正な場合やメモリ不足の場合は make_*Graph() のエラーになる．
 */
 ISGraph  W2ISGraph(WSGraph vp)
 {
     int  i;
     ISGraph  ix;
 
-    ix.xs = vp.xs;
-    ix.ys = vp.ys;
-    ix.zs = vp.zs;
-    ix.state = vp.state;
-
-    ix.gp = (int*)malloc(ix.xs*ix.ys*ix.zs*sizeof(int));
-    if (ix.gp==NULL) {
-        memset(&ix, 0, sizeof(ISGraph));
-        ix.state = JBXL_GRAPH_MEMORY_ERROR;
+    memset(&ix, 0, sizeof(ISGraph));
+    if (vp.gp==NULL) {
+        ix.state = JBXL_GRAPH_NODATA_ERROR;
         return ix;
     }
-    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (int)vp.gp[i];
+    ix = make_ISGraph(vp.xs, vp.ys, vp.zs);
+    if (ix.gp==NULL) return ix;
 
+    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (int)vp.gp[i];
+    ix.state = vp.state;
     return ix;
 }
 
@@ -673,25 +672,24 @@ sWord型単純グラフィックデータ(WSGraph)を double型単純グラフ�
 
 @param  vp  変換する sWord型単純グラフィックデータ
 @return 変換された double型単純グラフィックデータ(FSGraph)．
+        vp.gpが NULL の場合は stateメンバが JBXL_GRAPH_NODATA_ERROR，
+        サイズが不正な場合やメモリ不足の場合は make_*Graph() のエラーになる．
 */
 FSGraph  W2FSGraph(WSGraph vp)
 {
     int  i;
     FSGraph  ix;
 
-    ix.xs = vp.xs;
-    ix.ys = vp.ys;
-    ix.zs = vp.zs;
-    ix.state = vp.state;
-
-    ix.gp = (double*)malloc(ix.xs*ix.ys*ix.zs*sizeof(double));
-    if (ix.gp==NULL) {
-        memset(&ix, 0, sizeof(FSGraph));
-        ix.state = JBXL_GRAPH_MEMORY_ERROR;
+    memset(&ix, 0, sizeof(FSGraph));
+    if (vp.gp==NULL) {
+        ix.state = JBXL_GRAPH_NODATA_ERROR;
         return ix;
     }
-    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i]=(double)vp.gp[i];
+    ix = make_FSGraph(vp.xs, vp.ys, vp.zs);
+    if (ix.gp==NULL) return ix;
 
+    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (double)vp.gp[i];
+    ix.state = vp.state;
     return ix;
 }
 
@@ -704,25 +702,24 @@ uByte型単純グラフィックデータ(ISGraph)を sWord型単純グラフィ
 
 @param  vp  変換する int型単純グラフィックデータ
 @return 変換された sWord型単純グラフィックデータ(WSGraph)．
+        vp.gpが NULL の場合は stateメンバが JBXL_GRAPH_NODATA_ERROR，
+        サイズが不正な場合やメモリ不足の場合は make_*Graph() のエラーになる．
 */
 WSGraph  B2WSGraph(BSGraph vp)
 {
     int  i;
     WSGraph  ix;
 
-    ix.xs = vp.xs;
-    ix.ys = vp.ys;
-    ix.zs = vp.zs;
-    ix.state = vp.state;
-
-    ix.gp = (sWord*)malloc(ix.xs*ix.ys*ix.zs*sizeof(sWord));
-    if (ix.gp==NULL) {
-        memset(&ix, 0, sizeof(WSGraph));
-        ix.state = JBXL_GRAPH_MEMORY_ERROR;
+    memset(&ix, 0, sizeof(WSGraph));
+    if (vp.gp==NULL) {
+        ix.state = JBXL_GRAPH_NODATA_ERROR;
         return ix;
     }
-    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (sWord)vp.gp[i];
+    ix = make_WSGraph(vp.xs, vp.ys, vp.zs);
+    if (ix.gp==NULL) return ix;
 
+    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (sWord)vp.gp[i];
+    ix.state = vp.state;
     return ix;
 }
 
@@ -735,25 +732,24 @@ int型単純グラフィックデータ(ISGraph)を sWord型単純グラフィ�
 
 @param  vp   変換する int型単純グラフィックデータ
 @return 変換された sWord型単純グラフィックデータ(WSGraph)．
+        vp.gpが NULL の場合は stateメンバが JBXL_GRAPH_NODATA_ERROR，
+        サイズが不正な場合やメモリ不足の場合は make_*Graph() のエラーになる．
 */
 WSGraph  I2WSGraph(ISGraph vp)
 {
     int  i;
     WSGraph  ix;
 
-    ix.xs = vp.xs;
-    ix.ys = vp.ys;
-    ix.zs = vp.zs;
-    ix.state = vp.state;
-
-    ix.gp = (sWord*)malloc(ix.xs*ix.ys*ix.zs*sizeof(sWord));
-    if (ix.gp==NULL) {
-        memset(&ix, 0, sizeof(WSGraph));
-        ix.state = JBXL_GRAPH_MEMORY_ERROR;
+    memset(&ix, 0, sizeof(WSGraph));
+    if (vp.gp==NULL) {
+        ix.state = JBXL_GRAPH_NODATA_ERROR;
         return ix;
     }
-    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (sWord)vp.gp[i];
+    ix = make_WSGraph(vp.xs, vp.ys, vp.zs);
+    if (ix.gp==NULL) return ix;
 
+    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (sWord)vp.gp[i];
+    ix.state = vp.state;
     return ix;
 }
 
@@ -766,25 +762,24 @@ double型単純グラフィックデータ(FSGraph)を sWord型単純グラフ�
 
 @param  vp  変換する double型単純グラフィックデータ
 @return 変換された sWord型単純グラフィックデータ(WSGraph)．
+        vp.gpが NULL の場合は stateメンバが JBXL_GRAPH_NODATA_ERROR，
+        サイズが不正な場合やメモリ不足の場合は make_*Graph() のエラーになる．
 */
 WSGraph  F2WSGraph(FSGraph vp)
 {
     int  i;
-    WSGraph ix;
+    WSGraph  ix;
 
-    ix.xs = vp.xs;
-    ix.ys = vp.ys;
-    ix.zs = vp.zs;
-    ix.state = vp.state;
-
-    ix.gp = (sWord*)malloc(ix.xs*ix.ys*ix.zs*sizeof(sWord));
-    if (ix.gp==NULL) {
-        memset(&ix, 0, sizeof(WSGraph));
-        ix.state = JBXL_GRAPH_MEMORY_ERROR;
+    memset(&ix, 0, sizeof(WSGraph));
+    if (vp.gp==NULL) {
+        ix.state = JBXL_GRAPH_NODATA_ERROR;
         return ix;
     }
-    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (sWord)vp.gp[i];
+    ix = make_WSGraph(vp.xs, vp.ys, vp.zs);
+    if (ix.gp==NULL) return ix;
 
+    for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (sWord)vp.gp[i];
+    ix.state = vp.state;
     return ix;
 }
 
@@ -797,18 +792,24 @@ vector型単純グラフィックデータ(VSGraph)を double型単純グラフ�
 
 @param  vp   変換する vector型単純グラフィックデータ
 @return 変換された double型単純グラフィックデータ(FSGraph)．
+        vp.gpが NULL の場合は stateメンバが JBXL_GRAPH_NODATA_ERROR，
+        サイズが不正な場合やメモリ不足の場合は make_*Graph() のエラーになる．
 */
 FSGraph  V2FSGraph(VSGraph vp)
 {
     int  i;
     FSGraph ix;
 
+    memset(&ix, 0, sizeof(FSGraph));
+    if (vp.gp==NULL) {
+        ix.state = JBXL_GRAPH_NODATA_ERROR;
+        return ix;
+    }
     ix = make_FSGraph(vp.xs, vp.ys, vp.zs);
     if (ix.gp==NULL) return ix;
 
     for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = vp.gp[i].n;
     ix.state = vp.state;
-
     return ix;
 }
 
@@ -820,18 +821,24 @@ vector型単純グラフィックデータ(VSGraph)を sWord型単純グラフ�
 
 @param  vp   変換する vector型単純グラフィックデータ
 @return 変換された sWord型単純グラフィックデータ(WSGraph)．
+        vp.gpが NULL の場合は stateメンバが JBXL_GRAPH_NODATA_ERROR，
+        サイズが不正な場合やメモリ不足の場合は make_*Graph() のエラーになる．
 */
 WSGraph  V2WSGraph(VSGraph vp)
 {
     int  i;
-    WSGraph  ix;
+    WSGraph ix;
 
+    memset(&ix, 0, sizeof(WSGraph));
+    if (vp.gp==NULL) {
+        ix.state = JBXL_GRAPH_NODATA_ERROR;
+        return ix;
+    }
     ix = make_WSGraph(vp.xs, vp.ys, vp.zs);
     if (ix.gp==NULL) return ix;
 
     for (i=0; i<ix.xs*ix.ys*ix.zs; i++) ix.gp[i] = (sWord)vp.gp[i].n;
     ix.state = vp.state;
-
     return ix;
 }
 

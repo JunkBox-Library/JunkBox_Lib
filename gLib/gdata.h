@@ -13,6 +13,7 @@
 
 
 #include "gheader.h"
+#include  "jbxl_state.h"     // free_*Graph() などのマクロが JBXL_NORMAL を使う
 #include "matrix.h"
 
 
@@ -132,6 +133,8 @@ typedef struct {
 } DRBound;
 
 
+// 以下はプロセス全体で共有する設定値．read_wsg_file() などのファイル入出力が読み書きする．
+// 複数のスレッドから同時に画像ファイルを読み書きする場合は，呼び出し側で排他すること．
 extern  int     ZeroBase;
 extern  double  RZxy;
 extern  int     ChkRZxy;

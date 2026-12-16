@@ -11,13 +11,15 @@
 #include "graph.h"
 
 
-extern double  X_Dx;        ///< ワールド座標系の x成分1ドットに対するスクリーン座標系のドット数．
-extern double  X_Dy;        ///< ワールド座標系の y成分1ドットに対するスクリーン座標系のドット数．
-extern double  X_Wx;        ///< スクリーン座標系の原点に対するワールド座標系の x成分．
-extern double  X_Wy;        ///< スクリーン座標系の原点に対するワールド座標系の y成分．
+// 以下の座標系とペンの状態はスレッドごとに持つ (JBXL_THREAD_LOCAL)．
+// setWindow(), wMove() などは同じスレッドの中でだけ有効．
+extern JBXL_THREAD_LOCAL double  X_Dx;        ///< ワールド座標系の x成分1ドットに対するスクリーン座標系のドット数．
+extern JBXL_THREAD_LOCAL double  X_Dy;        ///< ワールド座標系の y成分1ドットに対するスクリーン座標系のドット数．
+extern JBXL_THREAD_LOCAL double  X_Wx;        ///< スクリーン座標系の原点に対するワールド座標系の x成分．
+extern JBXL_THREAD_LOCAL double  X_Wy;        ///< スクリーン座標系の原点に対するワールド座標系の y成分．
 
-extern double  X_Now;       ///< ペンの現地点の x成分(ワールド座標系)
-extern double  Y_Now;       ///< ペンの現地点の y成分(ワールド座標系)
+extern JBXL_THREAD_LOCAL double  X_Now;       ///< ペンの現地点の x成分(ワールド座標系)
+extern JBXL_THREAD_LOCAL double  Y_Now;       ///< ペンの現地点の y成分(ワールド座標系)
 
 void  setWindow(WSGraph vp, double x1, double y1, double x2, double y2);
 void  wSetPixel(WSGraph vp, double x1, double y1, int cc);

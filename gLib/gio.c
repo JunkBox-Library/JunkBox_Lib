@@ -77,6 +77,119 @@ static int read_cmn_block(FILE* fp, uByte** block, unsigned int size)
 }
 
 
+// 画素数 xs*ys*zs が int に収まり，sWord の配列として確保できるサイズかを確認する．
+static int cmn_pixel_count(int xs, int ys, int zs, int* count)
+{
+    if (xs<=0 || ys<=0 || zs<=0 || xs>INT_MAX/ys || xs*ys>INT_MAX/zs) return FALSE;
+    if ((size_t)(xs*ys*zs)>SIZE_MAX/sizeof(sWord)) return FALSE;
+    *count = xs*ys*zs;
+    return TRUE;
+}
+
+
+// 1画素 (depth+7)/8 バイトの画素データから index 番目の画素値を取り出す．
+// depth==16 はホストのバイト順（読み込み関数が変換済み），
+// それ以外の複数バイト画素はファイル上のビッグエンディアンのままとみなす．
+static int64_t cmn_pixel_value(const uByte* data, size_t index, int depth)
+{
+    if (depth==16) {
+        sWord value;
+        memcpy(&value, data+index*2, sizeof(value));
+        return value;
+    }
+    int bytes = (depth+7)/8;
+    const uByte* ptr = data + index*bytes;
+    uint64_t value = 0;
+    for (int i=0; i<bytes; i++) value = (value<<8)|ptr[i];
+    return (int64_t)value;
+}
+
+
+// 読み込んだ共通ヘッダ hd を WSGraph に変換する．hd の領域は成否に関わらず解放する．
+// 画像寸法・画素深度から計算したデータ長が lsize 以下であることを確認する．
+// rb!=NULL なら境界データを返す（HAS_RBOUND が無ければ画像全体）．
+static WSGraph cmn_to_wsgraph(CmnHead* hd, IRBound* rb)
+{
+    WSGraph gr;
+    int  count;
+
+    memset(&gr, 0, sizeof(WSGraph));
+
+    int xs = hd->xsize;
+    int ys = hd->ysize;
+    int zs = Max(hd->zsize, 1);
+    CmnHead size = *hd;
+    size.zsize = zs;
+    unsigned int need = cmn_image_data_size(&size);
+    if (hd->depth<=0 || hd->depth>32 || !cmn_pixel_count(xs, ys, zs, &count) ||
+        need==0 || hd->grptr==NULL || hd->lsize<need) {
+        free_CmnHead(hd);
+        gr.state = JBXL_GRAPH_HEADER_ERROR;
+        return gr;
+    }
+
+    if (hd->depth==16) {
+        gr.gp = (sWord*)hd->grptr;
+        hd->grptr = NULL;
+    }
+    else {
+        gr.gp = (sWord*)malloc((size_t)count*sizeof(sWord));
+        if (gr.gp==NULL) {
+            free_CmnHead(hd);
+            gr.state = JBXL_GRAPH_MEMORY_ERROR;
+            return gr;
+        }
+        // SUN RASTER の 24/32bit (BGR/XBGR) は 3色の平均で濃淡に変換する．
+        int color = (hd->kind&0x00ff)==RAS_DATA && (hd->depth==24 || hd->depth==32);
+        for (int i=0; i<count; i++) {
+            if (color) {
+                const uByte* px = hd->grptr + (size_t)i*(hd->depth/8) + (hd->depth==32);
+                gr.gp[i] = (sWord)((px[0] + px[1] + px[2])/3);
+            }
+            else {
+                int64_t value = cmn_pixel_value(hd->grptr, i, hd->depth);
+                if (hd->depth>16) value >>= hd->depth - 15;     // 上位 15bit
+                gr.gp[i] = (sWord)value;
+            }
+        }
+    }
+
+    gr.xs = xs;
+    gr.ys = ys;
+    gr.zs = zs;
+    gr.state = JBXL_NORMAL;
+
+    if (rb!=NULL) {
+        rb->xmin = rb->ymin = rb->zmin = 0;
+        rb->xmax = xs - 1;
+        rb->ymax = ys - 1;
+        rb->zmax = zs - 1;
+    }
+
+    if (hd->buf!=NULL && hd->bsize>=sizeof(CTHead) && checkBit(hd->kind, CT_DATA)) {
+        CTHead chd;
+        memcpy(&chd, hd->buf, sizeof(CTHead));
+        if (rb!=NULL && checkBit(hd->kind, HAS_RBOUND)) {
+            rb->xmin = chd.cutleft;
+            rb->xmax = chd.cutright;
+            rb->ymin = chd.cutup;
+            rb->ymax = chd.cutdown;
+            rb->zmin = chd.ctmin;
+            rb->zmax = chd.ctmax;
+        }
+        if (chd.anydata[1]!=0 && (chd.anydata[1]==RZXY_RATE || checkBit(hd->kind, HAS_RZXY))) {
+            double rzm = (double)chd.anydata[0]/chd.anydata[1];
+            if (rzm<1.0 && rzm>0.1) set_RZxy(rzm);
+        }
+        if (chd.anydata[2]!=0 && checkBit(hd->kind, HAS_BASE)) {
+            ZeroBase = chd.anydata[2];
+        }
+    }
+    free_CmnHead(hd);
+    return gr;
+}
+
+
 ///////////////////////////////////////////////////////////////////////////////
 // ファイル名によるI/Oサポート
 
@@ -92,35 +205,34 @@ int  write_wsg_file(const char* fname, WSGraph gr)
 @param  gr                 保存するグラフィックデータ．
 
 @retval 0                  正常終了．
+@retval JBXL_GRAPH_IVDARG_ERROR fnameが NULL，または画像サイズが不正
+@retval JBXL_GRAPH_NODATA_ERROR gr.gpが NULL
 @retval JBXL_GRAPH_OPFILE_ERROR ファイルオープンエラー
 @retval JBXL_GRAPH_MEMORY_ERROR メモリエラー
+@retval JBXL_FILE_WRITE_ERROR   書き込みエラー
 */
 int  write_wsg_file(const char* fname, WSGraph gr)
 {
     CmnHead hd;
-    unsigned int  i;
 
+    if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (gr.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+
+    init_CmnHead(&hd);
     hd.xsize = gr.xs;
     hd.ysize = gr.ys;
-    hd.zsize = gr.zs;
+    hd.zsize = Max(gr.zs, 1);
     hd.depth = 16;
     hd.grptr = (uByte*)gr.gp;
-    hd.kind  = CT_3DM;
+    hd.kind  = hd.zsize>1 ? CT_3DM : CT_DATA;
+    hd.lsize = cmn_image_data_size(&hd);
+    if (hd.lsize==0) return JBXL_GRAPH_IVDARG_ERROR;
 
-    if (hd.zsize<=1){
-        hd.zsize = 1;
-        hd.kind  = CT_DATA;
-    }
-    hd.lsize = (hd.depth+7)/8*hd.zsize*hd.ysize*hd.zsize;
     hd.bsize = sizeof(CTHead);
-    hd.buf   = (uByte*)malloc(hd.bsize);
-    if (hd.buf==NULL) {
-        //fprintf(stderr, "WRITE_FILE: no more memory!! %d\n", hd.bsize);
-        return JBXL_GRAPH_MEMORY_ERROR;
-    }
-    for (i=0; i<hd.bsize; i++) *(hd.buf+i) = (sByte)0;
-    int ret = write_ct_file(fname, &hd);
+    hd.buf   = (uByte*)calloc(1, hd.bsize);
+    if (hd.buf==NULL) return JBXL_GRAPH_MEMORY_ERROR;
 
+    int ret = write_ct_file(fname, &hd);
     free(hd.buf);
     return ret;
 }
@@ -131,45 +243,38 @@ int  write_ras_file(const char* fname, WSGraph gr)
 
 グラフィックデータ grを SUN RASTER形式でファイルに書き出す．モノクロ, 256階調．
 
+2D 画像のみ．画素値は最大値(255以上)で 256階調に正規化される．
+
 @param  fname  保存する際のファイル名．
 @param  gr     保存するグラフィックデータ．
 
 @retval 0      正常終了．
+@retval JBXL_GRAPH_HEADER_ERROR 3D データ (gr.zs>1)
+@retval JBXL_GRAPH_IVDARG_ERROR fnameが NULL，または画像サイズが不正
+@retval JBXL_GRAPH_NODATA_ERROR gr.gpが NULL
 @retval JBXL_GRAPH_OPFILE_ERROR ファイルオープンエラー
 @retval JBXL_GRAPH_MEMORY_ERROR メモリエラー
+@retval JBXL_FILE_WRITE_ERROR   書き込みエラー
 */
 int  write_ras_file(const char* fname, WSGraph gr)
 {
     CmnHead hd;
 
+    if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (gr.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (gr.zs>1) return JBXL_GRAPH_HEADER_ERROR;      // 3D SunRaster is not supported
+
     init_CmnHead(&hd);
     hd.xsize = gr.xs;
     hd.ysize = gr.ys;
-    hd.zsize = gr.zs;
+    hd.zsize = 1;
     hd.depth = 16;
+    hd.kind  = CT_DATA;
     hd.grptr = (uByte*)gr.gp;
+    hd.lsize = cmn_image_data_size(&hd);
+    if (hd.lsize==0) return JBXL_GRAPH_IVDARG_ERROR;
 
-    if (hd.zsize>1) {
-        //fprintf(stderr,"WRITE_RAS_FILE: 3D SunRaster is not supported!!\n");
-        return JBXL_GRAPH_HEADER_ERROR;
-    }
-    else {
-        hd.zsize = Max(hd.zsize, 1);
-        hd.kind  = CT_DATA;
-        hd.lsize = (hd.depth+7)/8*hd.xsize*hd.ysize*hd.zsize;
-        hd.bsize = sizeof(CTHead);
-        hd.buf   = (uByte*)malloc(hd.bsize);
-        if (hd.buf==NULL) {
-            //fprintf(stderr,"WRITE_RAS_FILE: no more memory!! %d\n", hd.bsize);
-            return JBXL_GRAPH_MEMORY_ERROR;
-        }
-        memset(hd.buf, 0, hd.bsize);
-    }
-
-    int ret = write_ras_file_obit(fname, &hd, 8);
-
-    free(hd.buf);
-    return ret;
+    return write_ras_file_obit(fname, &hd, 8);
 }
 
 
@@ -177,8 +282,8 @@ int  write_ras_file(const char* fname, WSGraph gr)
 int  write_file_rb(const char* fname, WSGraph gr, IRBound rb)
 
 グラフィックデータgrを 境界データ付き CTファイルとして書き出す．
-- gr.zs<=1 なら CT_DATAとして保存される．
-- gr.zs >1 なら CT_3DM として保存される．
+- 境界データは共通ヘッダの種別 (HAS_RBOUND) で識別するため，gr.zs<=1 でも CT_3DM として保存される．
+- 境界データは CTヘッダの sWord 領域に保存されるため，-32768〜32767 の範囲で保存される．
 - RZxy!=1.0 ならヘッダにその情報が埋め込まれる．
 
 @param  *fname  保存する際のファイル名．
@@ -186,35 +291,34 @@ int  write_file_rb(const char* fname, WSGraph gr, IRBound rb)
 @param  rb      保存する境界データ．
 
 @retval 0       正常終了．
+@retval JBXL_GRAPH_IVDARG_ERROR fnameが NULL，または画像サイズが不正
+@retval JBXL_GRAPH_NODATA_ERROR gr.gpが NULL
 @retval JBXL_GRAPH_OPFILE_ERROR ファイルオープンエラー
 @retval JBXL_GRAPH_MEMORY_ERROR メモリエラー
+@retval JBXL_FILE_WRITE_ERROR   書き込みエラー
 */
 int  write_file_rb(const char* fname, WSGraph gr, IRBound rb)
 {
     CmnHead hd;
     CTHead* chd;
-    unsigned int  i;
+
+    if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (gr.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
 
     init_CmnHead(&hd);
     hd.xsize = gr.xs;
     hd.ysize = gr.ys;
-    hd.zsize = gr.zs;
+    hd.zsize = Max(gr.zs, 1);
     hd.depth = 16;
     hd.grptr = (uByte*)gr.gp;
+    // 境界データは共通ヘッダの種別でしか識別できないため，2D でも CT_3DM で保存する．
     hd.kind  = CT_3DM | HAS_RBOUND;
+    hd.lsize = cmn_image_data_size(&hd);
+    if (hd.lsize==0) return JBXL_GRAPH_IVDARG_ERROR;
 
-    if (hd.zsize<=0) {
-        hd.zsize = 1;
-        hd.kind  = CT_DATA | HAS_RBOUND;
-    }
-    hd.lsize = (hd.depth+7)/8*hd.zsize*hd.ysize*hd.zsize;
     hd.bsize = sizeof(CTHead);
-    hd.buf   = (uByte*)malloc(hd.bsize);
-    if (hd.buf==NULL) {
-        //fprintf(stderr, "WRITE_FILE_RB: no more memory!! %d\n", hd.bsize);
-        return JBXL_GRAPH_MEMORY_ERROR;
-    }
-    for (i=0; i<hd.bsize; i++) *(hd.buf+i) = (sByte)0;
+    hd.buf   = (uByte*)calloc(1, hd.bsize);
+    if (hd.buf==NULL) return JBXL_GRAPH_MEMORY_ERROR;
 
     chd = (CTHead*)hd.buf;
     chd->cutleft  = rb.xmin;
@@ -224,19 +328,8 @@ int  write_file_rb(const char* fname, WSGraph gr, IRBound rb)
     chd->ctmin    = rb.zmin;
     chd->ctmax    = rb.zmax;
 
-    if (RZxy!=1.0 && RZxy<RZXY_RATE && chk_RZxy()) {
-        chd->anydata[0] = (sWord)(RZxy*RZXY_RATE);
-        chd->anydata[1] = (sWord)RZXY_RATE;
-        hd.kind        |= HAS_RZXY;
-    }       
-            
-    if (ZeroBase!=0) {
-        chd->anydata[2] = (sWord)ZeroBase;
-        hd.kind        |= HAS_BASE;
-    }   
-
+    // RZxy, ZeroBase は write_ct_file() が埋め込む．
     int ret = write_ct_file(fname, &hd);
-
     free(hd.buf);
     return ret;
 }
@@ -247,9 +340,15 @@ WSGraph  read_wsg_file(const char* fname)
 
 グラフィックファイルを読み込む．
 
-サポートしているデータ形式は, 
-@b COMMON, @b CT_DATA, @b CT_3DM, @b RAS_DATA, @b USERSET_DATA, @b ANY_DATA @n
-ただし,ANY_DATAは hd->bufと hd->bsizeのみ有効．
+サポートしているデータ形式は read_xxx_file() と同じ (@b COMMON, @b CT_DATA, @b CT_3DM, @b RAS_DATA)．@n
+境界データ付き (HAS_RBOUND) の場合は，境界データが ExRBound に入る．
+
+画像寸法と画素深度 (1〜32bit) から計算したデータ長がデータ部の長さ以下であることを確認する．
+画素は次のように sWord に変換される．
+- 8bit以下: 1画素 1バイトの値．
+- 9〜16bit: 16bit はそのまま．9〜15bit は 2バイトのビッグエンディアン値．
+- 17bit以上: 1画素 (depth+7)/8 バイトのビッグエンディアン値の上位 15bit．
+  ただし SUN RASTER の 24/32bit は BGR 3色の平均値．
 
 @param  fname  読み込むを行うファイル名．
 
@@ -257,81 +356,25 @@ WSGraph  read_wsg_file(const char* fname)
 @retval NULL @b gpメンバ: エラー
         JBXL_GRAPH_OPFILE_ERROR @b stateメンバ: ファイルオープンエラー
         JBXL_GRAPH_MEMORY_ERROR @b stateメンバ: メモリエラー
+        JBXL_GRAPH_HEADER_ERROR @b stateメンバ: ヘッダまたはデータ長が不正
+        その他の負数 @b stateメンバ: read_xxx_file() のエラー
 */
 WSGraph  read_wsg_file(const char* fname)
 {
     WSGraph  gr;
     CmnHead  hd;
-    int  i, xs, ys, zs;
-    double rzm;
-    sWord* rz;
-
-    memset(&gr, 0, sizeof(WSGraph));
 
     hd = read_xxx_file(fname);
     if (hd.kind==HEADER_NONE) {
-        //fprintf(stderr,"READ_FILE: read file %s open error!!\n",fname);
-        gr.state = JBXL_GRAPH_HEADER_ERROR;
+        memset(&gr, 0, sizeof(WSGraph));
+        gr.state = hd.xsize<0 ? hd.xsize : JBXL_GRAPH_HEADER_ERROR;
+        free_CmnHead(&hd);
         return gr;
     }
 
-    if (checkBit(hd.kind, HAS_RBOUND)) {
-        //fprintf(stderr,"read_wsg_file: this file %s has RBound data.\n",fname);
-        //fprintf(stderr,"read_wsg_file: I call read_wsg_file_rb() function.\n");
-        //fprintf(stderr,"read_wsg_file: RBound data is in ExRBound.\n");
-        gr = read_wsg_file_rb(fname, &ExRBound);
-        return gr;
-    }
-    
-    xs = hd.xsize;
-    ys = hd.ysize;
-    zs = Max(hd.zsize, 1);
-
-    if (hd.depth==16){
-        gr.gp = (sWord*)hd.grptr;
-    }
-    else if (hd.depth<16){
-        gr.gp = (sWord*)malloc(xs*ys*zs*sizeof(sWord));
-        if (gr.gp==NULL) {
-            //fprintf(stderr,"READ_FILE: no more memory! %d\n",xs*ys*zs*sizeof(sWord));
-            free_CmnHead(&hd);
-            gr.state = JBXL_GRAPH_MEMORY_ERROR;
-            return gr;
-        }
-        for (i=0; i<xs*ys*zs; i++) gr.gp[i] = (uByte)hd.grptr[i];
-        free(hd.grptr);
-    }
-    else if (hd.depth>16){
-        gr.gp = (sWord*)malloc(xs*ys*zs*sizeof(sWord));
-        if (gr.gp==NULL) {
-            //fprintf(stderr,"READ_FILE: no more memory! %d\n",xs*ys*zs*sizeof(sWord));
-            free_CmnHead(&hd);
-            gr.state = JBXL_GRAPH_MEMORY_ERROR;
-            return gr;
-        }
-        for (i=0;i<xs*ys*zs;i++) gr.gp[i]=(sWord)((uByte)hd.grptr[i]>>(hd.depth-15));
-        free(hd.grptr);
-    }
-
-    gr.xs = xs;
-    gr.ys = ys;
-    gr.zs = zs;
-    gr.state = JBXL_NORMAL;
-
-    if (hd.bsize>0 && checkBit(hd.kind, CT_DATA)) {
-        rz  = (sWord*)hd.buf;
-        if (rz[9]==RZXY_RATE || checkBit(hd.kind, HAS_RZXY)) {
-            rzm = (double)(rz[8])/rz[9];
-            if (rzm<1.0 && rzm>0.1) set_RZxy(rzm);
-            //else fprintf(stderr,"READ_FILE: RZxy = %f ?????\n",rzm);
-        }
-        if (rz[10]!=0 && checkBit(hd.kind, HAS_BASE)) {
-            ZeroBase = rz[10];
-        }
-    }
-    free(hd.buf);
-
-    return  gr;
+    // 境界データ付きの場合，境界データは ExRBound に入る．
+    if (checkBit(hd.kind, HAS_RBOUND)) return cmn_to_wsgraph(&hd, &ExRBound);
+    return cmn_to_wsgraph(&hd, NULL);
 }
 
 
@@ -339,6 +382,9 @@ WSGraph  read_wsg_file(const char* fname)
 WSGraph  read_ras_file(const char* fn)
 
 SUN RASTER型グラフィックファイルを読み込む．
+
+8, 16, 24, 32bit に対応する．画素の変換は read_wsg_file() と同じ
+（24/32bit は BGR 3色の平均値）．
 
 @param  fn  読み込むを行う SUN RASTERのファイル名．
 
@@ -350,7 +396,6 @@ SUN RASTER型グラフィックファイルを読み込む．
 */
 WSGraph  read_ras_file(const char* fn)
 {
-    int  i, sz;
     FILE *fp;
     CmnHead hd;
     WSGraph gd;
@@ -358,7 +403,6 @@ WSGraph  read_ras_file(const char* fn)
     memset(&gd, 0, sizeof(WSGraph));
 
     if (fn==NULL || (fp=fopen(fn,"rb"))==NULL) {
-        //fprintf(stderr,"READ_RAS_FILE: read file open error!! %s\n",fn);
         gd.state = JBXL_GRAPH_OPFILE_ERROR;
         return gd;
     }
@@ -370,25 +414,7 @@ WSGraph  read_ras_file(const char* fn)
         free_CmnHead(&hd);
         return gd;
     }
-
-    gd.xs = hd.xsize;
-    gd.ys = hd.ysize;
-    gd.zs = 1;
-
-    sz  = gd.xs*gd.ys*gd.zs;
-    gd.gp = (sWord*)malloc(sz*sizeof(sWord));
-    if (gd.gp==NULL) {
-        //fprintf(stderr,"READ_RAS_FILE: no more memory!! %d\n", sz);
-        free_CmnHead(&hd);
-        memset(&gd, 0, sizeof(WSGraph));
-        gd.state = JBXL_GRAPH_MEMORY_ERROR;
-        return gd;
-    }
-    for (i=0; i<sz; i++) gd.gp[i] = (uByte)hd.grptr[i];
-    free_CmnHead(&hd);
-
-    gd.state = JBXL_NORMAL;
-    return gd;
+    return cmn_to_wsgraph(&hd, NULL);
 }
 
 
@@ -397,97 +423,35 @@ WSGraph  read_wsg_file_rb(const char* fname, IRBound* rb)
 
 境界データ付きとして,グラフィックファイルを読み込む．
 
-サポートしているデータ形式は, 
-@b COMMON, @b CT_DATA, @b CT_3DM, @b RAS_DATA, @b USERSET_DATA, @b ANY_DATA @n
-ただし, ANY_DATAは hd->bufと hd->bsizeのみ有効．
+サポートしているデータ形式と画素の変換は read_wsg_file() と同じ．@n
+境界データを持たないファイルでは，rb に画像全体の範囲が入る．
 
 @param  fname  読み込むを行うファイル名．
-@param  rb     設定しない．境界データが入る．
+@param  rb     設定しない．境界データが入る．NULL なら境界データは返さない．
 
 @return 読み込んだグラフィックデータ．
 @retval NULL @b gpメンバ: エラー
         JBXL_GRAPH_OPFILE_ERROR @b stateメンバ: ファイルオープンエラー
         JBXL_GRAPH_MEMORY_ERROR @b stateメンバ: メモリエラー
+        JBXL_GRAPH_HEADER_ERROR @b stateメンバ: ヘッダまたはデータ長が不正
+        その他の負数 @b stateメンバ: read_xxx_file() のエラー
 */
 WSGraph  read_wsg_file_rb(const char* fname, IRBound* rb)
 {
-    int  i, xs, ys, zs;
-    double  rzm;
     WSGraph  gr;
     CmnHead  hd;
-    CTHead*  chd;
-    sWord* rz;
-  
-    memset(&gr, 0, sizeof(WSGraph));
+    IRBound  dummy;
+
+    if (rb==NULL) rb = &dummy;
 
     hd = read_xxx_file(fname);
     if (hd.kind==HEADER_NONE) {
-        //fprintf(stderr,"READ_FILE_RB: read file %s open error!!\n",fname);
-        //fprintf(stderr,"\n");
-        gr.state = JBXL_GRAPH_OPFILE_ERROR;
+        memset(&gr, 0, sizeof(WSGraph));
+        gr.state = hd.xsize<0 ? hd.xsize : JBXL_GRAPH_HEADER_ERROR;
+        free_CmnHead(&hd);
         return gr;
     }
-    
-    xs = hd.xsize;
-    ys = hd.ysize;
-    zs = Max(hd.zsize, 1);
-    rb->xmin = rb->ymin = rb->zmin = 0;
-    rb->xmax = xs - 1;
-    rb->ymax = ys - 1;
-    rb->zmax = zs - 1;
-
-    if (hd.depth==16){
-        gr.gp = (sWord*)hd.grptr;
-    }
-    else if (hd.depth<16){
-        gr.gp = (sWord*)malloc(xs*ys*zs*sizeof(sWord));
-        if (gr.gp==NULL) {
-            //fprintf(stderr,"READ_FILE_RB: no more memory! %d\n",xs*ys*zs*sizeof(sWord));
-            gr.state = JBXL_GRAPH_MEMORY_ERROR;
-            return gr;
-        }
-        for (i=0; i<xs*ys*zs; i++) gr.gp[i] = (uByte)hd.grptr[i];
-        free(hd.grptr);
-    }
-    else if (hd.depth>16){
-        gr.gp = (sWord*)malloc(xs*ys*zs*sizeof(sWord));
-        if (gr.gp==NULL) { 
-            //fprintf(stderr,"READ_FILE_RB: no more miemory! %d\n",xs*ys*zs*sizeof(sWord));
-            gr.state = JBXL_GRAPH_MEMORY_ERROR;
-            return gr;
-        }
-        for (i=0;i<xs*ys*zs;i++) gr.gp[i]=(sWord)((uByte)hd.grptr[i]>>(hd.depth-15));
-        free(hd.grptr);
-    }
-
-    gr.xs = xs;
-    gr.ys = ys;
-    gr.zs = zs;
-
-    if (hd.bsize>0 && checkBit(hd.kind, CT_DATA)) {
-        if (checkBit(hd.kind, HAS_RBOUND)) {
-            chd = (CTHead*)hd.buf;
-            rb->xmin = chd->cutleft;
-            rb->xmax = chd->cutright;
-            rb->ymin = chd->cutup;
-            rb->ymax = chd->cutdown;
-            rb->zmin = chd->ctmin;
-            rb->zmax = chd->ctmax;
-        }
-        rz  = (sWord*)hd.buf;
-        if (rz[9]==RZXY_RATE || checkBit(hd.kind, HAS_RZXY)) {
-            rzm = (double)(rz[8])/rz[9];
-            if (rzm<1.0 && rzm>0.1) set_RZxy(rzm);
-            //else fprintf(stderr,"READ_FILE_RB: RZxy = %f ?????\n",rzm);
-        }
-        if (rz[10]!=0 && checkBit(hd.kind, HAS_BASE)) {
-            ZeroBase = rz[10];
-        }
-    }
-    free(hd.buf);
-
-    gr.state = JBXL_NORMAL;
-    return gr;
+    return cmn_to_wsgraph(&hd, rb);
 }
 
 
@@ -498,116 +462,125 @@ WSGraph  read_wsg_file_rb(const char* fname, IRBound* rb)
 /**
 int  write_ras_file_obit(const char* fn, CmnHead* hd, int obit)
 
-色々な画像データをSUN RASTER型式でファイルに保存する．
+色々な画像データをSUN RASTER型式でファイルに保存する．2D (先頭の 1スライス) のみ．
+
+- 16bit の CT等のデータ (kind が RAS_DATA 以外) は obit で指定したビット数に変換する．
+  obit==8 なら最大値 (255以上) で 256階調に正規化し，それ以外なら 24bit で保存する．
+- それ以外は 8, 16, 24, 32bit のデータをそのまま保存する (obitは無視)．
+  16bit 画素はホストのバイト順とみなし，ネットワークバイト順で保存する．
+- ラスタ型は通常 RT_STANDARD (24/32bit は BGR の並び)．kind が RAS_DATA で hd->buf に SUN RASTER のヘッダ
+  (read_ras_data() が設定する) がある場合はその型を確認し，24/32bit の RT_FORMAT_RGB はそのまま保存する．
+  RT_BYTE_ENCODED などの未対応の型は JBXL_GRAPH_IVDARG_ERROR とする．
+- データ部は 1画素 depth/8 バイトの詰めた形式で，hd->lsize は xsize*ysize 画素分以上でなければならない．
+- 1行は 16bit 境界に揃えられる．カラーマップは保存しない．hd は変更しない．
 
 @param  fn    保存するファイル名．
 @param  hd    保存するデータを既述した共通ヘッダ．
 @param  obit  SUN RASTERの 1ピクセルのビット数(8, 24をサポート)．
 
 @retval 0     正常終了．
+@retval JBXL_GRAPH_IVDARG_ERROR fn, hdが NULL，画像サイズ，画素深度，データ長またはラスタ型が不正
+@retval JBXL_GRAPH_NODATA_ERROR hd->grptrが NULL
 @retval JBXL_GRAPH_OPFILE_ERROR ファイルオープンエラー
 @retval JBXL_GRAPH_MEMORY_ERROR メモリエラー
+@retval JBXL_FILE_WRITE_ERROR   書き込みエラー
 */
 int  write_ras_file_obit(const char* fn, CmnHead* hd, int obit)
 {
-    FILE *fp;
+    FILE*   fp;
     RasHead shd;
-    int  i, j, k, l, linebyte, databyte, depth, lsize;
-    uByte null=0x00, *ptr, *buf;
+    uByte*  ptr;
+    int  i, depth, count;
 
-    if ((fp=fopen(fn,"wb"))==NULL) return JBXL_GRAPH_OPFILE_ERROR;
+    if (fn==NULL || hd==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (hd->grptr==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (!cmn_pixel_count(hd->xsize, hd->ysize, 1, &count)) return JBXL_GRAPH_IVDARG_ERROR;
+
     obit = Xabs(obit);
-
-    if (hd->kind == RAS_DATA) {
-        unsigned int u;
-        memcpy((sByte*)&shd, hd->buf, hd->bsize);
-        ptr = (uByte*)malloc(hd->lsize);
-        if (ptr==NULL) {
-            fclose(fp);
-            return JBXL_GRAPH_MEMORY_ERROR;
-        }
-        lsize = hd->lsize;
-        for (u=0; u<hd->lsize; u++) ptr[u] = hd->grptr[u];
+    int convert = hd->depth==16 && (hd->kind&0x00ff)!=RAS_DATA;     // CT -> RAS
+    if (convert) depth = obit==8 ? 8 : 24;
+    else {
+        depth = hd->depth;
+        if (depth!=8 && depth!=16 && depth!=24 && depth!=32) return JBXL_GRAPH_IVDARG_ERROR;
     }
-    else { // CT -> RAS 
-        if (hd->depth==16) {
+    CmnHead size = *hd;     // 元データ (先頭のスライス) の大きさ
+    size.zsize = 1;
+    if (hd->lsize<cmn_image_data_size(&size)) return JBXL_GRAPH_IVDARG_ERROR;
 
-            if (obit==8) depth = 8;
-            else         depth = 24;
+    // ラスタ型 (画素の並び) は元のヘッダから引き継ぐ．
+    int ras_type = RT_STANDARD;
+    if (!convert && (hd->kind&0x00ff)==RAS_DATA && hd->buf!=NULL && hd->bsize>=sizeof(RasHead)) {
+        RasHead org;
+        memcpy(&org, hd->buf, sizeof(RasHead));
+        if (org.ras_type!=RT_OLD && org.ras_type!=RT_STANDARD && org.ras_type!=RT_FORMAT_RGB) {
+            return JBXL_GRAPH_IVDARG_ERROR;
+        }
+        if (org.ras_type==RT_FORMAT_RGB && (depth==24 || depth==32)) ras_type = RT_FORMAT_RGB;
+    }
 
-            lsize = hd->xsize*hd->ysize*depth/8;
-            buf = (uByte*)malloc(lsize);
-            if (buf==NULL) {
-                 fclose(fp);
-                 return JBXL_GRAPH_MEMORY_ERROR;
+    // 1行は 16bit 境界に揃える．
+    int bytes = depth/8;
+    if (hd->xsize>(INT_MAX-1)/bytes) return JBXL_GRAPH_IVDARG_ERROR;
+    int databyte = hd->xsize*bytes;
+    int linebyte = databyte + databyte%2;
+    if (linebyte>INT_MAX/hd->ysize) return JBXL_GRAPH_IVDARG_ERROR;
+    int lsize = linebyte*hd->ysize;
+
+    ptr = (uByte*)calloc(1, lsize);
+    if (ptr==NULL) return JBXL_GRAPH_MEMORY_ERROR;
+
+    if (convert) {
+        const uByte* src = hd->grptr;
+        uWord max = 255;    // 8bit mode での最大値
+        if (obit==8) {
+            for (i=0; i<count; i++) {
+                uWord value = (uWord)cmn_pixel_value(src, i, 16);
+                max = Max(max, value);
             }
-            memset(buf, 0, lsize);
-
+        }
+        for (i=0; i<count; i++) {
+            uWord value = (uWord)cmn_pixel_value(src, i, 16);
+            uByte* dst = ptr + (size_t)(i/hd->xsize)*linebyte + (size_t)(i%hd->xsize)*bytes;
             if (obit==8) {
-                int  max = 255; // 8bit mode での最大値 
-                uWord* wp = (uWord*)hd->grptr;
-                for (i=0; i<hd->xsize*hd->ysize; i++) {
-                    max = Max(max, wp[i]);
-                }
-                for (i=0; i<hd->ysize*hd->xsize; i++) {
-                    buf[i] = 255*wp[i]/max;
-                }
+                dst[0] = (uByte)(255*(int)value/max);
             }
             else {
-                k = l = 0;
-                for (i=0; i<hd->ysize*hd->xsize; i++) {
-                    buf[k++] = hd->grptr[l++];
-                    buf[k++] = hd->grptr[l++];
-                    buf[k++] = null;
-                }
+                dst[0] = (uByte)(value&0xff);
+                dst[1] = (uByte)(value>>8);
+                dst[2] = 0x00;
             }
         }
-        else {
-            depth = hd->depth;
-            lsize = hd->lsize;
-            buf   = (uByte*)hd->grptr;
+    }
+    else {
+        for (i=0; i<hd->ysize; i++) {
+            uByte* dst = ptr + (size_t)i*linebyte;
+            memcpy(dst, hd->grptr + (size_t)i*databyte, databyte);
+            if (depth==16) hton_ar((sWord*)dst, databyte);
         }
-
-        databyte = hd->xsize*depth/8;
-        linebyte = lsize/hd->ysize;
-        if (linebyte%2==1) {
-            linebyte++;
-            lsize = linebyte*hd->ysize;
-        }
-
-        shd.ras_magic    = RAS_MAGIC;
-        shd.ras_width    = hd->xsize;
-        shd.ras_height   = hd->ysize;
-        shd.ras_depth    = depth;
-        shd.ras_length   = lsize;
-        shd.ras_type     = RT_STANDARD;
-        shd.ras_maptype  = RMT_NONE;
-        shd.ras_maplength= 0;
-
-        ptr = (uByte*)malloc(lsize);
-        if (ptr==NULL) {
-            if (hd->depth==16) free(buf);
-            fclose(fp);
-            return JBXL_GRAPH_MEMORY_ERROR;
-        }
-        memset(ptr, 0, lsize);
-
-        k = l = 0;
-        for (i=0 ; i<hd->ysize; i++) {
-            for (j=0; j<databyte; j++)          ptr[k++] = buf[l++];
-            for (j=0; j<linebyte-databyte; j++) ptr[k++] = null;
-        }
-
-        if (hd->depth==16) free(buf);
     }
 
+    memset(&shd, 0, sizeof(shd));
+    shd.ras_magic    = RAS_MAGIC;
+    shd.ras_width    = hd->xsize;
+    shd.ras_height   = hd->ysize;
+    shd.ras_depth    = depth;
+    shd.ras_length   = lsize;
+    shd.ras_type     = ras_type;
+    shd.ras_maptype  = RMT_NONE;
+    shd.ras_maplength= 0;
     hton_st(&shd, 4);
-    fwrite(&shd, sizeof(RasHead), 1, fp);
-    fwrite(ptr, lsize, 1, fp);
 
-    fclose(fp);
+    if ((fp=fopen(fn,"wb"))==NULL) {
+        free(ptr);
+        return JBXL_GRAPH_OPFILE_ERROR;
+    }
+    int result = 0;
+    if (fwrite(&shd, sizeof(RasHead), 1, fp)!=1 || fwrite(ptr, 1, lsize, fp)!=(size_t)lsize) {
+        result = JBXL_FILE_WRITE_ERROR;
+    }
+    if (fclose(fp)!=0) result = JBXL_FILE_WRITE_ERROR;
     free(ptr);
-    return  0;
+    return result;
 }
 
 
@@ -621,100 +594,114 @@ CT_3DM 場合はそのまま共通形式(ヘッダ種別 CT_3DM)で保存する�
 
 ヘッダに必要な情報:
 @code
-    UN_KNOWN -> CT(Moon)   need  hd->xsize, ysize, depth
-    CT_DATA  -> CT(Moon)   need  hd->kind, xsize, ysize, (buf)
-    CT_3DM   -> CT_3DM     need  hd->kind, xsize, ysize, zsize, (buf)
+    UN_KNOWN -> CT(Moon)   need  hd->xsize, ysize, depth, lsize, grptr
+    CT_DATA  -> CT(Moon)   need  hd->kind, xsize, ysize, depth, lsize, grptr, (buf, bsize)
+    CT_3DM   -> CT_3DM     need  hd->kind, xsize, ysize, zsize, depth, lsize, grptr, (buf, bsize)
     ( )は省略可.
 @endcode
+
+- CT(Moon)形式は 2D のみ (zsize<=1)．xsize, ysize は 32767 以下．
+  CTヘッダの xsize, ysize には切り取り (cutleft など) 前の大きさを書き込む．
+- データ部は 1画素 (depth+7)/8 バイト (depth は 1〜32) で，hd->lsize はその大きさ以上でなければならない．
+  16bit 画素はホストのバイト順とみなす．8bit以下は 1バイトの値，それ以外は
+  ビッグエンディアン値とみなし，16bit を超える場合は上位 16bit を保存する．
+- buf は CT_DATA, CT_3DM の場合のみ，先頭の sizeof(CTHead) バイトまで使用する (ホストのバイト順)．
+- RZxy, ZeroBase が設定されていれば CTヘッダに埋め込む．
+- hd は変更しない．
 
 @param  fn  保存するファイル名．
 @param  hd  保存するデータを既述した共通ヘッダ．
 
 @retval 0   正常終了．
+@retval JBXL_GRAPH_IVDARG_ERROR fn, hdが NULL，画像サイズ，画素深度またはデータ長が不正
+@retval JBXL_GRAPH_NODATA_ERROR hd->grptrが NULL
 @retval JBXL_GRAPH_OPFILE_ERROR ファイルオープンエラー
 @retval JBXL_GRAPH_MEMORY_ERROR メモリエラー
+@retval JBXL_FILE_WRITE_ERROR   書き込みエラー
 */
 int  write_ct_file(const char* fn, CmnHead* hd)
 {
     CTHead  chd;
-    FILE*  fp;
-    sByte* ptr;
-    sWord* wp;
-    sByte  null=0x00;
-    int i, j, k, l, lsize;
-    int dbyte=2;   //  sWord TYPE data 
+    CmnHead out;
+    FILE*   fp;
+    sWord*  wp;
+    int  i, count;
 
-    if ((fp=fopen(fn,"wb"))==NULL) return JBXL_GRAPH_OPFILE_ERROR;
+    if (fn==NULL || hd==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (hd->grptr==NULL) return JBXL_GRAPH_NODATA_ERROR;
 
-    hd->zsize = Max(hd->zsize, 1); 
-    lsize = hd->xsize*hd->ysize*hd->zsize*dbyte;
-    hd->lsize = lsize;
-    ptr = (sByte*)malloc(lsize);
-    if (ptr==NULL) {
-        fclose(fp);
-        return JBXL_GRAPH_MEMORY_ERROR;
+    int ct  = checkBit(hd->kind, CT_DATA) || checkBit(hd->kind, CT_3DM);
+    int cmn = checkBit(hd->kind, CT_3DM);   // 共通ヘッダ付きで保存する
+    int zs  = Max(hd->zsize, 1);
+    if (!cmn && zs!=1) return JBXL_GRAPH_IVDARG_ERROR;          // CT(Moon) 形式は 2D のみ
+    if (hd->depth<=0 || hd->depth>32 || !cmn_pixel_count(hd->xsize, hd->ysize, zs, &count) ||
+        count>INT_MAX/(int)sizeof(sWord)) return JBXL_GRAPH_IVDARG_ERROR;
+
+    CmnHead size = *hd;
+    size.zsize = zs;
+    if (hd->lsize<cmn_image_data_size(&size)) return JBXL_GRAPH_IVDARG_ERROR;
+
+    // CTヘッダ（ホストのバイト順で作り，最後に変換する）
+    memset(&chd, 0, sizeof(chd));
+    if (ct && hd->buf!=NULL && hd->bsize>0) {
+        memcpy(&chd, hd->buf, Min(hd->bsize, (unsigned int)sizeof(chd)));
     }
-    memset(ptr, 0, lsize);
-
-    if (checkBit(hd->kind, CT_DATA) || checkBit(hd->kind, CT_3DM)) {
-        memcpy((sByte*)&chd, hd->buf, hd->bsize);
-        hton_st(&chd, 2);
-        chd.xsize = htons((sWord)hd->xsize);
-        chd.ysize = htons((sWord)hd->ysize);
-        for(i=0; i<lsize; i++) ptr[i] = hd->grptr[i];
+    if (cmn) {
+        chd.xsize = (sWord)Min(hd->xsize, SWORDMAX);
+        chd.ysize = (sWord)Min(hd->ysize, SWORDMAX);
     }
-    else { // ANY DATA -> CT_DATA 
-        chd.xsize   = htons((sWord)hd->xsize);
-        chd.ysize   = htons((sWord)hd->ysize);
-        chd.ctmin   = 0;
-        chd.ctmax   = 0;
-        chd.cutup   = 0;
-        chd.cutdown = 0;
-        chd.cutleft = 0;
-        chd.cutright= 0;
-
-        k = l = 0;
-        if (hd->depth < dbyte*8){   
-            for (i=0; i<hd->xsize*hd->ysize; i++) {
-                for (j=0; j<hd->depth/8; j++) ptr[k++] = null;
-                for (j=hd->depth/8; j<dbyte; j++) 
-                ptr[k++] = hd->grptr[l++];
-            }
-        }
-        else if (hd->depth == dbyte*8) {
-            for (i=0; i<hd->xsize*hd->ysize; i++) {
-                for (j=0; j<dbyte; j++) ptr[k++] = hd->grptr[l++];
-            }
-        }
-        else {
-            for (i=0; i<hd->xsize*hd->ysize; i++) {
-                for (j=0; j<dbyte; j++) ptr[k++] = hd->grptr[l++];
-                l += (hd->depth)/8 - dbyte;
-            }
-        }
-     
+    else {
+        // CT(Moon) 形式の xsize, ysize は切り取り前の大きさ．
+        if (chd.cutleft<0 || chd.cutright<0 || chd.cutup<0 || chd.cutdown<0) return JBXL_GRAPH_IVDARG_ERROR;
+        int xsize = hd->xsize + chd.cutleft + chd.cutright;
+        int ysize = hd->ysize + chd.cutup + chd.cutdown;
+        if (hd->xsize>SWORDMAX || hd->ysize>SWORDMAX || xsize>SWORDMAX || ysize>SWORDMAX) return JBXL_GRAPH_IVDARG_ERROR;
+        chd.xsize = (sWord)xsize;
+        chd.ysize = (sWord)ysize;
     }
 
-    if (RZxy!=1.0 && RZxy<RZXY_RATE && chk_RZxy()) {
-        chd.anydata[0] = htons((sWord)(RZxy*RZXY_RATE));
-        chd.anydata[1] = htons((sWord)RZXY_RATE);
-        hd->kind |= HAS_RZXY;
+    int kind = hd->kind;
+    if (RZxy!=1.0 && RZxy>0.0 && RZxy*RZXY_RATE<=SWORDMAX && chk_RZxy()) {
+        chd.anydata[0] = (sWord)(RZxy*RZXY_RATE);
+        chd.anydata[1] = (sWord)RZXY_RATE;
+        kind |= HAS_RZXY;
     }
-
     if (ZeroBase!=0) {
-        chd.anydata[2] = htons((sWord)ZeroBase);
-        hd->kind |= HAS_BASE;
+        chd.anydata[2] = (sWord)ZeroBase;
+        kind |= HAS_BASE;
     }
 
-    fseek(fp, 0, 0);
-    int result = 0;
-    if (checkBit(hd->kind, CT_3DM) && !write_cmn_entry(fp, hd)) result = JBXL_FILE_WRITE_ERROR;
-    wp = (sWord*)ptr;
+    // 画素データを 16bit に変換する
+    int lsize = count*(int)sizeof(sWord);
+    wp = (sWord*)malloc(lsize);
+    if (wp==NULL) return JBXL_GRAPH_MEMORY_ERROR;
+    for (i=0; i<count; i++) {
+        int64_t value = cmn_pixel_value(hd->grptr, i, hd->depth);
+        if (hd->depth>16) value >>= hd->depth - 16;     // 上位 16bit
+        wp[i] = (sWord)value;
+    }
+    hton_st(&chd, 2);
     hton_ar(wp, lsize);
+
+    if ((fp=fopen(fn,"wb"))==NULL) {
+        free(wp);
+        return JBXL_GRAPH_OPFILE_ERROR;
+    }
+
+    int result = 0;
+    if (cmn) {
+        out = *hd;
+        out.kind  = kind;
+        out.zsize = zs;
+        out.depth = 16;
+        out.bsize = sizeof(CTHead);
+        out.lsize = (unsigned int)lsize;
+        if (!write_cmn_entry(fp, &out)) result = JBXL_FILE_WRITE_ERROR;
+    }
     if (result==0 && (fwrite(&chd, sizeof(chd), 1, fp)!=1 ||
-                      fwrite(ptr, 1, lsize, fp)!=(size_t)lsize)) result = JBXL_FILE_WRITE_ERROR;
+                      fwrite(wp, 1, lsize, fp)!=(size_t)lsize)) result = JBXL_FILE_WRITE_ERROR;
     if (fclose(fp)!=0) result = JBXL_FILE_WRITE_ERROR;
-    free(ptr);
+    free(wp);
     return result;
 }
 
@@ -924,11 +911,18 @@ CmnHead  read_ras_data(FILE* fp)
 
 SUN RASTER形式のグラフィックファイルを読み込む．
 
+8, 16, 24, 32bit で，ラスタ型が RT_OLD, RT_STANDARD, RT_FORMAT_RGB の形式に対応する．
+RT_BYTE_ENCODED などの圧縮形式は読み込まない (JBXL_GRAPH_HEADER_ERROR)．@n
+データ部は行末の詰め物を除いた 1画素 depth/8 バイトの形式になり，16bit 画素はホストのバイト順に変換される．
+24/32bit の画素の並びはファイルのまま (RT_FORMAT_RGB なら RGB，それ以外は BGR) で，ラスタ型は hd.buf のヘッダに残る．
+カラーマップは読み飛ばす．
+
 @param  fp  読み込むを行うファイルのファイル識別子．
 
 @return 読み込んだグラフィックデータの共通ヘッダ．
 @retval HEADER_NONE @b kindメンバ: ヘッダ種別無し
 @retval JBXL_GRAPH_MEMORY_ERROR @b xsizeメンバ: メモリエラー．
+@retval JBXL_GRAPH_HEADER_ERROR @b xsizeメンバ: 未対応の形式，またはデータが不正．
 */
 CmnHead  read_ras_data(FILE* fp)
 {
@@ -940,10 +934,21 @@ CmnHead  read_ras_data(FILE* fp)
         fread(&raster, 1, sizeof(raster), fp)!=sizeof(raster)) goto invalid;
     ntoh_st(&raster, 4);
 
+    // 1画素 1バイト以上の非圧縮形式のみ（1bit などのパック形式と RT_BYTE_ENCODED などは未対応）
     if (raster.ras_magic!=RAS_MAGIC || raster.ras_width<=0 || raster.ras_height<=0 ||
-        raster.ras_depth<=0 || raster.ras_depth>32 || raster.ras_maplength<0 ||
-        raster.ras_length<=0 || raster.ras_length%raster.ras_height!=0) goto invalid;
+        (raster.ras_depth!=8 && raster.ras_depth!=16 && raster.ras_depth!=24 && raster.ras_depth!=32) ||
+        (raster.ras_type!=RT_OLD && raster.ras_type!=RT_STANDARD && raster.ras_type!=RT_FORMAT_RGB) ||
+        raster.ras_maplength<0) goto invalid;
     int bytes = (raster.ras_depth+7)/8;
+    if (raster.ras_type==RT_OLD && raster.ras_length==0) {
+        // 古い形式では ras_length が 0 のことがある．行は 16bit 境界に揃っている．
+        if (raster.ras_width>(INT_MAX-1)/bytes) goto invalid;
+        int line = raster.ras_width*bytes;
+        line += line%2;
+        if (line>INT_MAX/raster.ras_height) goto invalid;
+        raster.ras_length = line*raster.ras_height;
+    }
+    if (raster.ras_length<=0 || raster.ras_length%raster.ras_height!=0) goto invalid;
     int stride = raster.ras_length/raster.ras_height;
     if (raster.ras_width>stride/bytes) goto invalid;
     int row = raster.ras_width*bytes;
@@ -1046,6 +1051,19 @@ CmnHead  read_ct_data(FILE* fp)
 ///////////////////////////////////////////////////////////////////////////////
 // DICOM
 
+// DICOM はリトルエンディアン
+static uWord  dicom_word(const uByte* ptr)
+{
+    return (uWord)(ptr[0] | (ptr[1]<<8));
+}
+
+
+static uDWord  dicom_dword(const uByte* ptr)
+{
+    return (uDWord)ptr[0] | ((uDWord)ptr[1]<<8) | ((uDWord)ptr[2]<<16) | ((uDWord)ptr[3]<<24);
+}
+
+
 /**
 int  dicom_header(FILE* fp, int fsize, int* dsize, int* xsize, int* ysize, int* depth, double* rzxy)
 
@@ -1059,146 +1077,111 @@ DICOM型式のファイルからヘッダを読みだす．
 @param[out]  depth  デプス(bit)が格納される．
 @param[out]  rzxy   Z軸の歪が格納される．0.0 なら不明．
 
+DICOM はリトルエンディアンとして解釈する (ホストのバイト順に依存しない)．
+値の長さがヘッダの範囲を越える要素は無視する．
+
 @retval 1以上       読みこんだヘッダの大きさ (Byte単位)．
 @retval 0           ヘッダの区切りを識別できなかった．
-@retval JBXL_GRAPH_INDARG_ERROR  不正な引数 (fp, fsize, dsize)
+@retval JBXL_GRAPH_IVDARG_ERROR  不正な引数 (fp, fsize, dsize)
 @retval JBXL_GRAPH_MEMORY_ERROR  メモリ不足
+@retval JBXL_FILE_READ_ERROR     読み込みエラー
 */
 int  dicom_header(FILE* fp, int fsize, int* dsize, int* xsize, int* ysize, int* depth, double* rzxy)
 {
-    int    i, j, sz, rp, ef;
-    int    ln, hsize;
+    int    i, j, sz, ln;
     int    xs = 0, ys = 0, dp = 0;
     double rz = 0.0;
-
-    uWord  dt, cn[2];
-    uWord* wp;
+    uByte  dt[2], cn[4];
+    uByte* wp;
 
     if (fp==NULL || fsize<=0 || dsize==NULL) return JBXL_GRAPH_IVDARG_ERROR;
 
     *dsize = 0;
     if (rzxy!=NULL) *rzxy = 0.0;
-    ef = OFF;
-    fseek(fp, 0, 0);
+    if (fseek(fp, 0, SEEK_SET)!=0) return JBXL_FILE_READ_ERROR;
 
     /////////////////////////////////////////////////////////////////////
-    // ヘッダの区切りを検出
-    rp = (int)fread(&dt, sizeof(uWord), 1, fp);
-    while(!feof(fp) && ef!=ON) {
-        //if ((uWord)ntohs(dt)==0xe07f) {
-        if (dt==DICOM_PIXEL_GROUP) {
-            rp += (int)fread(&dt, sizeof(uWord), 1, fp);
-            //if ((uWord)ntohs(dt)==0x1000) {
-            if (dt==DICOM_PIXEL_ELEMENT) {
-                rp += (int)fread(&cn, sizeof(uWord), 2, fp);
-                //if ((uWord)ntohs(cn[0])==0x4f57 && cn[1]==0x0000) {
-                if (cn[0]==DICOM_PIXCEL_VR && cn[1]==0x0000) {
-                    rp += (int)fread(&cn, sizeof(uWord), 2, fp);
-                    *dsize = *(int*)cn;
-                    hsize = rp*sizeof(uWord);
-                    if (fsize>=*dsize+hsize) {      // footer
-                        ef = ON;
-                        break;
-                    }
-                }
-                else {
-                    *dsize = *(int*)cn;
-                    hsize = rp*sizeof(uWord);
-                    if (fsize>=*dsize+hsize) {      // footer
-                        ef = ON;
-                        break;
-                    }
-                }
-            }
+    // ヘッダの区切り（画素データ要素）を検出
+    int64_t rp = 0;     // 読み込んだバイト数
+    int found = FALSE;
+    while (!found && fread(dt, sizeof(dt), 1, fp)==1) {
+        rp += sizeof(dt);
+        if (dicom_word(dt)!=DICOM_PIXEL_GROUP) continue;
+        if (fread(dt, sizeof(dt), 1, fp)!=1) break;
+        rp += sizeof(dt);
+        if (dicom_word(dt)!=DICOM_PIXEL_ELEMENT) continue;
+        if (fread(cn, sizeof(cn), 1, fp)!=1) break;
+        rp += sizeof(cn);
+        if (dicom_word(cn)==DICOM_PIXCEL_VR && dicom_word(cn+2)==0x0000) {
+            if (fread(cn, sizeof(cn), 1, fp)!=1) break;
+            rp += sizeof(cn);
         }
-        rp += (int)fread(&dt, sizeof(uWord), 1, fp);
+        uDWord len = dicom_dword(cn);
+        if (len>0 && len<=(uDWord)INT_MAX && rp+(int64_t)len<=fsize) {      // footer
+            *dsize = (int)len;
+            found = TRUE;
+        }
     }
+    if (!found || rp>INT_MAX) return 0;
 
-    if (!ef) return 0;
-
-    sz = rp*sizeof(uWord);
-    wp = (uWord*)malloc(sz);
+    sz = (int)rp;
+    wp = (uByte*)malloc(sz);
     if (wp==NULL) return JBXL_GRAPH_MEMORY_ERROR;
-    memset(wp, 0, sz);
 
     /////////////////////////////////////////////////////////////////////
     // ヘッダ読み込み
-    size_t rs;
-    UNUSED(rs);
+    if (fseek(fp, 0, SEEK_SET)!=0 || fread(wp, 1, sz, fp)!=(size_t)sz) {
+        free(wp);
+        *dsize = 0;
+        return JBXL_FILE_READ_ERROR;
+    }
 
-    fseek(fp, 0, 0);
-    rs = fread(wp, sz, 1, fp);
+    int nw = sz/2;
+    for (i=0; i+4<=nw; i++) {
+        if (dicom_word(wp+2*i)!=DICOM_IMAGE_GROUP) continue;
 
-    for (i=0; i<sz/2-3; i++) {
-        //if ((uWord)ntohs(wp[i])==0x2800 && (uWord)ntohs(wp[i+1])==0x3000) {
-        if (wp[i]==DICOM_IMAGE_GROUP) {
+        uWord  element = dicom_word(wp+2*(i+1));
+        uWord  vr = dicom_word(wp+2*(i+2));
+        int64_t len;
+        if ((element==DICOM_PXLSPC_ELEMENT && vr==DICOM_STR_VR) ||
+            (element!=DICOM_PXLSPC_ELEMENT && vr==DICOM_INT_VR)) len = dicom_word(wp+2*(i+3));
+        else len = dicom_dword(wp+2*(i+2));
+        int64_t off = 2*(int64_t)(i+4);
+        if (len>sz-off) continue;               // 値がヘッダの外にはみ出す
+        ln = (int)len;
+        uByte* bp = wp + off;
 
-            // Z方向の歪
-            if (wp[i+1]==DICOM_PXLSPC_ELEMENT) {
-                char   rx[LNAME], ry[LNAME];
-                uByte* bp;
-
-                memset(rx, 0, LNAME);
-                memset(ry, 0, LNAME);
-
-                if (wp[i+2]==DICOM_STR_VR) ln = wp[i+3];
-                else                       ln = *(int*)&wp[i+2];
-
-                if (ln<LNAME-1) {
-                    bp = (uByte*)&wp[i+4];
-                    j  = 0;
-                    while (j<ln-1 && bp[j]!='\\') {
-                        rx[j] = bp[j];
-                        j++;
-                    }
-                    ln -= j + 1;
-                    bp += j + 1;
-                    j   = 0;
-                    while (j<ln-1 && bp[j]!=' ') {
-                        ry[j] = bp[j];
-                        j++;
-                    }
-                    if (!strcmp(rx, ry)) {
-                        rz = atof(rx);
-                    } 
+        // Z方向の歪
+        if (element==DICOM_PXLSPC_ELEMENT) {
+            char   rx[LNAME], ry[LNAME];
+            memset(rx, 0, LNAME);
+            memset(ry, 0, LNAME);
+            if (ln<LNAME-1) {
+                j = 0;
+                while (j<ln-1 && bp[j]!='\\') {
+                    rx[j] = bp[j];
+                    j++;
                 }
+                ln -= j + 1;
+                bp += j + 1;
+                j   = 0;
+                while (j<ln-1 && bp[j]!=' ') {
+                    ry[j] = bp[j];
+                    j++;
+                }
+                if (!strcmp(rx, ry)) {
+                    rz = atof(rx);
+                } 
             }
-
-            // X サイズ
-            else if (wp[i+1]==DICOM_XSIZE_ELEMENT) {
-                if (wp[i+2]==DICOM_INT_VR) ln = wp[i+3];
-                else                       ln = *(int*)&wp[i+2];
-                if (ln==2) {
-                    xs = (int)*(sWord*)&wp[i+4];
-                }
-                else if (ln==4) {
-                    xs = *(int*)&wp[i+4];
-                }
-            }
-
-            // Y サイズ
-            else if (wp[i+1]==DICOM_YSIZE_ELEMENT) {
-                if (wp[i+2]==DICOM_INT_VR) ln = wp[i+3];
-                else                       ln = *(int*)&wp[i+2];
-                if (ln==2) {
-                    ys = (int)*(sWord*)&wp[i+4];
-                }
-                else if (ln==4) {
-                    ys = *(int*)&wp[i+4];
-                }
-            }
-
-            // Depth
-            else if (wp[i+1]==DICOM_DEPTH_ELEMENT) {
-                if (wp[i+2]==DICOM_INT_VR) ln = wp[i+3];
-                else                       ln = *(int*)&wp[i+2];
-                if (ln==2) {
-                    dp = (int)*(sWord*)&wp[i+4];
-                }
-                else if (ln==4) {
-                    dp = *(int*)&wp[i+4];
-                }
-            }
+        }
+        else if (element==DICOM_XSIZE_ELEMENT || element==DICOM_YSIZE_ELEMENT || element==DICOM_DEPTH_ELEMENT) {
+            int value = 0;
+            if      (ln==2) value = (int)(sWord)dicom_word(bp);
+            else if (ln==4) value = (int)dicom_dword(bp);
+            else continue;
+            if      (element==DICOM_XSIZE_ELEMENT) xs = value;      // X サイズ
+            else if (element==DICOM_YSIZE_ELEMENT) ys = value;      // Y サイズ
+            else                                   dp = value;      // Depth
         }
     }
     free(wp);
@@ -1215,22 +1198,40 @@ int  dicom_header(FILE* fp, int fsize, int* dsize, int* xsize, int* ysize, int* 
 /**
 WSGraph  read_dicom_file(const char* fn)
 
+DICOM型式 (16bit画素, リトルエンディアン) のファイルを読み込む．
+Z方向の歪が分かれば RZxy に設定する．
+
+@param  fn  読み込むファイル名．
+
+@return 読み込んだグラフィックデータ．
+@retval NULL @b gpメンバ: エラー
+        JBXL_GRAPH_IVDARG_ERROR @b stateメンバ: fn が NULL
+        JBXL_GRAPH_NOFILE_ERROR @b stateメンバ: ファイルが無いか空
+        JBXL_GRAPH_OPFILE_ERROR @b stateメンバ: ファイルオープンエラー
+        JBXL_GRAPH_HEADER_ERROR @b stateメンバ: ヘッダが不正，または未対応の画素形式
+        JBXL_GRAPH_MEMORY_ERROR @b stateメンバ: メモリエラー
+        JBXL_FILE_READ_ERROR    @b stateメンバ: 読み込みエラー
 */
 WSGraph  read_dicom_file(const char* fn)
 {
-    int  sz, fsize, dsize, xsize, ysize, depth;
+    int  sz, dsize, xsize, ysize, depth;
     double rzxy;
     FILE*  fp;
-    size_t rs;
-    UNUSED(rs);
-
     WSGraph vp;
 
     memset(&vp, 0, sizeof(WSGraph));
+    if (fn==NULL) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
 
-    fsize = file_size(fn);
-    if (fsize<=0) {
+    unsigned long fsize = file_size(fn);
+    if (fsize==0) {
         vp.state = JBXL_GRAPH_NOFILE_ERROR;
+        return vp;
+    }
+    if (fsize>INT_MAX) {
+        vp.state = JBXL_GRAPH_HEADER_ERROR;
         return vp;
     }
 
@@ -1239,24 +1240,18 @@ WSGraph  read_dicom_file(const char* fn)
         return vp;
     }
 
-    sz = dicom_header(fp, fsize, &dsize, &xsize, &ysize, &depth, &rzxy);
+    sz = dicom_header(fp, (int)fsize, &dsize, &xsize, &ysize, &depth, &rzxy);
     if (sz<=0) {
         fclose(fp);
-        vp.state = JBXL_GRAPH_HEADER_ERROR;
+        vp.state = sz<0 ? sz : JBXL_GRAPH_HEADER_ERROR;
         return vp;
     }
 
     DEBUG_MODE PRINT_MESG("read_dicom_file: xsize = %d, ysize = %d, depth = %d, RZxy = %f\n", xsize, ysize, depth, rzxy);
 
-    // Read Data
-    if (dsize!=xsize*ysize*((depth+7)/8)) {
-        unset_RZxy();
-        fclose(fp);
-        vp.state = JBXL_GRAPH_HEADER_ERROR;
-        return vp;
-    }
-
-    if ((depth+7)/8!=2) {
+    // 16bit 画素のみ対応
+    if (xsize<=0 || ysize<=0 || (depth+7)/8!=2 || xsize>INT_MAX/ysize ||
+        xsize*ysize>INT_MAX/2 || dsize!=xsize*ysize*2) {
         unset_RZxy();
         fclose(fp);
         vp.state = JBXL_GRAPH_HEADER_ERROR;
@@ -1265,13 +1260,18 @@ WSGraph  read_dicom_file(const char* fn)
 
     vp = make_WSGraph(xsize, ysize, 1);
     if (vp.gp==NULL) {
-        vp.state = JBXL_GRAPH_MEMORY_ERROR;
+        fclose(fp);
         return vp;
     }
 
-    fseek(fp, sz, 0);
-    rs = fread(vp.gp, dsize, 1, fp);
+    if (fseek(fp, sz, SEEK_SET)!=0 || fread(vp.gp, 1, dsize, fp)!=(size_t)dsize) {
+        fclose(fp);
+        free_WSGraph(&vp);
+        vp.state = JBXL_FILE_READ_ERROR;
+        return vp;
+    }
     fclose(fp);
+    if (!is_little_endian()) cmn_swap_16bit_words((uByte*)vp.gp, dsize);
 
     if (rzxy>0.0) set_RZxy(rzxy);   
     vp.state = JBXL_NORMAL;

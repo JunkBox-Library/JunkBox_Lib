@@ -1474,6 +1474,10 @@ WSGraph  WSCurve(WSGraph gx, int mode, int cc)
     }
 
     wp = W2FSGraph(gx);
+    if (wp.gp==NULL) {
+        vp.state = wp.state;
+        return vp;
+    }
     if (gx.zs<5) xp = curvature(wp);
     else         xp = curvature3D(wp);
 
@@ -1534,9 +1538,13 @@ WSGraph  edge_enhance(WSGraph gd, int mode)
     if (la.gp==NULL) return la;
 
     vp = make_WSGraph(gd.xs, gd.ys, 1);
-    if (vp.gp==NULL) return vp;
+    if (vp.gp==NULL) {
+        free_WSGraph(&la);
+        return vp;
+    }
 
     for (i=0; i<vp.xs*vp.ys; i++) vp.gp[i] = gd.gp[i] - la.gp[i];
+    free_WSGraph(&la);
     return vp;
 }
 
@@ -1627,10 +1635,15 @@ WSGraph  imask(WSGraph xp, FMask mask)
 
 フィルタ処理を行なう．
 
+xp の中央のスライスに対して処理を行い，2D のグラフィックデータを返す．
+3D マスクの z方向の大きさは，xp.zs 以下の奇数に縮められる．
+
 @param  xp    対象となるグラフィックデータ構造体．
-@param  mask  処理用マスク．
+@param  mask  処理用マスク．gauss_mask() で作成したもの．
 
 @return マスク処理されたグラフィックデータ．
+@retval JBXL_GRAPH_NODATA_ERROR @b stateメンバ: xp.gpが NULL
+@retval JBXL_GRAPH_IVDARG_ERROR @b stateメンバ: マスクが不正，またはマスクと xp の次元が合わない
 */
 WSGraph  imask(WSGraph xp, FMask mask)
 {
@@ -1655,6 +1668,11 @@ WSGraph  imask(WSGraph xp, FMask mask)
 
     nf = mask.nfact;
     ms = mask.msize;
+    if (mask.imask==NULL || nf==0 || ms<=0 || !(ms&1) || (mask.mode!=2 && mask.mode!=3) ||
+        xp.xs<=0 || xp.ys<=0 || xp.zs<=0 || xp.xs>INT_MAX/xp.ys) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
     if (mask.mode==2) {
         sw = 0;
         pm = ms*ms;
@@ -1665,6 +1683,7 @@ WSGraph  imask(WSGraph xp, FMask mask)
     }
 
     mz = Min(ms, xp.zs);
+    if (!(mz&1)) mz--;      // 中央のスライスから上下対称に取れる大きさ
     kc = pm/2;
     zc = mz/2;
     xc = ms/2;
@@ -1898,7 +1917,7 @@ WSGraph  euclid_distance(WSGraph vp, int* rr, int bc)
 WSGグラフィック上を2値化し,各点における輝度値0の点からのユークリッド距離の最小を求める．
 
 @param  vp   操作対象となるグラフィックデータ構造体．
-@param  *rr  指定しない．画像中のユークリッド距離の最大値が入る．
+@param  *rr  指定しない．画像中のユークリッド距離の最大値が入る．NULL なら返さない．
 @param  bc   輝度値の2値化の値．これより小さいものは0,これ以上は1．
  
 @return 輝度値の代わりにユークリッド距離が記入されたグラフィックデータ．
@@ -1907,7 +1926,7 @@ WSGraph  euclid_distance(WSGraph vp, int* rr, int bc)
 {
     int  i, j, k, l;
     int  df, db, d, w; 
-    int  rmax, rstart, rend;
+    int  rmax, rstart, rend, rdummy;
     WSGraph wp;
     ISGraph pp, buff;
 
@@ -1955,6 +1974,12 @@ WSGraph  euclid_distance(WSGraph vp, int* rr, int bc)
     }
 
     buff = make_ISGraph(vp.ys, 1, 1);
+    if (buff.gp==NULL) {
+        free_ISGraph(&pp);
+        free_WSGraph(&wp);
+        wp.state = buff.state;
+        return wp;
+    }
     for (k=1; k<=vp.zs; k++) {
         for (i=1; i<=vp.xs; i++) {
             for (j=1; j<=vp.ys; j++) {
@@ -1977,8 +2002,15 @@ WSGraph  euclid_distance(WSGraph vp, int* rr, int bc)
     }
     free(buff.gp);
 
+    if (rr==NULL) rr = &rdummy;
     *rr = 0;
     buff = make_ISGraph(vp.zs, 1, 1);
+    if (buff.gp==NULL) {
+        free_ISGraph(&pp);
+        free_WSGraph(&wp);
+        wp.state = buff.state;
+        return wp;
+    }
     for (j=1; j<=vp.ys; j++) {
         for (i=1; i<=vp.xs; i++) {
             for (k=1; k<=vp.zs; k++) {
@@ -2032,9 +2064,13 @@ int  out_round(WSGraph vp, int x, int y, IRBound* rb, int mode)
 @param       mode  モード．@b 8: 8近傍探索．@b その他: 4近傍探索．
 
 @return オブジェクトの周囲長．ただし，8近傍モードの場合，斜めの距離も1と数える．rb->misc 参照．
+@retval JBXL_GRAPH_IVDARG_ERROR   vp.gp, rbが NULL，または画像サイズが不正
+@retval JBXL_GRAPH_IVDPARAM_ERROR (x,y) が範囲外，またはオブジェクト上にない
+@retval JBXL_GRAPH_IVDMODE_ERROR  modeが不正
+@retval JBXL_GRAPH_ERROR          輪郭の追跡が終わらない (開始点の条件を満たしていない)
 
 @attention
-注: 1ドットの長さは1と数える．プログラム中で EGMAX+1 を使用．
+注: 1ドットの長さは1と数える．画像の外は背景として扱う．
 */
 int  out_round(WSGraph vp, int x, int y, IRBound* rb, int mode)
 {
@@ -2044,7 +2080,8 @@ int  out_round(WSGraph vp, int x, int y, IRBound* rb, int mode)
     int  r4[8]={ 0, 1, -1,  0, 0, -1, 1, 0};
     int* cc;
 
-    if (vp.gp==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (vp.gp==NULL || rb==NULL || vp.xs<=0 || vp.ys<=0 || vp.xs>INT_MAX/vp.ys) return JBXL_GRAPH_IVDARG_ERROR;
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys) return JBXL_GRAPH_IVDPARAM_ERROR;
 
     i = y*vp.xs + x;
     rb->xmax = rb->xmin = x;
@@ -2055,8 +2092,7 @@ int  out_round(WSGraph vp, int x, int y, IRBound* rb, int mode)
     vx = 1;
     vy = 0;
 
-    if (vp.gp[sp]==0 || sp==0) {
-        //fprintf(stderr,"OUT_ROUND: irregular start point!! sp = %d\n",sp);
+    if (vp.gp[sp]==0) {
         return JBXL_GRAPH_IVDPARAM_ERROR;
     }
 
@@ -2069,25 +2105,27 @@ int  out_round(WSGraph vp, int x, int y, IRBound* rb, int mode)
         cc = r4;
     }
     else {
-        //fprintf(stderr,"OUT_ROUND: invalid mode = %d!!\n",mode);
         return JBXL_GRAPH_IVDMODE_ERROR;
     }
+
+    // 輪郭の長さは 4*画素数 を越えない
+    long long limit = 4LL*vp.xs*vp.ys + 4;
 
     do {
         w  = abs(vx)+abs(vy);
         xx = (vx*cc[0]+vy*cc[1])/w;
         yy = (vx*cc[2]+vy*cc[3])/w;
         for (j=1; j<=ix; j++) {
-            if (vp.gp[cp+yy*vp.xs+xx]!=0) {
+            int nx = cp%vp.xs + xx;
+            int ny = cp/vp.xs + yy;
+            if (nx>=0 && nx<vp.xs && ny>=0 && ny<vp.ys && vp.gp[ny*vp.xs+nx]!=0) {
                 vx = xx;
                 vy = yy;
-                cp = cp + yy*vp.xs + xx;
-                xx = cp%vp.xs;
-                yy = (cp-xx)/vp.xs;
-                rb->xmax = Max(rb->xmax, xx);
-                rb->ymax = Max(rb->ymax, yy);
-                rb->xmin = Min(rb->xmin, xx);
-                rb->ymin = Min(rb->ymin, yy);
+                cp = ny*vp.xs + nx;
+                rb->xmax = Max(rb->xmax, nx);
+                rb->ymax = Max(rb->ymax, ny);
+                rb->xmin = Min(rb->xmin, nx);
+                rb->ymin = Min(rb->ymin, ny);
                 break;
             }
             else {
@@ -2104,7 +2142,7 @@ int  out_round(WSGraph vp, int x, int y, IRBound* rb, int mode)
         }
         ll++;
         if (abs(vx)+abs(vy)==2) ss++;
-        //
+        if (ll>limit) return JBXL_GRAPH_ERROR;
     } while(eflg==OFF);
 
     if (mode==4) ss = 0;

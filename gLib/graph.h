@@ -20,18 +20,18 @@ void  bline3d  (BSGraph vp, int xs, int ys, int zs, int xe, int ye, int ze, int 
 
 void  line     (WSGraph vp, int xs, int ys, int xe, int ye, int c);  
 void  line3d   (WSGraph vp, int xs, int ys, int zs, int xe, int ye, int ze, int c);
-void  circle   (WSGraph vp, int x, int y, int r, int c, int mode);
-void  paint    (WSGraph vp, int x, int y, int mn, int mx, int c, int m);
-void  paint3d  (WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m);
-void  _paint_3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m);
+int   circle   (WSGraph vp, int x, int y, int r, int c, int mode);
+int   paint    (WSGraph vp, int x, int y, int mn, int mx, int c, int m);
+int   paint3d  (WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m);
+int   _paint_3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m);
 
-void  box     (WSGraph vp, int xs, int ys, int xe, int ye ,int c, int m); 
+int   box     (WSGraph vp, int xs, int ys, int xe, int ye ,int c, int m); 
 void  triangle(WSGraph vp, int x1, int y1, int x2, int y2, int x3, int y3, int c, int m); 
 
-void  circle3d(WSGraph vp, vector a, vector b, int rr, int cc, int mode);  
-void  sphere  (WSGraph vp, vector a, int r, int c, int mode);
-void  pool    (WSGraph vp, vector a, vector b, int rr, int c);
-void  torus   (WSGraph vp, vector a, vector b, int rr, int ra, int c);
+int   circle3d(WSGraph vp, vector a, vector b, int rr, int cc, int mode);  
+int   sphere  (WSGraph vp, vector a, int r, int c, int mode);
+int   pool    (WSGraph vp, vector a, vector b, int rr, int c);
+int   torus   (WSGraph vp, vector a, vector b, int rr, int ra, int c);
 
 WSGraph  x_reverse_wsg(WSGraph vp);
 WSGraph  cut_object  (WSGraph vp, int cc, IRBound* rb, int blank);
