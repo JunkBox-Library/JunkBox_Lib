@@ -218,7 +218,7 @@ public:
     }
 
     //
-    void  stopRecorde(void) { device->stop_Recorde();}
+    void  stopRecorde(void) { if (device!=NULL) device->stop_Recorde();}
     //
     void  playerSetRepeat(BOOL rep) { if (device!=NULL && device->player!=NULL) device->player->SetRepeat(rep); }
     void  playerSetSeek(XnInt64 tm) { if (device!=NULL && device->player!=NULL) device->player->SeekToTimeStamp(tm, XN_PLAYER_SEEK_SET);}

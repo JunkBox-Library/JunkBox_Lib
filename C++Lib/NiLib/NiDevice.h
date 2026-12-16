@@ -45,6 +45,7 @@ enum  ONI_EnuDev
 
 #define   NI_WORKING_WAIT_TIME      200     // ms
 #define   NI_STOP_WAIT_TIME         500     // ms
+#define   NI_STREAM_WAIT_TIME       2000    // ms．ストリームのフレームが揃うまで待つ期限 (wait_StreamData)
 
 #define   NI_FPS_MAX                30
 

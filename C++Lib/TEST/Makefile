@@ -3,6 +3,8 @@
 
 OPENJPEG_VERSION = 25
 OPJINC = /usr/local/include/openjpeg-2.5
+# OPJINC と同じ版のライブラリをリンクする (システムの古い libopenjp2 を使うと未定義参照になる)
+OPJLIBDIR = /usr/local/lib64
 
 OPJLIB = openjp2
 
@@ -11,6 +13,11 @@ OPJLIB = openjp2
 SUBJ = rot1 meshdump jp2k 
 #SUBJ = jp2k meshdump2 meshdump oarprim primmesher texture_entry 
 #SUBJ = meshdump rot1 rot2 rot3 rot4 rot5 rot6 rot7
+#
+# ビルドできないもの:
+#   dae               Collada DOM ライブラリ (dae.h) が必要．ReadSTLFile, CreateSolidFromSTL も古い API 名
+#   meshdump2, oarprim, primmesher, texture_entry, tree
+#                     MeshMerizer.h / PrimMesher.h がこのリポジトリに無い
 
 
 TOPDIR=../..
@@ -56,7 +63,7 @@ CFLAGS += -DENABLE_JPEGLIB
 
 
 
-BLIB = -L$(LIB_BSP_DIR) -lbasicpp -lm 
+BLIB = -L$(LIB_BSP_DIR) -lbasicpp -lm -L$(OPJLIBDIR) -Wl,-rpath,$(OPJLIBDIR)
 MLIB = -L$(LIB_MTP_DIR) -lmathpp
 ELIB = -L$(LIB_EXP_DIR) -lextendpp
 RLIB = -L$(LIB_GRP_DIR) -lgraphpp
@@ -80,7 +87,7 @@ HLIB = -L$(LIB_MSH_DIR) -lmesh
 
 
 clean:
-	rm -f *.o *~ $(SUBJ)
+	rm -f *.o *~ $(SUBJ) bvh meshdump1 rot2 rot3 rot4 rot5 rot6 rot7
 
 
 #
@@ -102,6 +109,9 @@ meshdump2: meshdump2.o $(LIB_BSP) $(LIB_GRP) $(LIB_EXP) $(LIB_BRP) $(LIB_MSH) $(
 
 meshdump: meshdump.o $(LIB_BSP) $(LIB_GRP) $(LIB_EXP) $(LIB_BRP) $(LIB_MSH) $(LIB_MTP)
 	$(CC) $(@).o $(HLIB) $(ELIB) $(PLIB) $(RLIB) $(MLIB) $(BLIB) -O2 -o $@  -lz  
+
+meshdump1: meshdump1.o $(LIB_BSP) $(LIB_GRP) $(LIB_EXP) $(LIB_BRP) $(LIB_MSH) $(LIB_MTP)
+	$(CC) $(@).o $(HLIB) $(ELIB) $(PLIB) $(RLIB) $(MLIB) $(BLIB) -O2 -o $@  -lz
 
 oarprim: oarprim.o $(LIB_BSP) $(LIB_GRP) $(LIB_EXP) $(LIB_BRP) $(LIB_MSH) $(LIB_MTP)
 	$(CC) $(@).o $(HLIB) $(ELIB) $(PLIB) $(RLIB) $(MLIB) $(BLIB) -O2 -o $@  -lz -ljpeg -lopenjp2

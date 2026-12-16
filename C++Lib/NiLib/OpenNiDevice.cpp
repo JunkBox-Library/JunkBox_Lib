@@ -48,6 +48,13 @@ COpenNiDevice::COpenNiDevice(void)
 }
 
 
+/**
+BOOL  COpenNiDevice::init(BOOL use_image)
+
+コンテキストを初期化し，Depth (と use_image なら Image) のジェネレータを作る．@n
+Image を作れない場合 (カメラが無い場合など) は Depth だけで続ける．@n
+失敗した場合は，ここで作ったジェネレータとコンテキストを解放する (エラーは m_err_mesg)．
+*/
 BOOL  COpenNiDevice::init(BOOL use_image)
 {
     outputMode.nXRes = OPENNI_DEPTH_XSIZE; 
@@ -57,10 +64,14 @@ BOOL  COpenNiDevice::init(BOOL use_image)
     m_enu_dev = EnuDev_None;
 
     BOOL ret = create_Context();
-    if (ret && use_image) create_Image();
+    if (ret && use_image) create_Image();     // カメラが無くても続ける
     if (ret) ret = create_Depth();
     if (ret) m_enu_dev = EnuDev_PS1080;
-
+    else {
+        delete_Image();
+        delete_Depth();
+        delete_Context();
+    }
     return ret;
 }
 
@@ -78,6 +89,8 @@ BOOL  COpenNiDevice::init(char* fname, BOOL use_image)
     if (ret) ret = create_Player(TRUE);
     if (!ret) {
         copy_s2Buffer("ERROR: COpenNiDevice::init: create error!!", &m_err_mesg);
+        delete_Player();
+        delete_Context();
         return FALSE;
     }
     //
@@ -105,6 +118,10 @@ BOOL  COpenNiDevice::init(char* fname, BOOL use_image)
     }
     else {
         copy_s2Buffer("ERROR: COpenNiDevice::init: No Generators", &m_err_mesg);
+        delete_Image();
+        delete_Depth();
+        delete_Player();
+        delete_Context();
         return FALSE;
     }
 
@@ -115,6 +132,9 @@ BOOL  COpenNiDevice::init(char* fname, BOOL use_image)
 
 void  COpenNiDevice::free(void)
 {
+    delete_Recorder();      // 録画中ならここで止める (以前は解放していなかった)
+    if (usb_dev!=NULL) close_USB_Device();
+
     clear_Tracking();
     clear_CallBacks();
     clear_Skeleton();
@@ -137,10 +157,9 @@ BOOL  COpenNiDevice::create_Context(char* fname)
 {
     if (context==NULL) {
         context = new xn::Context();
-        if (context==NULL) {
-            copy_s2Buffer("ERROR: COpenNiDevice::create_Context: context is NULL", &m_err_mesg);
-            return FALSE;
-        }
+    }
+    else {
+        context->Release();     // 既に初期化したコンテキストは参照を放してから初期化し直す
     }
 
     XnStatus rc = context->Init();
@@ -149,6 +168,7 @@ BOOL  COpenNiDevice::create_Context(char* fname)
     if (rc!=XN_STATUS_OK) {
         copy_s2Buffer("ERROR: COpenNiDevice::create_Context: ", &m_err_mesg);
         cat_s2Buffer (::xnGetStatusString(rc), &m_err_mesg);
+        delete_Context();
         return FALSE;
     }
     return TRUE;
@@ -459,6 +479,7 @@ BOOL  COpenNiDevice::create_Recorder(char* file_name, BOOL use_image)
         return FALSE;
     }
 
+    delete_Recorder();      // 既にある Recorder は解放する (以前は上書きして失っていた)
     recorder = new xn::Recorder();
     rc = recorder->Create(*context);
     if (rc==XN_STATUS_OK) rc = recorder->SetDestination(XN_RECORD_MEDIUM_FILE, file_name);
@@ -468,6 +489,8 @@ BOOL  COpenNiDevice::create_Recorder(char* file_name, BOOL use_image)
     if (rc!=XN_STATUS_OK) {
         copy_s2Buffer("ERROR: COpenNiDevice::create_Recorder: ", &m_err_mesg);
         cat_s2Buffer (::xnGetStatusString(rc), &m_err_mesg);
+        recorder->Release();
+        deleteNull(recorder);
         return FALSE;
     }
 
@@ -497,6 +520,11 @@ void   COpenNiDevice::delete_Recorder(void)
 
 BOOL  COpenNiDevice::start_Recorde(char* file_name, BOOL use_image)
 {
+    if (file_name==NULL) {
+        copy_s2Buffer("ERROR: COpenNiDevice::start_Recorde: File name is NULL", &m_err_mesg);
+        return FALSE;
+    }
+
     BOOL ret = FALSE;
     unlink(file_name);
 
@@ -540,9 +568,16 @@ BOOL  COpenNiDevice::open_USB_Device(void)
     if (rc!=XN_STATUS_OK && rc!=XN_STATUS_USB_ALREADY_INIT) return FALSE;
     
 #ifdef WIN32
-    XnUInt32 count;
+    XnUInt32 count = 0;
     rc = ::xnUSBEnumerateDevices(NI_VID_MICROSOFT, NI_PID_NUI_MOTOR, (const XnUSBConnectionString**)&devPath, &count);
     if (rc!=XN_STATUS_OK) {
+        devPath = NULL;
+        ::xnUSBShutdown();
+        return FALSE;
+    }
+    if (devPath==NULL || count==0) {    // デバイスが無い (以前は先頭を読んでいた)
+        if (devPath!=NULL) ::xnUSBFreeDevicesList(devPath);
+        devPath = NULL;
         ::xnUSBShutdown();
         return FALSE;
     }
@@ -550,11 +585,15 @@ BOOL  COpenNiDevice::open_USB_Device(void)
     rc = ::xnUSBOpenDeviceByPath(*devPath, &usb_dev);
     if (rc!=XN_STATUS_OK) {
         ::xnUSBFreeDevicesList(devPath);
+        devPath = NULL;                 // 以前は解放後も残り，close_USB_Device() で二重解放になっていた
+        usb_dev = NULL;
+        ::xnUSBShutdown();
         return FALSE;
     }
 #else
-    rc = ::xnUSBOpenDevice(OPENNI_VID_MICROSOFT, OPENNI_PID_NUI_MOTOR, NULL, NULL, &usb_dev);
+    rc = ::xnUSBOpenDevice(NI_VID_MICROSOFT, NI_PID_NUI_MOTOR, NULL, NULL, &usb_dev);     // 以前は未定義のマクロ名だった
     if (rc!=XN_STATUS_OK) {
+        usb_dev = NULL;
         ::xnUSBShutdown();
         return FALSE;
     }

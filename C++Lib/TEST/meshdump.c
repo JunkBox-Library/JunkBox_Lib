@@ -25,18 +25,31 @@ int main(int argc, char** argv)
     }
     if (argc==3) key = argv[2];
 
-    sz = file_size(argv[1]);
-    if (sz<=0) exit(1);
+    sz = (long)file_size(argv[1]);
+    if (sz<=0) {
+        fprintf(stderr, "Cannot open file %s\n", argv[1]);
+        exit(1);
+    }
 
     buf = (unsigned char*)malloc(sz);
+    if (buf==NULL) {
+        fprintf(stderr, "Cannot allocate %ld bytes\n", sz);
+        exit(1);
+    }
     fp = fopen(argv[1], "r");
     if (fp==NULL) {
         fprintf(stderr, "Cannot open file %s\n", argv[1]);
+        ::free(buf);
         exit(1);
     }
     memset(buf, 0, sz);
 
-    fread(buf, sz, 1, fp);
+    if (fread(buf, sz, 1, fp)!=1) {
+        fprintf(stderr, "Cannot read file %s\n", argv[1]);
+        fclose(fp);
+        ::free(buf);
+        exit(1);
+    }
     fclose(fp);
 
     ////////////////////////////////////////////////

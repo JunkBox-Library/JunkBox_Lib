@@ -143,7 +143,7 @@ public:
     void    deleteDepth(void)  { if (device!=NULL) device->delete_Depth();}
 
     //
-    void    waitStreamData(void) { if (device!=NULL) device->wait_StreamData();}
+    BOOL    waitStreamData(void) { if (device!=NULL) return device->wait_StreamData(); else return FALSE;}
 
     BOOL    setImageData(void) { if (device!=NULL) return device->set_ImageData(); else return FALSE;}
     BOOL    setDepthData(void) { if (device!=NULL) return device->set_DepthData(); else return FALSE;}
@@ -199,13 +199,16 @@ public:
     //
     void    convert2Projective(unsigned int c, XnPoint3D* a, XnPoint3D* b) 
     {
-        if (device==NULL && device->user!=NULL) {
+        if (device==NULL || device->user==NULL) {      // 以前は device==NULL のときに device->user を読んでいた
             memset(b, 0, c*sizeof(XnPoint3D));
             return;
         }
         //
         for (unsigned int i=0; i<c; i++) {
-            device->user->convertJointCoordinatesToDepth(a->X, a->Y, a->Z, &(b->X), &(b->Y));
+            float bx = 0.0f, by = 0.0f;             // NiTE の出力は float (XnVector3D は double)
+            device->user->convertJointCoordinatesToDepth((float)a->X, (float)a->Y, (float)a->Z, &bx, &by);
+            b->X = bx;
+            b->Y = by;
             a++;
             b++;
         }
@@ -219,7 +222,7 @@ public:
         else return FALSE;
     }
     //
-    void    stopRecorde(void) { device->stop_Recorde();}
+    void    stopRecorde(void) { if (device!=NULL) device->stop_Recorde();}
     
     //
     void    playerSetRepeat(BOOL rep) {}

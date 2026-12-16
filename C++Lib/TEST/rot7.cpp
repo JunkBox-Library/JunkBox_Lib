@@ -13,20 +13,22 @@ int main()
 
     affine.setScale(1.0, 2.0, 3.0);
     affine.setShift(4.0, 5.0, 6.0);
-    affine.setRotate(PI_DIV6, 1.0, 1.0, 1.0);
+    Quaternion<> qut;
+    qut.setRotation(PI_DIV6, Vector<>(1.0, 1.0, 1.0));    // (1,1,1) 軸周りに 30度 (以前の setRotate(角度, 軸))
+    affine.setRotation(qut);
     affine.computeMatrix();
 
     PRINT_MESG("Affine 成分");
-    PRINT_MESG("Scale = %lf %lf %lf\n", affine.scale.x, affine.scale.y, affine.scale.z);
-    PRINT_MESG("Shift = %lf %lf %lf\n", affine.shift.x, affine.shift.y, affine.shift.z);
-    PRINT_MESG("Rotat = %lf %lf %lf %lf\n", affine.rotate.s, affine.rotate.x, affine.rotate.y, affine.rotate.z);
+    PRINT_MESG("Scale = %lf %lf %lf\n", affine.getScaleX(), affine.getScaleY(), affine.getScaleZ());
+    PRINT_MESG("Shift = %lf %lf %lf\n", affine.getShiftX(), affine.getShiftY(), affine.getShiftZ());
+    PRINT_MESG("Rotat = %lf %lf %lf %lf\n", affine.getRotationS(), affine.getRotationX(), affine.getRotationY(), affine.getRotationZ());
     PRINT_MESG("\n");
 
     PRINT_MESG("MATRIX\n");
-    PRINT_MESG("%lf %lf %lf %lf\n", affine.matrix.element(1,1), affine.matrix.element(1,2), affine.matrix.element(1,3),affine.matrix.element(1,4));
-    PRINT_MESG("%lf %lf %lf %lf\n", affine.matrix.element(2,1), affine.matrix.element(2,2), affine.matrix.element(2,3),affine.matrix.element(2,4));
-    PRINT_MESG("%lf %lf %lf %lf\n", affine.matrix.element(3,1), affine.matrix.element(3,2), affine.matrix.element(3,3),affine.matrix.element(3,4));
-    PRINT_MESG("%lf %lf %lf %lf\n", affine.matrix.element(4,1), affine.matrix.element(4,2), affine.matrix.element(4,3),affine.matrix.element(4,4));
+    PRINT_MESG("%lf %lf %lf %lf\n", affine.element(1,1), affine.element(1,2), affine.element(1,3),affine.element(1,4));
+    PRINT_MESG("%lf %lf %lf %lf\n", affine.element(2,1), affine.element(2,2), affine.element(2,3),affine.element(2,4));
+    PRINT_MESG("%lf %lf %lf %lf\n", affine.element(3,1), affine.element(3,2), affine.element(3,3),affine.element(3,4));
+    PRINT_MESG("%lf %lf %lf %lf\n", affine.element(4,1), affine.element(4,2), affine.element(4,3),affine.element(4,4));
     PRINT_MESG("\n");
 
     Vector<double> vt(1.0, 1.0, 2.0);
@@ -46,18 +48,18 @@ int main()
     PRINT_MESG("\n");
 
     PRINT_MESG("再計算成分\n");
-    PRINT_MESG("Scale = %lf %lf %lf\n", affine.scale.x, affine.scale.y, affine.scale.z);
-    PRINT_MESG("Shift = %lf %lf %lf\n", affine.shift.x, affine.shift.y, affine.shift.z);
-    PRINT_MESG("Rotat = %lf %lf %lf %lf\n", affine.rotate.s, affine.rotate.x, affine.rotate.y, affine.rotate.z);
+    PRINT_MESG("Scale = %lf %lf %lf\n", affine.getScaleX(), affine.getScaleY(), affine.getScaleZ());
+    PRINT_MESG("Shift = %lf %lf %lf\n", affine.getShiftX(), affine.getShiftY(), affine.getShiftZ());
+    PRINT_MESG("Rotat = %lf %lf %lf %lf\n", affine.getRotationS(), affine.getRotationX(), affine.getRotationY(), affine.getRotationZ());
     PRINT_MESG("\n");
 
-    AffineTrans<> rev = affine.getInvAffine();
+    AffineTrans<> rev = affine.getInverseAffine();
 
     PRINT_MESG("逆MATRIX\n");
-    PRINT_MESG("%lf %lf %lf %lf\n", rev.matrix.element(1,1), rev.matrix.element(1,2), rev.matrix.element(1,3),rev.matrix.element(1,4));
-    PRINT_MESG("%lf %lf %lf %lf\n", rev.matrix.element(2,1), rev.matrix.element(2,2), rev.matrix.element(2,3),rev.matrix.element(2,4));
-    PRINT_MESG("%lf %lf %lf %lf\n", rev.matrix.element(3,1), rev.matrix.element(3,2), rev.matrix.element(3,3),rev.matrix.element(3,4));
-    PRINT_MESG("%lf %lf %lf %lf\n", rev.matrix.element(4,1), rev.matrix.element(4,2), rev.matrix.element(4,3),rev.matrix.element(4,4));
+    PRINT_MESG("%lf %lf %lf %lf\n", rev.element(1,1), rev.element(1,2), rev.element(1,3),rev.element(1,4));
+    PRINT_MESG("%lf %lf %lf %lf\n", rev.element(2,1), rev.element(2,2), rev.element(2,3),rev.element(2,4));
+    PRINT_MESG("%lf %lf %lf %lf\n", rev.element(3,1), rev.element(3,2), rev.element(3,3),rev.element(3,4));
+    PRINT_MESG("%lf %lf %lf %lf\n", rev.element(4,1), rev.element(4,2), rev.element(4,3),rev.element(4,4));
     PRINT_MESG("\n");
 
     Vector<double> dd = rev.execMatrixTrans(aa);
@@ -68,10 +70,12 @@ int main()
     PRINT_MESG("\n");
 
     PRINT_MESG("再計算成分\n");
-    PRINT_MESG("Scale = %lf %lf %lf\n", rev.scale.x, rev.scale.y, rev.scale.z);
-    PRINT_MESG("Shift = %lf %lf %lf\n", rev.shift.x, rev.shift.y, rev.shift.z);
-    PRINT_MESG("Rotat = %lf %lf %lf %lf\n", rev.rotate.s, rev.rotate.x, rev.rotate.y, rev.rotate.z);
+    PRINT_MESG("Scale = %lf %lf %lf\n", rev.getScaleX(), rev.getScaleY(), rev.getScaleZ());
+    PRINT_MESG("Shift = %lf %lf %lf\n", rev.getShiftX(), rev.getShiftY(), rev.getShiftZ());
+    PRINT_MESG("Rotat = %lf %lf %lf %lf\n", rev.getRotationS(), rev.getRotationX(), rev.getRotationY(), rev.getRotationZ());
     PRINT_MESG("\n");
 
+    rev.free();
     affine.free();
+    return 0;
 }

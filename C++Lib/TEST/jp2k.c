@@ -18,10 +18,15 @@ int main(int argc, char** argv)
 
     JPEG2KImage jp2 = readJPEG2KFile(argv[1]);
 
-    if (jp2.isNull()) printf("Null\n");
+    int ret = 0;
+    if (jp2.isNull()) {
+        printf("Null\n");
+        ret = 1;                // 読み込みに失敗した
+    }
     else printf("col = %d, num = %d, mode = %d, spec = %d\n", jp2.col, (int)jp2.image->numcomps, jp2.cmode, jp2.image->color_space);
 
     printf("state = %d\n", jp2.state);
-    return 0;
+    jp2.free();
+    return ret;
 }
 

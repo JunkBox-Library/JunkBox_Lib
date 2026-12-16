@@ -74,7 +74,7 @@ public:
     void    delete_User(void);
 
 public:
-    void    wait_StreamData(void);
+    BOOL    wait_StreamData(void);      // 全てのストリームのフレームが揃ったら TRUE．期限 (NI_STREAM_WAIT_TIME) 切れ・エラーは FALSE
 
     BOOL    set_ImageData(void); 
     BOOL    set_DepthData(void);
@@ -111,7 +111,9 @@ private:
     BOOL            m_has_depth_data;
 //  BOOL            m_has_audio_data;
 
-    openni::VideoStream*    m_streams[OPENNI2_STREAM_DATA_NUM];
+    openni::VideoStream*    m_streams[OPENNI2_STREAM_DATA_NUM];     // 存在するストリームを前から詰めて並べる
+
+    void    update_Streams(void);
 
 public:
     //

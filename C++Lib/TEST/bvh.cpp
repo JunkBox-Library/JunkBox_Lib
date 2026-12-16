@@ -4,11 +4,18 @@
 using namespace jbxl;
 
 
-int main()
+int main(int argc, char** argv)
 {
+    // 引数が無ければカレントディレクトリの PSI_Pose.bvh を読む
+    const char* fname = (argc>=2) ? argv[1] : "PSI_Pose.bvh";
+
     CBVHTool* bvh = new CBVHTool();
 
-    bvh->readFile("PSI_Pose.bvh");
+    if (!bvh->readFile((char*)fname)) {
+        fprintf(stderr, "Cannot read BVH file %s\n", fname);
+        delete(bvh);
+        return 1;
+    }
 
 //  bvh->printBVH(stdout);
 
@@ -26,23 +33,38 @@ int main()
 */
     printf("joints ==> %d\n", bvh->joint_num);
 
+    // getPosOffset(), getPosData(), getQuaternion() の戻り値は new[] で確保されるので delete[] で解放する
+    int ret = 0;
     printf("\n");
     Vector<>* vect = bvh->getPosOffset();
-    for (int i=0; i<bvh->joint_num; i++) {
-        printf("%d  (%f, %f, %f)\n", i, vect[i].x, vect[i].y, vect[i].z);
+    if (vect!=NULL) {
+        for (int i=0; i<bvh->joint_num; i++) {
+            printf("%d  (%f, %f, %f)\n", i, vect[i].x, vect[i].y, vect[i].z);
+        }
+        delete[] vect;
     }
+    else ret = 1;
 
     printf("\n");
-    vect = bvh->getPosData(29); 
-    for (int i=0; i<bvh->joint_num; i++) {
-        printf("%d  (%f, %f, %f)\n", i, vect[i].x, vect[i].y, vect[i].z);
+    int frame = bvh->frame_num - 1;             // PSI_Pose.bvh では 29 (最後のフレーム)
+    vect = bvh->getPosData(frame);
+    if (vect!=NULL) {
+        for (int i=0; i<bvh->joint_num; i++) {
+            printf("%d  (%f, %f, %f)\n", i, vect[i].x, vect[i].y, vect[i].z);
+        }
+        delete[] vect;
     }
+    else ret = 1;
 
     printf("\n");
-    Quaternion* quat = bvh->getQuaternion(1);
-    for (int j=0; j<bvh->joint_num; j++) {
-        printf("%2d: (%f, %f, %f) %f \n", j, quat[j].x, quat[j].y, quat[j].z, quat[j].s);
+    Quaternion<>* quat = bvh->getQuaternion(bvh->frame_num>1 ? 1 : 0);
+    if (quat!=NULL) {
+        for (int j=0; j<bvh->joint_num; j++) {
+            printf("%2d: (%f, %f, %f) %f \n", j, quat[j].x, quat[j].y, quat[j].z, quat[j].s);
+        }
+        delete[] quat;
     }
+    else ret = 1;
 
     printf("\n");
     for (int j=0; j<bvh->joint_num; j++) {
@@ -50,4 +72,5 @@ int main()
     }
 
     delete(bvh);
+    return ret;
 }

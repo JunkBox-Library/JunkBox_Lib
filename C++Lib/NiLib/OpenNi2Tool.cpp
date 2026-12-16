@@ -30,6 +30,7 @@ COpenNiTool::COpenNiTool(void)
 
 BOOL  COpenNiTool::init(BOOL use_image)
 {
+    delete_Device();        // 既にあるデバイスは解放する (以前は上書きして失っていた)
     device = new COpenNi2Device();
     BOOL ret = device->init(use_image);
     if (ret) {
@@ -50,6 +51,7 @@ BOOL  COpenNiTool::init(BOOL use_image)
 void  COpenNiTool::free(void)
 {
     delete_Device();
+    deleteBackupDev();      // 以前はバックアップのデバイスを解放していなかった
 
     free_Buffer(&m_err_mesg);
 }
@@ -210,6 +212,10 @@ double  COpenNiTool::joint_RotationConfidence(int j)
 
 BOOL  COpenNiTool::start_Detection(int profile, double smooth)
 {
+    if (device==NULL) {
+        copy_s2Buffer("ERROR: COpenNiTool:start_Detection: device is NULL", &m_err_mesg);
+        return FALSE;
+    }
     if (device->m_state==NI_STATE_DETECT_EXEC) {
         copy_s2Buffer("WARNING: COpenNiTool:start_Detection detection is already executed", &m_err_mesg);
         return FALSE;
@@ -238,6 +244,10 @@ BOOL  COpenNiTool::start_Detection(int profile, double smooth)
 
 BOOL  COpenNiTool::stop_Detection(void)
 {
+    if (device==NULL) {
+        copy_s2Buffer("ERROR: COpenNiTool:stop_Detection: device is NULL", &m_err_mesg);
+        return FALSE;
+    }
     if (device->m_state==NI_STATE_DETECT_STOPPED) {
         copy_s2Buffer("WARNING: COpenNiTool:stop_Detection: detection is already stopped", &m_err_mesg);
         return FALSE;
@@ -306,6 +316,7 @@ void  COpenNiTool::set_DenyTrackingSearch(unsigned int user)
 
 BOOL  COpenNiTool::backupDevice(void)
 {
+    deleteBackupDev();      // 古いバックアップは解放する (以前は上書きして失っていた)
     dev_backup = device;
     device = new COpenNi2Device();
     

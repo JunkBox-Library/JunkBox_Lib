@@ -29,6 +29,7 @@ COpenNiTool::COpenNiTool(void)
 
 BOOL  COpenNiTool::init(BOOL use_image)
 {
+    delete_Device();        // 既にあるデバイスは解放する (以前は上書きして失っていた)
     device = new COpenNiDevice();
     BOOL ret = device->init(use_image);
     if (ret) {
@@ -49,6 +50,7 @@ BOOL  COpenNiTool::init(BOOL use_image)
 void  COpenNiTool::free(void)
 {
     delete_Device();
+    deleteBackupDev();      // 以前はバックアップのデバイスを解放していなかった
 
     free_Buffer(&m_err_mesg);
 }
@@ -94,7 +96,7 @@ void  COpenNiTool::get_JointsPositionData(unsigned int nId)
     XnSkeletonJointPosition  joint;
     //memset(jointPosData, 0, sizeof(XnVector3D)*OPENNI_JOINT_NUM);
 
-    if (device->skeleton!=NULL) {
+    if (device!=NULL && device->skeleton!=NULL) {
         for (int j=1; j<OPENNI_JOINT_NUM; j++) {
             device->skeleton->GetSkeletonJointPosition(nId, (XnSkeletonJoint)j, joint);
             jointPosData[j] = joint.position;
@@ -109,7 +111,7 @@ void  COpenNiTool::get_JointsRotationData(unsigned int nId)
     XnSkeletonJointOrientation  joint;
     //memset(jointRotData, 0, sizeof(XnMatrix3X3)*OPENNI_JOINT_NUM);
 
-    if (device->skeleton!=NULL) {
+    if (device!=NULL && device->skeleton!=NULL) {
         for (int j=1; j<OPENNI_JOINT_NUM; j++) {
             device->skeleton->GetSkeletonJointOrientation(nId, (XnSkeletonJoint)j, joint);
             jointRotData[j] = joint.orientation;
@@ -175,6 +177,10 @@ double  COpenNiTool::joint_RotationConfidence(int j)
 
 BOOL  COpenNiTool::start_Detection(int profile, double smooth)
 {
+    if (device==NULL) {
+        copy_s2Buffer("ERROR: COpenNiTool:start_Detection: device is NULL", &m_err_mesg);
+        return FALSE;
+    }
     if (device->m_state==NI_STATE_DETECT_EXEC) {
         copy_s2Buffer("WARNING: COpenNiTool:start_Detection: detection is already executed", &m_err_mesg);
         return FALSE;
@@ -206,6 +212,10 @@ BOOL  COpenNiTool::start_Detection(int profile, double smooth)
 
 BOOL  COpenNiTool::stop_Detection(void)
 {
+    if (device==NULL) {
+        copy_s2Buffer("ERROR: COpenNiTool:stop_Detection: device is NULL", &m_err_mesg);
+        return FALSE;
+    }
     if (device->m_state==NI_STATE_DETECT_STOPPED) {
         copy_s2Buffer("WARNING: COpenNiTool:stop_Detection: detection is already stopped", &m_err_mesg);
         return FALSE;
@@ -232,7 +242,7 @@ unsigned int  COpenNiTool::get_TrackingUser(void)
 {
     XnUserID id = (unsigned int)0;
 
-    if (device->user!=NULL && device->skeleton!=NULL) {
+    if (device!=NULL && device->user!=NULL && device->skeleton!=NULL) {
         device->nUsers = OPENNI_USERS_NUM;
         device->user->GetUsers(device->dUsers, device->nUsers);
 
@@ -272,6 +282,7 @@ void  COpenNiTool::set_DenyTrackingSearch(unsigned int user)
 
 BOOL  COpenNiTool::backupDevice(void)
 {
+    deleteBackupDev();      // 古いバックアップは解放する (以前は上書きして失っていた)
     dev_backup = device;
     device = new COpenNiDevice();
     
