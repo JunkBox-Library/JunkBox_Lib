@@ -11,8 +11,13 @@
 
 #include "ssl_tool.h"
 
+#include <errno.h>
 
-#define TIME_OUT 10
+
+// select() で受信を待つ最大時間 (秒)．1回の select() でこの時間内にどちらのソケットにも受信が無ければ中継を終了する．
+#ifndef TIME_OUT
+#define TIME_OUT 600
+#endif
 
 
 void ssl_relay(int sofd, char* hostname, int cport);
@@ -53,12 +58,20 @@ int main(int argc, char** argv)
     signal(SIGCLD, SIG_IGN);
 
     sofd  = tcp_server_socket(sport);
+    if (sofd<0) {
+        fprintf(stderr, "Cannot open server socket: port = %d\n", sport);
+        exit(1);
+    }
     while(1) {
         cdlen = sizeof(cl_addr);
         nsofd = accept(sofd, (struct sockaddr*)&cl_addr, (socklen_t*)&cdlen);
-        if (nsofd<0) Error("accept");
+        if (nsofd<0) {
+            if (errno==EINTR) continue;
+            Error("accept");
+        }
 
         if (fork()==0) {
+            close(sofd);
             ssl_relay(nsofd, hostname, cport);
             exit(0);
         }
@@ -68,6 +81,37 @@ int main(int argc, char** argv)
     socket_close(sofd);
 }
 
+
+
+// TCP で size バイトをすべて送る．送れなかった場合は FALSE．
+static int  tcp_send_all(int sock, char* msg, int size)
+{
+    int done = 0;
+    while (done<size) {
+#ifdef MSG_NOSIGNAL
+        int cc = send(sock, msg+done, size-done, MSG_NOSIGNAL);
+#else
+        int cc = send(sock, msg+done, size-done, 0);
+#endif
+        if (cc<0 && errno==EINTR) continue;
+        if (cc<=0) return FALSE;
+        done += cc;
+    }
+    return TRUE;
+}
+
+
+// SSL で size バイトをすべて送る．部分書き込みを有効にしていない場合，SSL_write() は全部を送るか失敗する．
+static int  ssl_send_all(SSL* ssl, char* msg, int size)
+{
+    int done = 0;
+    while (done<size) {
+        int cc = SSL_write(ssl, msg+done, size-done);
+        if (cc<=0) return FALSE;
+        done += cc;
+    }
+    return TRUE;
+}
 
 
 void  ssl_relay(int sofd, char* hostname, int cport)
@@ -81,48 +125,55 @@ void  ssl_relay(int sofd, char* hostname, int cport)
 
     ssl_init();
     SSL_CTX* ctx = ssl_server_setup("cert.pem", "skey.pem", NULL);
-    ssl = ssl_server_socket(sofd, ctx);
-    if (ssl==NULL) {
+    if (ctx==NULL) {
         socket_close(sofd);
         return;
     }
-    cc = SSL_accept(ssl);
-    if (cc!=1) {
-        ssl_close(ssl);
+    // ssl_server_socket() の中で SSL_accept() まで済ませている．
+    ssl = ssl_server_socket(sofd, ctx);
+    if (ssl==NULL) {
+        SSL_CTX_free(ctx);
         socket_close(sofd);
         return;
     }
 
     cofd = tcp_client_socket(hostname, cport);
+    if (cofd<0) {
+        ssl_close(ssl);
+        SSL_CTX_free(ctx);
+        socket_close(sofd);
+        return;
+    }
 
     nm = Max(sofd, cofd);
 
     while(1) {
-        do {
+        // SSL の内部に受信済みのデータがある場合は，ソケットを待たずに読む．
+        int pending = SSL_pending(ssl)>0;
+        if (!pending) {
             timeout.tv_sec  = TIME_OUT;
             timeout.tv_usec = 0;
             FD_ZERO(&mask); 
             FD_SET(sofd, &mask);
             FD_SET(cofd, &mask);
             nd = select(nm+1, &mask, NULL, NULL, &timeout);
-        } while (nd<0);
-
-        if (FD_ISSET(cofd, &mask)) {
-            cc = tcp_recv(cofd, msg, BUFSZ);
-            if (cc>0) {
-                cc = ssl_send(ssl, msg, cc);
-                if (cc<0) break;
+            if (nd<0) {
+                if (errno==EINTR) continue;     // シグナルによる中断だけは再試行する
+                break;
             }
-            else break;
+            if (nd==0) break;                   // select() が TIME_OUT 秒でタイムアウトした
         }
 
-        if (FD_ISSET(sofd, &mask)) {
+        if (!pending && FD_ISSET(cofd, &mask)) {
+            cc = tcp_recv(cofd, msg, BUFSZ);
+            if (cc<=0) break;
+            if (!ssl_send_all(ssl, msg, cc)) break;
+        }
+
+        if (pending || FD_ISSET(sofd, &mask)) {
             cc = ssl_recv(ssl, msg, BUFSZ);
-            if (cc>0) {
-                cc = tcp_send(cofd, msg, cc);
-                if (cc<0) break;
-            }
-            else break;
+            if (cc<=0) break;
+            if (!tcp_send_all(cofd, msg, cc)) break;
         }
     }
 

@@ -16,6 +16,11 @@ int main(void)
     print_message("---------------------\n");
 
     tt = dup_tList(tx);
+    if (tt==NULL) {
+        print_message("dup_tList() failed\n");
+        del_tList(&tx);
+        return 1;
+    }
     print_tList(stderr, tt);
 
     del_tList(&tx);

@@ -47,9 +47,15 @@ int main()
     printf("\n");
     print_xml(stdout, xml, 2);
 
-    print_message("===============================\n%s\n", buf.buf);
+    int status = 0;
+    if (buf.buf!=NULL) print_message("===============================\n%s\n", buf.buf);
+    else {
+        print_message("xml_rpc_request_pack() failed\n");
+        status = 1;
+    }
+    free_Buffer(&buf);
 
     del_xml(&xml);
-    return 0;
+    return status;
 }
 

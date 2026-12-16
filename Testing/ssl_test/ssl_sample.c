@@ -44,7 +44,11 @@ int main(int argc, char** argv)
     SSL_CTX *ctx;
 
     ssl_init();
-    ctx = ssl_server_setup("/etc/pki/tls/certs/postfix.pem", "/etc/pki/tls/private/postfix.key");
+    ctx = ssl_server_setup("/etc/pki/tls/certs/postfix.pem", "/etc/pki/tls/private/postfix.key", NULL);
+    if (ctx==NULL) {
+        fprintf(stderr, "Fail to setup SSL context\n");
+        exit(1);
+    }
 
     sock = create_socket(4433);
 
@@ -63,25 +67,15 @@ int main(int argc, char** argv)
         }
 
 
-        //ssl = ssl_server_socket(client, "/etc/pki/tls/certs/postfix.pem", "/etc/pki/tls/private/postfix.key");
+        // ssl_server_socket() の中で SSL_accept() まで済ませている．失敗した場合は NULL．
         ssl = ssl_server_socket(client, ctx);
-
-        /*
-        ssl = SSL_new(ctx);
-        SSL_set_fd(ssl, client);
-        */
-
-        int ret;
-        do {
-            ret = SSL_accept(ssl);
-            ret = SSL_get_error(ssl, ret);
-        } while (ret==SSL_ERROR_WANT_READ || ret==SSL_ERROR_WANT_WRITE || ret==SSL_ERROR_SYSCALL);
-
-        if (ret==SSL_ERROR_SSL) {
-            printf("ERRRORRRRRRRRRRRRRRRRR!!\n");
+        if (ssl==NULL) {
+            ERR_print_errors_fp(stderr);
+            close(client);
+            continue;
         }
 
-        if (argc>0) {
+        if (argc>1) {
             SSL_write(ssl, reply2, strlen(reply2));
             SSL_write(ssl,(const char*) argv[1], strlen(argv[1]));
         }

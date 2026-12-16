@@ -22,15 +22,35 @@ int main(int argc, char** argv)
 
     if (dflg) print_message("reading data from stdin.....\n");
     buf = make_Buffer(BUFSZ);
-    read_lines_Buffer(&buf, stdin);
+    if (buf.buf==NULL) {
+        fprintf(stderr, "No more memory!\n");
+        exit(1);
+    }
+    int ret = read_lines_Buffer(&buf, stdin);
+    if (ret<0) {
+        fprintf(stderr, "Cannot read data from stdin: ");
+        jbxl_fprint_state(stderr, ret);
+        free_Buffer(&buf);
+        exit(1);
+    }
 
     if (dflg) print_message("parsing read data.....\n");
     tt = xml_parse((char*)buf.buf);
     free_Buffer(&buf);
+    if (tt==NULL) {
+        fprintf(stderr, "Cannot parse XML data\n");
+        exit(1);
+    }
 
     print_xml(stdout, tt, mode);
-    
+
+    // 解析エラーの場合は，解析できた部分を表示したうえでエラー終了する．
+    int state = tt->state;
     del_xml(&tt);
+    if (state<0) {
+        jbxl_print_state(state);
+        exit(1);
+    }
 
     return 0;
 }

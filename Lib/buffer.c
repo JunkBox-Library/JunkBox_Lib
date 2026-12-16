@@ -1390,6 +1390,9 @@ strのバッファは予め十分な大きさを確保しておかなければ�
 @param  str  文字列を読みこむための Buffer型データバッファ．
 @param  fp   文字列を読みこむファイルへのポインタ．
 @return 読み込んだ全データの長さ．
+@retval JBXL_ARGS_ERROR        str または fp が NULL．
+@retval JBXL_FILE_READ_ERROR   読み込みエラー．str には途中まで読んだデータが残る．
+@retval JBXL_MALLOC_ERROR      バッファの拡張に失敗した．str には途中まで読んだデータが残る．
 */
 int  read_lines_Buffer(Buffer* str, FILE* fp)
 {

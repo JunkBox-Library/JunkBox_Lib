@@ -3,6 +3,8 @@ llmesh データ処理用
 
 */
 
+#include <limits.h>
+
 #include "common.h"
 #include "tools.h"
 #include "llsd_tool.h"
@@ -29,23 +31,32 @@ int main(int argc, char** argv)
         fprintf(stderr, "Cannot get file size: %s\n", argv[1]);
         exit(1);
     }
+    if (sz>INT_MAX) {   // LLSD の関数はサイズを int で受け取る
+        fprintf(stderr, "File is too large: %s\n", argv[1]);
+        exit(1);
+    }
     buf = (unsigned char*)malloc(sz);
     if (buf==NULL) {
-        fprintf(stderr, "No more memoey!");
+        fprintf(stderr, "No more memory!\n");
         exit(1);
     }
-    fp = fopen(argv[1], "r");
+    fp = fopen(argv[1], "rb");
     if (fp==NULL) {
         fprintf(stderr, "Cannot open file: %s\n", argv[1]);
+        free(buf);
         exit(1);
     }
-    int ret = fread(buf, sz, 1, fp);
+    size_t ret = fread(buf, (size_t)sz, 1, fp);
     fclose(fp);
-    if (ret==0) exit(1);
+    if (ret!=1) {
+        fprintf(stderr, "Cannot read file: %s\n", argv[1]);
+        free(buf);
+        exit(1);
+    }
 
     ////////////////////////////////////////////////
     tXML* xml = NULL; 
-    int hdsz  = llsd_bin_get_length(buf, sz);
+    int hdsz  = llsd_bin_get_length(buf, (int)sz);
     xml = llsd_bin_parse(buf, hdsz); 
     if (xml!=NULL) {
         fprintf(stdout, "=== Header (%d Byte) =========\n", hdsz);
@@ -54,11 +65,12 @@ int main(int argc, char** argv)
     }
 
     // LOD
-    tXML* lod = llsd_bin_get_block_data(buf, sz, "high_lod");
-    if (lod==NULL) lod = llsd_bin_get_block_data(buf, sz, "medium_lod");
-    if (lod==NULL) lod = llsd_bin_get_block_data(buf, sz, "low_lod");
+    tXML* lod = llsd_bin_get_block_data(buf, (int)sz, "high_lod");
+    if (lod==NULL) lod = llsd_bin_get_block_data(buf, (int)sz, "medium_lod");
+    if (lod==NULL) lod = llsd_bin_get_block_data(buf, (int)sz, "low_lod");
     if (lod==NULL) {
         fprintf(stderr, "No LOD data\n");
+        free(buf);
         exit(1);
     }
 
@@ -198,13 +210,13 @@ int main(int argc, char** argv)
     ///////////////////////////////////////////////////////////////////
     if (key!=NULL) {
         fprintf(stdout, "\n== %s BLOCK =========\n", key);
-        xml= llsd_bin_get_block_data(buf, sz, key);
+        xml= llsd_bin_get_block_data(buf, (int)sz, key);
         if (xml!=NULL) {
             fprintf(stdout, "\n");
             print_xml(stdout, xml, 2);
         }
     }
-    del_xml(&lod);
+    del_xml(&xml);
 
     free(buf);
     return 0;

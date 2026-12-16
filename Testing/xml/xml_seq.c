@@ -24,7 +24,12 @@ int main()
     print_message("\n----> %d\n", xml->state);
 
     Buffer buf = xml_inverse_parse(xml, 2);
+    if (buf.buf==NULL) {
+        print_message("xml_inverse_parse() failed\n");
+        return 1;
+    }
     printf("%s\n", buf.buf);
+    free_Buffer(&buf);
 
     return 0;
 }
