@@ -39,7 +39,7 @@ public:
     virtual ~CLogRingBuffer(void);
 
 public:
-    int     init(int size);
+    int     init(int size);         ///< コンストラクタから呼ばれる．size は 3以上．失敗した場合は 1 を返し，以後の操作は何もしない
     void    clear(void);
     void    putRingBuffer(Buffer buf, int input=LOG_RB_MESG, int kind=LOG_RB_UNKNOWN_DATA);
     void    rewriteBinHexRingBuffer(int n, int input);
@@ -55,8 +55,9 @@ public:
     int     getTotalSize(void)      { return tlDataSize;}
     int     getLastPosition(void)   { return wPos;}
 
-    int     getLengthX(int n)       { if(n<0) n+=maxBufSize; return (int)strlen((const char*)pBuf[n%maxBufSize].buf);}
-    int     getKindData(int n)      { if(n<0) n+=maxBufSize; return kindData[n%maxBufSize];}
+    int     getLengthX(int n)       { if (maxBufSize<=0 || pBuf==NULL) return 0; n%=maxBufSize; if(n<0) n+=maxBufSize; 
+                                      return pBuf[n].buf==NULL ? 0 : (int)strlen((const char*)pBuf[n].buf);}
+    int     getKindData(int n)      { if (maxBufSize<=0 || kindData==NULL) return LOG_RB_UNKNOWN_DATA; n%=maxBufSize; if(n<0) n+=maxBufSize; return kindData[n];}
 
 public:
     Buffer* pBuf;

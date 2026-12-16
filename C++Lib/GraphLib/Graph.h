@@ -40,12 +40,12 @@ template <typename T> int   MSGraph_Paint    (MSGraph<T> vp, int x, int y, int m
 template <typename T> int   MSGraph_Paint3D  (MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8);
 template <typename T> void  MSGraph_Line     (MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc);
 template <typename T> void  MSGraph_Line3D   (MSGraph<T> vp, int x1, int y1, int z1, int x2, int y2, int z2, int cc);
-template <typename T> void  MSGraph_Triangle (MSGraph<T> vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc, int mode=OFF);
-template <typename T> void  MSGraph_Box      (MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc, int mode=OFF);
-template <typename T> void  MSGraph_Circle   (MSGraph<T> vp, int x, int y, int r, int cc, int mode=OFF);
-template <typename T> void  MSGraph_Circle3D (MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int cc, int mode=OFF);
-template <typename T> void  MSGraph_Pool     (MSGraph<T> vp, Vector<> a, Vector<> b, int rr, int cc);
-template <typename T> void  MSGraph_Torus    (MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int ra, int cc);
+template <typename T> int   MSGraph_Triangle (MSGraph<T> vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc, int mode=OFF);
+template <typename T> int   MSGraph_Box      (MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc, int mode=OFF);
+template <typename T> int   MSGraph_Circle   (MSGraph<T> vp, int x, int y, int r, int cc, int mode=OFF);
+template <typename T> int   MSGraph_Circle3D (MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int cc, int mode=OFF);
+template <typename T> int   MSGraph_Pool     (MSGraph<T> vp, Vector<> a, Vector<> b, int rr, int cc);
+template <typename T> int   MSGraph_Torus    (MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int ra, int cc);
 template <typename T> void  MSGraph_Sphere   (MSGraph<T> vp, Vector<> a, int r, int cc, int mode=1);
 
 template <typename T> MSGraph<T> cut_object_MSGraph(MSGraph<T> vp, int mn, int mx, int blank=BOUNDARY_BLANK, bool ecnt=false);
@@ -122,6 +122,7 @@ template <typename T>  Vector<double>  object_feature_MSGraph(MSGraph<T> vp, int
 @retval  Vector<double>.x  領域の個数
 @retval  Vector<double>.y  全面積
 @retval  Vector<double>.z  分散度
+@retval  x, y, z が全て -1.0  作業領域を確保できない (塗りつぶしの失敗を含む)．
 */
 template <typename T>  Vector<double>  object_feature_MSGraph(MSGraph<T> vp, int mn, int mx)
 {
@@ -129,37 +130,46 @@ template <typename T>  Vector<double>  object_feature_MSGraph(MSGraph<T> vp, int
     int  nx, ny;
     MSGraph<T> pp;
     Vector<double> vt;
+    Vector<double> err(-1.0, -1.0, -1.0);
 
+    if (vp.gp==NULL) return err;
     pp.mimicry(vp);
+    if (pp.gp==NULL) return err;
     for (int i=0; i<pp.xs*pp.ys*pp.zs; i++) pp.gp[i] = vp.gp[i];
 
-    MSGraph_Paint(pp, 0, 0, pp.zero, pp.zero, mx+1, 4);
+    // 塗りつぶしに失敗した場合 (負の戻り値) は，結果が不正になるので中止する
+    bool ok = MSGraph_Paint(pp, 0, 0, pp.zero, pp.zero, mx+1, 4)>=0;
 
-    for (int j=0; j<pp.ys; j++) {
+    for (int j=0; j<pp.ys && ok; j++) {
         ny = pp.xs*j;
-        for (int i=0; i<pp.xs; i++) {
+        for (int i=0; i<pp.xs && ok; i++) {
             nx = ny + i;
             if (pp.gp[nx]==pp.zero) {
-                MSGraph_Paint(pp, i, j, pp.zero, pp.zero, mx, 8);
+                ok = MSGraph_Paint(pp, i, j, pp.zero, pp.zero, mx, 8)>=0;
             }
         }
     }
 
-    MSGraph_Paint(pp, 0, 0, mx+1, mx+1, pp.zero, 4);
+    if (ok) ok = MSGraph_Paint(pp, 0, 0, mx+1, mx+1, pp.zero, 4)>=0;
+    if (!ok) {
+        pp.free();
+        return err;
+    }
 
     vt = dgree_circle_MSGraph<T>(pp);
 
-    for (int j=0; j<pp.ys; j++) {
+    for (int j=0; j<pp.ys && ok; j++) {
         ny = pp.xs*j;
-        for (int i=0; i<pp.xs; i++) {
+        for (int i=0; i<pp.xs && ok; i++) {
             nx = ny + i;
             if (pp.gp[nx]>=mn && pp.gp[nx]<=mx) {
-                 MSGraph_Paint(pp, i, j, mn, mx, pp.zero, 8);
+                 ok = MSGraph_Paint(pp, i, j, mn, mx, pp.zero, 8)>=0;
                  cnt++;
             }
         }
     }
     pp.free();
+    if (!ok) return err;
     vt.x = (double)cnt;
 
     return vt;
@@ -231,41 +241,54 @@ template <typename T>  int  count_area_MSGraph(MSGraph<T> xp)
 }
 
 
+/**
+template <typename T>  int  count_object_MSGraph(MSGraph<T> xp, int mn, int mx)
+
+2D画像において，mn〜mxの輝度値のオブジェクトの数を数える．
+
+@return オブジェクトの数
+@retval JBXL_GRAPH_NODATA_ERROR  xp.gp が NULL．
+@retval JBXL_GRAPH_MEMORY_ERROR  作業領域を確保できない (塗りつぶしの失敗を含む)．
+*/
 template <typename T>  int  count_object_MSGraph(MSGraph<T> xp, int mn, int mx)
 {
     int  cnt = 0;
     int  nx, ny;
     MSGraph<T> pp;
 
+    if (xp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
     pp.mimicry(xp);
+    if (pp.gp==NULL) return JBXL_GRAPH_MEMORY_ERROR;
     for (int i=0; i<pp.xs*pp.ys*pp.zs; i++) pp.gp[i] = xp.gp[i];
 
-    MSGraph_Paint(pp, 0, 0, pp.zero, pp.zero, mx+1, 4);
+    // 塗りつぶしに失敗した場合 (負の戻り値) は，数が不正になるので中止する
+    bool ok = MSGraph_Paint(pp, 0, 0, pp.zero, pp.zero, mx+1, 4)>=0;
 
-    for (int j=0; j<pp.ys; j++) {
+    for (int j=0; j<pp.ys && ok; j++) {
         ny = pp.xs*j;
-        for (int i=0; i<pp.xs; i++) {
+        for (int i=0; i<pp.xs && ok; i++) {
             nx = ny + i;
             if (pp.gp[nx]==pp.zero) {
-                MSGraph_Paint(pp, i, j, pp.zero, pp.zero, mx, 8);
+                ok = MSGraph_Paint(pp, i, j, pp.zero, pp.zero, mx, 8)>=0;
             }
         }
     }
 
-    MSGraph_Paint(pp, 0, 0, mx+1, mx+1, pp.zero, 4);
+    if (ok) ok = MSGraph_Paint(pp, 0, 0, mx+1, mx+1, pp.zero, 4)>=0;
 
-    for (int j=0; j<pp.ys; j++) {
+    for (int j=0; j<pp.ys && ok; j++) {
         ny = pp.xs*j;
-        for (int i=0; i<pp.xs; i++) {
+        for (int i=0; i<pp.xs && ok; i++) {
             nx = ny + i;
             if (pp.gp[nx]>=mn && pp.gp[nx]<=mx) {
-                 MSGraph_Paint(pp, i, j, mn, mx, pp.zero, 8);
+                 ok = MSGraph_Paint(pp, i, j, mn, mx, pp.zero, 8)>=0;
                  cnt++;
             }
         }
     }
     pp.free();
 
+    if (!ok) return JBXL_GRAPH_MEMORY_ERROR;
     return cnt;
 }
 
@@ -289,8 +312,12 @@ template <typename T>  RBound<int>  out_around_MSGraph(MSGraph<T> vp, int x, int
 @retval rb.zmax 8近傍モード時の斜めの距離の回数．
 @retval rb.zmin オブジェクトの周囲長．ただし，8近傍モードの場合，斜めの距離も1と数える．@n
                 周囲長を rb.zmin + rb.zmax*{sqrt(2.)-1} で計算する場合もある．
+@retval rb.zmin<0 エラー．@n
+                JBXL_GRAPH_IVDARG_ERROR: vp.gp が NULL，または画像サイズが不正．@n
+                JBXL_GRAPH_IVDPARAM_ERROR: (x,y) から右下にオブジェクトが無い．@n
+                JBXL_GRAPH_ERROR: 輪郭の追跡が終わらない (開始点の条件を満たしていない)．
 @attention
-1ドットの長さは 1と数える．
+1ドットの長さは 1と数える．画像の外は背景として扱う．
 */  
 template <typename T>  RBound<int>  out_around_MSGraph(MSGraph<T> vp, int x, int y, int mode=8)
 {
@@ -302,22 +329,32 @@ template <typename T>  RBound<int>  out_around_MSGraph(MSGraph<T> vp, int x, int
     int   r4[8]={ 0, 1, -1,  0, 0, -1, 1, 0};
     int*  cc;
 
-    i = x;
+    RBound<int>  rb;
+    if (vp.gp==NULL || vp.xs<=0 || vp.ys<=0 || vp.xs>INT_MAX/vp.ys) {
+        rb.zmin = JBXL_GRAPH_IVDARG_ERROR;
+        return rb;
+    }
+    if (x<0) x = 0;
+    if (y<0) y = 0;
+
     // オブジェクトを探す
-    for (j=y; j<vp.ys-1; j++) { 
-        for (i=x; i<vp.xs-1; i++) {
-            if (vp.gp[i+(j)*vp.xs]!=vp.zero) {
+    for (j=y; j<vp.ys && !eflg; j++) { 
+        for (i=x; i<vp.xs; i++) {
+            if (vp.gp[i+j*vp.xs]!=vp.zero) {
+                x = i;
+                y = j;
                 eflg = true;
                 break;
             }
         }
-        if (eflg) break;
     }
-    x = i;
-    y = j;
+    if (!eflg) {
+        rb.zmin = JBXL_GRAPH_IVDPARAM_ERROR;
+        return rb;
+    }
     eflg = false;
 
-    RBound<int>  rb(x, x, y, y);
+    rb.set(x, x, y, y);
     i = y*vp.xs + x;
 
     sp = cp = i;
@@ -334,25 +371,29 @@ template <typename T>  RBound<int>  out_around_MSGraph(MSGraph<T> vp, int x, int
         cc = r8;
     }
 
+    // 輪郭の長さは 4*画素数 を越えない
+    long long limit = 4LL*vp.xs*vp.ys + 4;
+
     do {
         w  = abs(vx)+abs(vy);
         xx = (vx*cc[0]+vy*cc[1])/w;
         yy = (vx*cc[2]+vy*cc[3])/w;
         for (j=1; j<=ix; j++) {
-            if (vp.gp[cp+yy*vp.xs+xx]!=vp.zero) {
+            // 画像の外は背景として扱う
+            int nx = cp%vp.xs + xx;
+            int ny = cp/vp.xs + yy;
+            if (nx>=0 && nx<vp.xs && ny>=0 && ny<vp.ys && vp.gp[ny*vp.xs+nx]!=vp.zero) {
                 vx = xx;
                 vy = yy;
-                cp = cp + yy*vp.xs + xx;
-                xx = cp%vp.xs;
-                yy = (cp-xx)/vp.xs;
-                rb.xmax = Max(rb.xmax, xx);
-                rb.ymax = Max(rb.ymax, yy);
-                rb.xmin = Min(rb.xmin, xx);
-                rb.ymin = Min(rb.ymin, yy);
+                cp = ny*vp.xs + nx;
+                rb.xmax = Max(rb.xmax, nx);
+                rb.ymax = Max(rb.ymax, ny);
+                rb.xmin = Min(rb.xmin, nx);
+                rb.ymin = Min(rb.ymin, ny);
                 break;
             }
             else {
-                if(sp==cp && xx==-1 && yy==vp.zero) {
+                if(sp==cp && xx==-1 && yy==0) {
                     eflg = true;
                     break;
                 }
@@ -365,6 +406,10 @@ template <typename T>  RBound<int>  out_around_MSGraph(MSGraph<T> vp, int x, int
         }
         ll++;
         if (abs(vx)+abs(vy)==2) ss++;
+        if (ll>limit) {
+            rb.zmin = JBXL_GRAPH_ERROR;
+            return rb;
+        }
     } while(!eflg);
 
     if (mode==4) ss = 0;
@@ -774,11 +819,120 @@ template <typename T>  void  MSGraph_changeColor(MSGraph<T> vp, int f, int t)
 }
 
 
+// 塗りつぶし用の作業スタック (区間 l〜r, 行 y, スライス z)
+struct _MSGraphPaintSpan {
+    int  l, r, y, z;
+};
+
+struct _MSGraphPaintStack {
+    _MSGraphPaintSpan* span;
+    size_t  num;
+    size_t  size;
+};
+
+
+inline bool  _MSGraph_paint_push(_MSGraphPaintStack* st, int l, int r, int y, int z)
+{
+    if (st->num==st->size) {
+        size_t size = st->size==0 ? 256 : st->size*2;
+        if (size>SIZE_MAX/sizeof(_MSGraphPaintSpan)) return false;
+        _MSGraphPaintSpan* span = (_MSGraphPaintSpan*)realloc(st->span, size*sizeof(_MSGraphPaintSpan));
+        if (span==NULL) return false;
+        st->span = span;
+        st->size = size;
+    }
+    st->span[st->num].l = l;
+    st->span[st->num].r = r;
+    st->span[st->num].y = y;
+    st->span[st->num].z = z;
+    st->num++;
+    return true;
+}
+
+
+// 画素 idx が塗る対象 (mn〜mx の範囲内で，まだ印が無い) か．比較は従来と同じく T に変換して行う．
+template <typename T>  inline bool  _MSGraph_paint_target(const T* gp, const uByte* mark, size_t idx, T mn, T mx)
+{
+    return !(gp[idx]>mx || gp[idx]<mn) && !(mark[idx>>3] & (1<<(idx&7)));
+}
+
+
+/*
+template <typename T>  int  _MSGraph_paint_region(MSGraph<T> vp, int x, int y, int z, int zs, int mn, int mx, int cc, bool conn8)
+
+vp の (x,y,z) から始めて，mn〜mx の画素を cc で塗る．zs 枚のスライス (0〜zs-1) を対象とする．
+スライス内は 4近傍 (conn8 なら 8近傍)，スライス間は z方向に隣接する画素をつなぐ．
+再帰を使わず走査線単位に処理する．まず塗る区間を全て求めてから塗るので，作業領域が確保できない場合は
+画像を変更せずに JBXL_GRAPH_MEMORY_ERROR を返す．成功した場合は塗った画素数を返す．
+*/
+template <typename T>  int  _MSGraph_paint_region(MSGraph<T> vp, int x, int y, int z, int zs, int mn, int mx, int cc, bool conn8)
+{
+    _MSGraphPaintStack st   = {NULL, 0, 0};     // 調べる区間の候補
+    _MSGraphPaintStack done = {NULL, 0, 0};     // 塗る区間
+    int    xs = vp.xs, ys = vp.ys;
+    size_t ps = (size_t)vp.xs*vp.ys;
+    T      tmn = (T)mn, tmx = (T)mx;
+
+    if (ps>(SIZE_MAX-7)/(size_t)zs) return JBXL_GRAPH_MEMORY_ERROR;
+    uByte* mark = (uByte*)calloc(1, (ps*zs+7)/8);      // 塗る画素の印
+    if (mark==NULL) return JBXL_GRAPH_MEMORY_ERROR;
+
+    long long count = 0;
+    bool ok = _MSGraph_paint_push(&st, x, x, y, z);
+    while (ok && st.num>0) {
+        _MSGraphPaintSpan sp = st.span[--st.num];
+        size_t base = (size_t)sp.z*ps + (size_t)sp.y*xs;
+        if (!_MSGraph_paint_target(vp.gp, mark, base+sp.l, tmn, tmx)) continue;
+
+        int l = sp.l, r = sp.l;
+        while (l>0    && _MSGraph_paint_target(vp.gp, mark, base+l-1, tmn, tmx)) l--;
+        while (r<xs-1 && _MSGraph_paint_target(vp.gp, mark, base+r+1, tmn, tmx)) r++;
+        for (int i=l; i<=r; i++) mark[(base+i)>>3] |= (uByte)(1<<((base+i)&7));
+        count += r - l + 1;
+        ok = _MSGraph_paint_push(&done, l, r, sp.y, sp.z);
+
+        // 上下の行と前後のスライスで，塗る対象となる区間の先頭を積む．
+        for (int n=0; n<4 && ok; n++) {
+            int ny = sp.y, nz = sp.z, d = 0;
+            if      (n==0) { ny = sp.y - 1; d = conn8 ? 1 : 0; }
+            else if (n==1) { ny = sp.y + 1; d = conn8 ? 1 : 0; }
+            else if (n==2) nz = sp.z - 1;
+            else           nz = sp.z + 1;
+            if (ny<0 || ny>=ys || nz<0 || nz>=zs) continue;
+
+            size_t nbase = (size_t)nz*ps + (size_t)ny*xs;
+            int lo = Max(l-d, 0);
+            int hi = Min(r+d, xs-1);
+            for (int i=lo; i<=hi && ok; i++) {
+                bool in   = _MSGraph_paint_target(vp.gp, mark, nbase+i, tmn, tmx);
+                bool prev = i>lo && _MSGraph_paint_target(vp.gp, mark, nbase+i-1, tmn, tmx);
+                if (in && !prev) ok = _MSGraph_paint_push(&st, i, i, ny, nz);
+            }
+        }
+    }
+
+    if (ok) {
+        for (size_t k=0; k<done.num; k++) {
+            T* row = vp.gp + (size_t)done.span[k].z*ps + (size_t)done.span[k].y*xs;
+            for (int i=done.span[k].l; i<=done.span[k].r; i++) row[i] = (T)cc;
+        }
+    }
+    ::free(st.span);
+    ::free(done.span);
+    ::free(mark);
+
+    if (!ok) return JBXL_GRAPH_MEMORY_ERROR;
+    if (count>INT_MAX) count = INT_MAX;
+    return (int)count;
+}
+
+
 /**
 template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
 
 2Dグラフィックの塗りつぶし．@n
-2Dグラフィック vpの点(x,y)から始めて, mn〜mx の輝度値を cc で塗りつぶす．
+2Dグラフィック vpの点(x,y)から始めて, mn〜mx の輝度値を cc で塗りつぶす．対象は先頭の 2D スライス．@n
+再帰を使わない (広い領域でもスタックが溢れない)．
 
 @param  vp    グラフィックデータ構造体．
 @param  x     塗りつぶしを始める点の x座標．
@@ -786,79 +940,24 @@ template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, i
 @param  mn    塗りつぶされる輝度値の最小値
 @param  mx    塗りつぶされる輝度値の最大値．
 @param  cc    塗りつぶしの輝度値．
-@param  mode  モード． @b 8：8近傍の塗りつぶし． @b その他：4近傍の塗りつぶし 
+@param  mode  モード． @b 8, -8：8近傍の塗りつぶし． @b その他：4近傍の塗りつぶし 
 
-@return 塗りつぶした面積（ピクセル数）
+@return 塗りつぶした面積（ピクセル数）．cc が mn〜mx の範囲内，(x,y) が範囲外，始点が mn〜mx の範囲外の場合は 0．
+@retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
+@retval JBXL_GRAPH_MEMORY_ERROR 作業領域を確保できない．画像は変更されない．
 */
 template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
 {
-    int  i, j, k, ss;
-
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
     if (cc<=mx && cc>=mn) {
         DEBUG_MODE PRINT_MESG("WARNING: MSGraph_Paint: c = %d. Not be %d< c <%d\n", cc, mn, mx); 
         return 0;
     }
-
+    if (vp.xs<=0 || vp.ys<=0) return 0;
     if (x<0 || x>=vp.xs || y<0 || y>=vp.ys) return 0;
     if (vp.gp[y*vp.xs+x]>(T)mx || vp.gp[y*vp.xs+x]<(T)mn) return 0;
 
-    while(x>0) {
-        if (vp.gp[y*vp.xs+x-1]>(T)mx || vp.gp[y*vp.xs+x-1]<(T)mn) break;
-        x--; 
-    }
-    k = x;
-
-    ss = 0;
-    while(k<vp.xs) {
-        if (vp.gp[y*vp.xs+k]>(T)mx || vp.gp[y*vp.xs+k]<(T)mn) break;
-        vp.gp[y*vp.xs+k] = (T)cc; 
-        ss++;
-        k++;
-    }
-    k--;
-
-    for (i=x; i<=k; i++){ 
-        if (y-1>=0 && y-1<vp.ys){ 
-            j = (y-1)*vp.xs+i;
-            if (vp.gp[j]<=(T)mx && vp.gp[j]>=(T)mn) {
-                ss += MSGraph_Paint(vp, i, y-1, mn, mx, cc, mode);
-            }
-
-            if (Xabs(mode)==8) {  // 8-neighborhood 
-                if (i-1>=0) {
-                    if (vp.gp[j-1]<=(T)mx && vp.gp[j-1]>=(T)mn) {
-                        ss += MSGraph_Paint(vp, i-1, y-1, mn, mx, cc, mode);
-                    }
-                }
-                if (i+1<vp.xs) {
-                    if (vp.gp[j+1]<=(T)mx && vp.gp[j+1]>=(T)mn) {
-                        ss += MSGraph_Paint(vp, i+1, y-1, mn, mx, cc, mode);
-                    }
-                }
-            }
-        }
-
-        if (y+1>=0 && y+1<vp.ys){
-            j = (y+1)*vp.xs+i;
-            if (vp.gp[j]<=(T)mx && vp.gp[j]>=(T)mn) {
-                ss += MSGraph_Paint(vp, i, y+1, mn, mx, cc, mode);
-            }
-
-            if (Xabs(mode)==8) {    // 8-neighborhood 
-                if (i-1>=0) {
-                    if (vp.gp[j-1]<=(T)mx && vp.gp[j-1]>=(T)mn) {
-                        ss += MSGraph_Paint(vp, i-1, y+1, mn, mx, cc, mode);
-                    }
-                }
-                if (i+1<vp.xs) {
-                    if (vp.gp[j+1]<=(T)mx && vp.gp[j+1]>=(T)mn) {
-                        ss += MSGraph_Paint(vp, i+1, y+1, mn, mx, cc, mode);
-                    }
-                }
-            }
-        }
-    }
-    return ss;
+    return _MSGraph_paint_region(vp, x, y, 0, 1, mn, mx, cc, Xabs(mode)==8);
 }
 
 
@@ -866,7 +965,10 @@ template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, i
 template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
 
 3Dグラフィックの塗りつぶし．@n
-3Dグラフィック vpの点(x,y,z)から始めて, mn〜mx の輝度値を cc で塗りつぶす．
+3Dグラフィック vpの点(x,y,z)から始めて, mn〜mx の輝度値を cc で塗りつぶす．@n
+スライス内は mode の近傍，スライス間は z方向に隣接する (同じ x,y の) 画素をつなぐ．再帰を使わない．@n
+以前の版は各スライスで輝度値が cc の画素を全て z方向の起点にしていたため，塗る前から cc だった画素から
+つながっていない領域にも広がることがあった．この版は (x,y,z) からつながった領域だけを塗る．
 
 @param  vp    グラフィックデータ構造体．
 @param  x     塗りつぶしを始める点の x座標．
@@ -875,47 +977,30 @@ template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, 
 @param  mn    塗りつぶされる輝度値の最小値
 @param  mx    塗りつぶされる輝度値の最大値．
 @param  cc    塗りつぶしの輝度値．
-@param  mode  モード．マイナスの場合は途中経過（z）を表示．@n
+@param  mode  モード．マイナスの場合は塗った範囲 (z) を表示 (DEBUG_MODE)．@n
               @b +-8：平面上で8近傍の塗りつぶし． @b その他：平面上で4近傍の塗りつぶし
 
-@return 塗りつぶした体積（ボクセル数）
+@return 塗りつぶした体積（ボクセル数）．cc が mn〜mx の範囲内，(x,y,z) が範囲外，始点が mn〜mx の範囲外の場合は 0．
+@retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
+@retval JBXL_GRAPH_MEMORY_ERROR 作業領域を確保できない．画像は変更されない．
 */
 template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
 {
-    int  i, j, ps, ss;
-    MSGraph<T> xp;
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (cc<=mx && cc>=mn) {
+        DEBUG_MODE PRINT_MESG("WARNING: MSGraph_Paint3D: c = %d. Not be %d< c <%d\n", cc, mn, mx); 
+        return 0;
+    }
+    int zs = Max(vp.zs, 1);
+    if (vp.xs<=0 || vp.ys<=0) return 0;
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys || z<0 || z>=zs) return 0;
+    size_t idx = (size_t)z*vp.xs*vp.ys + (size_t)y*vp.xs + x;
+    if (vp.gp[idx]>(T)mx || vp.gp[idx]<(T)mn) return 0;
 
-    ss = 0;
-    ps = vp.xs*vp.ys;
-    xp = vp;
-    xp.zs = 1;
-    xp.gp = &(vp.gp[z*ps]);
-
-    if (xp.gp[y*xp.xs+x]>(T)mx || xp.gp[y*xp.xs+x]<(T)mn) return 0;
-    ss += MSGraph_Paint(xp, x, y, mn, mx, cc, mode);
+    int ss = _MSGraph_paint_region(vp, x, y, z, zs, mn, mx, cc, Xabs(mode)==8);
     if (mode<0) {
-        DEBUG_MODE PRINT_MESG("WARNING: MSGraph_Paint3D: zz = %d\n", z);
+        DEBUG_MODE PRINT_MESG("MSGraph_Paint3D: start z = %d, painted = %d\n", z, ss);
     }
-
-    for (i=0; i<ps; i++) {
-        if (xp.gp[i]==(T)cc) {
-            x = i%vp.xs;
-            y = i/vp.xs;
-            if (z-1>=0) {
-                j = (z-1)*ps+y*vp.xs+x;
-                if (vp.gp[j]<=(T)mx && vp.gp[j]>=(T)mn) {
-                    ss += MSGraph_Paint3D(vp, x, y, z-1, mn, mx, cc, mode);
-                }
-            }
-            if (z+1<vp.zs) {
-                j = (z+1)*ps+y*vp.xs+x;
-                if (vp.gp[j]<=(T)mx && vp.gp[j]>=(T)mn) {
-                    ss += MSGraph_Paint3D(vp, x, y, z+1, mn, mx, cc, mode);
-                }
-            }
-        }
-    }
-
     return ss;
 }
 
@@ -983,7 +1068,7 @@ template <typename T>  void  MSGraph_Line(MSGraph<T> vp, int x1, int y1, int x2,
 
 
 /**
-template <typename T>  void  MSGraph_Triangle(MSGraph<T> vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc, int mode=OFF) 
+template <typename T>  int  MSGraph_Triangle(MSGraph<T> vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc, int mode=OFF)
 
 2Dの三角形の描画．
 
@@ -997,6 +1082,9 @@ template <typename T>  void  MSGraph_Triangle(MSGraph<T> vp, int x1, int y1, int
 @param  cc     線の濃度．
 @param  mode   ON なら三角形の内部の vp.zero〜cc-1 をccで塗りつぶす．
 
+@retval JBXL_NORMAL  正常終了 (塗りつぶさなかった場合を含む)．
+@retval 負の値       塗りつぶしに失敗した (MSGraph_Paint() の戻り値)．輪郭は描かれ，内部は変更されない．
+
 @par 使用例
 @code
 // (100,100),(100,200),(200,100)を頂点とした三角形(直角三角形)を描き，内部を塗りつぶす 
@@ -1004,21 +1092,22 @@ triangle(vp, 100, 100, 100, 200, 200, 100, 1000, 1);
 @endcode
 
 */
-template <typename T>  void  MSGraph_Triangle(MSGraph<T> vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc, int mode=OFF) 
+template <typename T>  int  MSGraph_Triangle(MSGraph<T> vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc, int mode=OFF)
 {
     MSGraph_Line(vp, x1, y1, x2, y2, cc);
     MSGraph_Line(vp, x2, y2, x3, y3, cc);
     MSGraph_Line(vp, x3, y3, x1, y1, cc);
 
     if (mode==ON) {
-        MSGraph_Paint(vp, (x1+x2+x3)/3, (y1+y2+y3)/3, (int)vp.zero, cc-1, cc, 4); 
+        int ret = MSGraph_Paint(vp, (x1+x2+x3)/3, (y1+y2+y3)/3, (int)vp.zero, cc-1, cc, 4);
+        if (ret<0) return ret;
     }
-    return;
+    return JBXL_NORMAL;
 }
 
 
 /**
-template <typename T> void  MSGraph_Box(MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc, int mode=OFF) 
+template <typename T> int  MSGraph_Box(MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc, int mode=OFF)
 
 点(x1,y1)-(x2,y2)を対角とした四角形を描く．線の濃度は cc．@n
 modeが 1以上なら，四角形の内部を塗りつぶす．
@@ -1028,12 +1117,15 @@ modeが 1以上なら，四角形の内部を塗りつぶす．
 @param cc               線の濃度．
 @param mode             @b ON なら四角形の内部の vp.zero〜cc-1 をccで塗りつぶす．
 
+@retval JBXL_NORMAL  正常終了 (塗りつぶさなかった場合を含む)．
+@retval 負の値       塗りつぶしに失敗した (MSGraph_Paint() の戻り値)．輪郭は描かれ，内部は変更されない．
+
 @par 使用例
 @code
 box(vp, 100, 100, 200, 200, 1000, 0);  // 100,100),(200,200)を対角とした四角形を描く 
 @endcode
 */
-template <typename T> void  MSGraph_Box(MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc, int mode=OFF) 
+template <typename T> int  MSGraph_Box(MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc, int mode=OFF)
 {
     MSGraph_Line(vp, x1, y1, x2, y1, cc);
     MSGraph_Line(vp, x2, y1, x2, y2, cc);
@@ -1041,9 +1133,10 @@ template <typename T> void  MSGraph_Box(MSGraph<T> vp, int x1, int y1, int x2, i
     MSGraph_Line(vp, x1, y2, x1, y1, cc);
 
     if (mode==ON) {
-        MSGraph_Paint(vp, (x1+x2)/2, (y1+y2)/2, (int)vp.zero, cc-1, cc, 4); 
+        int ret = MSGraph_Paint(vp, (x1+x2)/2, (y1+y2)/2, (int)vp.zero, cc-1, cc, 4);
+        if (ret<0) return ret;
     }
-    return;
+    return JBXL_NORMAL;
 }
 
 
@@ -1147,7 +1240,7 @@ template <typename T>  void  MSGraph_Line3D(MSGraph<T> vp, int x1, int y1, int z
 
 
 /**
-template <typename T>  void  MSGraph_Circle(MSGraph<T> vp, int x, int y, int r, int cc, int mode=OFF)
+template <typename T>  int  MSGraph_Circle(MSGraph<T> vp, int x, int y, int r, int cc, int mode=OFF)
 
 2Dの円の描画．点(x,y)を中心に半径rで濃度 ccの円を書く．
 
@@ -1156,22 +1249,26 @@ template <typename T>  void  MSGraph_Circle(MSGraph<T> vp, int x, int y, int r, 
 @param  r     円の半径．
 @param  cc    線の濃度．
 @param  mode  @b ON なら円の内部の vp.zero〜cc-1 をccで塗りつぶす．
+
+@retval JBXL_NORMAL              正常終了 (r<=0 で何も描かなかった場合を含む)．
+@retval JBXL_GRAPH_MEMORY_ERROR  作業領域を確保できない．何も描かない．
+@retval 負の値                   塗りつぶしに失敗した (MSGraph_Paint() の戻り値)．円周は描かれ，内部は変更されない．
 */
-template <typename T>  void  MSGraph_Circle(MSGraph<T> vp, int x, int y, int r, int cc, int mode=OFF)
+template <typename T>  int  MSGraph_Circle(MSGraph<T> vp, int x, int y, int r, int cc, int mode=OFF)
 {
     double yy, dy, dt;
     int i, nn, cx;
     int ix, iy, ux=1;
     int *px, *py;
 
-    if (r<=0) return;
+    if (r<=0) return JBXL_NORMAL;
 
     px = (int*)malloc(sizeof(int)*(r+1));
     py = (int*)malloc(sizeof(int)*(r+1));
     if (px==NULL || py==NULL) {
         if (px!=NULL) free(px);
         if (py!=NULL) free(py);
-        return;
+        return JBXL_GRAPH_MEMORY_ERROR;
     }
     memset(px, 0, sizeof(int)*(r+1));
     memset(py, 0, sizeof(int)*(r+1));
@@ -1240,16 +1337,21 @@ template <typename T>  void  MSGraph_Circle(MSGraph<T> vp, int x, int y, int r, 
         if (x+ix>=0 && x+ix<vp.xs && y+iy>=0 && y+iy<vp.ys) vp.point(x+ix, y+iy) = (T)cc;
     }
 
-    if (mode==ON) MSGraph_Paint(vp, x, y, (int)vp.zero, cc-1, cc, 4);
+    int ret = JBXL_NORMAL;
+    if (mode==ON) {
+        ret = MSGraph_Paint(vp, x, y, (int)vp.zero, cc-1, cc, 4);
+        if (ret>=0) ret = JBXL_NORMAL;
+    }
 
     free(px);
     free(py);
+    return ret;
 }
 
 
 /**
 template <typename T>
-void  MSGraph_Circle3D(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int cc, int mode=OFF)
+int  MSGraph_Circle3D(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int cc, int mode=OFF)
 
 3D円の描画．
  
@@ -1259,23 +1361,27 @@ void  MSGraph_Circle3D(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int cc, 
 @param rr    円の半径．
 @param cc    線の濃度．
 @param mode  @b ON なら円の内部の vp.zero〜cc-1 をccで塗りつぶす．
+
+@retval JBXL_NORMAL  正常終了．
+@retval 負の値       作業領域を確保できない，または塗りつぶしに失敗した．vp は変更しない．
 */
-template <typename T>  void  MSGraph_Circle3D(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int cc, int mode=OFF)
+template <typename T>  int  MSGraph_Circle3D(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int cc, int mode=OFF)
 {
     MSGraph<T>  xp(2*rr+3, 2*rr+3);
-    if (xp.gp==NULL) return;
+    if (xp.gp==NULL) return JBXL_GRAPH_MEMORY_ERROR;
 
     Vector<> oz((xp.xs-1)/2., (xp.ys-1)/2., 0.0);
 
-    MSGraph_Circle(xp, rr+1, rr+1, rr, cc, mode);
-    Local2World(vp, xp, ox, oz, ex);
+    int ret = MSGraph_Circle(xp, rr+1, rr+1, rr, cc, mode);
+    if (ret>=0) Local2World(vp, xp, ox, oz, ex);     // 作業画像に描けた場合だけ vp に書き込む
     xp.free();
+    return ret;
 }
 
 
 
 /**
-template <typename T>  void  MSGraph_Pool(MSGraph<T> vp, Vector<> a, Vector<> b, int rr, int cc)
+template <typename T>  int  MSGraph_Pool(MSGraph<T> vp, Vector<> a, Vector<> b, int rr, int cc)
 
 3D円柱の描画．中身はccで塗りつぶされる．
 
@@ -1284,8 +1390,11 @@ template <typename T>  void  MSGraph_Pool(MSGraph<T> vp, Vector<> a, Vector<> b,
 @param b   円柱底面の円の中心の座標ベクトル．
 @param rr  円柱の半径．
 @param cc  線と塗りつぶしの濃度．
+
+@retval JBXL_NORMAL  正常終了．
+@retval 負の値       作業領域を確保できない，または塗りつぶしに失敗した．vp は変更しない．
 */
-template <typename T>  void  MSGraph_Pool(MSGraph<T> vp, Vector<> a, Vector<> b, int rr, int cc)
+template <typename T>  int  MSGraph_Pool(MSGraph<T> vp, Vector<> a, Vector<> b, int rr, int cc)
 {
     int  i, cz;
     Vector<>   ox, oz;
@@ -1294,25 +1403,29 @@ template <typename T>  void  MSGraph_Pool(MSGraph<T> vp, Vector<> a, Vector<> b,
     ox = a - b;
     ox.norm();
     xp.set(2*rr+3, 2*rr+3, (int)(ox.n + 0.5));
-    if (xp.gp==NULL) return;
+    if (xp.gp==NULL) return JBXL_GRAPH_MEMORY_ERROR;
 
     pp = xp;
     for (i=0; i<xp.zs; i++) {
         cz = i*xp.xs*xp.ys;
         pp.gp = &(xp.gp[cz]);
-        MSGraph_Circle(pp, rr+1, rr+1, rr, cc, ON);
+        int ret = MSGraph_Circle(pp, rr+1, rr+1, rr, cc, ON);
+        if (ret<0) {            // 作業画像に描けなかったので vp には書き込まない
+            xp.free();
+            return ret;
+        }
     }
-    
+
     oz.set((xp.xs-1)/2.0, (xp.ys-1)/2.0, (xp.zs-1)/2.0);
     Local2World(vp, xp, (a+b)/2.0, oz, ox);
     xp.free();
-    return;
+    return JBXL_NORMAL;
 }
 
 
 /**
-template <typename T>  
-void  MSGraph_Torus(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int ra, int cc)
+template <typename T>
+int  MSGraph_Torus(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int ra, int cc)
 
 3Dトーラスの描画．中身はccで塗りつぶされる．
 
@@ -1322,9 +1435,12 @@ void  MSGraph_Torus(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int ra, int
 @param rr  トーラスの半径(トーラスの中心から断面の円の中心まで)．
 @param ra  トーラスの断面の円の半径
 @param cc  線と塗りつぶしの濃度．
+
+@retval JBXL_NORMAL  正常終了．
+@retval 負の値       作業領域を確保できない，または塗りつぶしに失敗した．vp は変更しない．
 */
-template <typename T>  
-    void  MSGraph_Torus(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int ra, int cc)
+template <typename T>
+    int  MSGraph_Torus(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int ra, int cc)
 {
     int  i, nn;
     double  dt, th, xx, yy, zz, sn, cs;
@@ -1332,7 +1448,7 @@ template <typename T>
     Vector<>   ve, vo, vz;
 
     xp.set(2*(rr+ra)+3, 2*(rr+ra)+3, 2*ra+3);
-    if (xp.gp==NULL) return;
+    if (xp.gp==NULL) return JBXL_GRAPH_MEMORY_ERROR;
     nn = (int)(2.0*PI*(rr+ra)*2 + 0.5);
     dt = 2.0*PI/nn;
 
@@ -1345,14 +1461,18 @@ template <typename T>
         yy = (xp.ys-1)/2.0 - rr*sn;
         vo.set(xx, yy, zz);
         ve.set(sn, cs, 0.0);
-        MSGraph_Circle3D(xp, vo, ve, ra, cc, ON);
+        int ret = MSGraph_Circle3D(xp, vo, ve, ra, cc, ON);
+        if (ret<0) {            // 作業画像に描けなかったので vp には書き込まない
+            xp.free();
+            return ret;
+        }
     }
     vz.set((xp.xs-1)/2., (xp.ys-1)/2., (xp.zs-1)/2.);
 
     Local2World(vp, xp, ox, vz, ex);
     xp.free();
 
-    return;
+    return JBXL_NORMAL;
 }
 
 
@@ -1799,6 +1919,8 @@ template <typename T>  MSGraph<T>  zoom_MSGraph(MSGraph<T> vp, double zm, int mo
                 for(int i=0; i<xss; i++) {
                     ii = (int)(i/zm);
                     jj = (int)(j/zm);
+                    if (ii>=vp.xs) ii = vp.xs - 1;      // 拡大後の大きさは vp.xs*zm+1 なので，最後の列・行は範囲外になる
+                    if (jj>=vp.ys) jj = vp.ys - 1;
                     vx.gp[py+i] = vp.point(ii, jj, k);
                 }
             }
@@ -2302,7 +2424,8 @@ rateに満たない場合は zero で埋められたパターンを返す．
 @param  mode        モード． @b 8：8近傍の塗りつぶし． @b その他：4近傍の塗りつぶし 
 @param  work_color  作業用輝度値
 
-@return 処理結果の画像データ
+@return 処理結果の画像データ．state に縁に接する画素の数 (rate に満たない場合は 0) が入る．
+@retval state<0  作業領域を確保できない (塗りつぶしの失敗を含む)．データは持たない．
 */
 template <typename T> MSGraph<T>   Density_Mask(MSGraph<T> vp, double rate, int mode=8, int work_color=0)
 {
@@ -2314,6 +2437,10 @@ template <typename T> MSGraph<T>   Density_Mask(MSGraph<T> vp, double rate, int 
         work_color = vp.max + 1;
     }
     pp.mimicry(vp);
+    if (pp.gp==NULL) {
+        pp.state = JBXL_GRAPH_MEMORY_ERROR;
+        return pp;
+    }
 
     if ((int)(ps*rate+0.5)==ps) {
         int  eflg = OFF;
@@ -2333,6 +2460,11 @@ template <typename T> MSGraph<T>   Density_Mask(MSGraph<T> vp, double rate, int 
 
     MSGraph<T> xp;
     xp.set(vp.xs+2, vp.ys+2, 1, vp.zero, vp.base, vp.RZxy);
+    if (xp.gp==NULL) {
+        pp.free();
+        pp.state = JBXL_GRAPH_MEMORY_ERROR;
+        return pp;
+    }
     xp.color = vp.color;
 
     for (int j=0; j<vp.ys; j++) {
@@ -2341,7 +2473,12 @@ template <typename T> MSGraph<T>   Density_Mask(MSGraph<T> vp, double rate, int 
         }
     }
     set_around_MSGraph(xp, xp.zero+1);
-    MSGraph_Paint(xp, 0, 0, xp.zero+1, work_color-1, work_color, mode);
+    if (MSGraph_Paint(xp, 0, 0, xp.zero+1, work_color-1, work_color, mode)<0) {     // 塗りつぶしに失敗した場合は中止
+        xp.free();
+        pp.free();
+        pp.state = JBXL_GRAPH_MEMORY_ERROR;
+        return pp;
+    }
 
     int nn = 0;
     for (int j=0; j<vp.ys; j++) {
@@ -2377,6 +2514,7 @@ template <typename T> MSGraph<T>   Density_Filter(MSGraph<T> vp, int size, doubl
 @param  work_color  作業用輝度値
 
 @return 処理結果の画像データ
+@retval state<0  作業領域を確保できない (Density_Mask() の失敗を含む)．データは持たない．
 */
 template <typename T> MSGraph<T>   Density_Filter(MSGraph<T> vp, int size, double rate, int mode=8, int work_color=0)
 {
@@ -2392,6 +2530,12 @@ template <typename T> MSGraph<T>   Density_Filter(MSGraph<T> vp, int size, doubl
     size = hsize*2 + 1;
     pp.set(size, size, 1, vp.zero, vp.base);
     wp.mimicry(vp);
+    if (pp.gp==NULL || wp.gp==NULL) {
+        pp.free();
+        wp.free();
+        wp.state = JBXL_GRAPH_MEMORY_ERROR;
+        return wp;
+    }
 
     for (int j=hsize; j<vp.ys-hsize; j++) {
         for (int i=hsize; i<vp.xs-hsize; i++) {
@@ -2406,6 +2550,14 @@ template <typename T> MSGraph<T>   Density_Filter(MSGraph<T> vp, int size, doubl
             }
 
             xp = Density_Mask<T>(pp, rate, mode, work_color);
+            if (xp.state<0) {       // 作業領域を確保できない．結果が不正になるので中止する
+                int err = xp.state;
+                xp.free();
+                pp.free();
+                wp.free();
+                wp.state = err;
+                return wp;
+            }
 
             if (xp.state!=0) {
                 for (int m=-hsize; m<=hsize; m++) {

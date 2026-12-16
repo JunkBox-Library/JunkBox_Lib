@@ -251,9 +251,11 @@ template <typename T> inline bool same_vector(Vector<T> v1, Vector<T> v2)
 }
 
 
+/// Vector の配列 (n個) を複製する．戻り値は new[] で確保するので delete[] で解放すること．
 template <typename T> inline Vector<T>* dupVector(Vector<T>* a, int n)
 {
-    Vector<T>* v = (Vector<T>*)malloc(sizeof(Vector<T>)*n);
+    if (a==NULL || n<=0) return NULL;
+    Vector<T>* v = new (std::nothrow) Vector<T>[n];
     if (v==NULL) return NULL;
 
     for (int i=0; i<n; i++) v[i] = a[i];
@@ -899,9 +901,11 @@ template <typename T> inline bool same_vector(Vector4<T> v1, Vector4<T> v2)
 }
 
 
+/// Vector4 の配列 (n個) を複製する．戻り値は new[] で確保するので delete[] で解放すること．
 template <typename T> inline Vector4<T>* dupVector4(Vector4<T>* a, int n)
 {
-    Vector4<T>* v = (Vector4<T>*)malloc(sizeof(Vector4<T>)*n);
+    if (a==NULL || n<=0) return NULL;
+    Vector4<T>* v = new (std::nothrow) Vector4<T>[n];
     if (v==NULL) return NULL;
 
     for (int i=0; i<n; i++) v[i] = a[i];

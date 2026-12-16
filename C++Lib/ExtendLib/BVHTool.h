@@ -56,6 +56,7 @@ public:
 
     void            setHierarchy(tTree* hrchy);
 
+    // 以下の 3つは joint_num 個の配列を new[] で確保して返す．呼び出し側で delete[] すること．失敗した場合は NULL
     Vector<double>*     getPosOffset(void);
     Vector<double>*     getPosData(int frame);
     Quaternion<double>* getQuaternion(int frame);
@@ -78,6 +79,7 @@ private:
 
     void            get_bvh_params(void);
     void            _get_bvh_params(tTree* tree, int** ch, Buffer** jn);
+    bool            hasMotionParams(void);
 };
 
 

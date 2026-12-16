@@ -144,8 +144,9 @@ JPEG 2000イメージデータを MSGraph型イメージデータに変換する
 @param  jp  JPEG 2000イメージデータ
 
 @return MSGraphイメージデータ
-@retval GRAPH_NODATA_ERROR @b state データ無し
-@retval GRAPH_MEMORY_ERROR @b state メモリ確保エラー 
+@retval JBXL_GRAPH_NODATA_ERROR  @b state データ無し
+@retval JBXL_GRAPH_MEMORY_ERROR  @b state メモリ確保エラー 
+@retval JBXL_GRAPH_IVDDATA_ERROR @b state 成分の数や大きさが不正
 */
 template <typename T>  MSGraph<T> JPEG2KImage2MSGraph(JPEG2KImage jp)
 {
@@ -155,18 +156,35 @@ template <typename T>  MSGraph<T> JPEG2KImage2MSGraph(JPEG2KImage jp)
         vp.state = JBXL_GRAPH_NODATA_ERROR;
         return vp;
     }
+    if (jp.ws<=0 || jp.hs<=0 || jp.col<=0 || (unsigned int)jp.col>jp.image->numcomps) {
+        vp.state = JBXL_GRAPH_IVDDATA_ERROR;
+        return vp;
+    }
+    for (int k=0; k<jp.col; k++) {
+        opj_image_comp_t* comp = &jp.image->comps[k];
+        long long cw = (long long)comp->w, ch = (long long)comp->h;
+        if (comp->data==NULL || cw<=0 || ch<=0 || cw>INT_MAX/ch) {
+            vp.state = JBXL_GRAPH_IVDDATA_ERROR;
+            return vp;
+        }
+    }
 
     vp.set(jp.ws, jp.hs, jp.col);
     if (vp.isNull()) return vp;
     vp.color = jp.cmode;
 
+    // 成分ごとの大きさ（サブサンプリングされた成分や縮小した成分）は comps[k].w, h に従って拡大して参照する．
     for (int k=0; k<jp.col; k++) {
+        opj_image_comp_t* comp = &jp.image->comps[k];
+        int cw = (int)comp->w;
+        int ch = (int)comp->h;
         int ps = k*jp.ws*jp.hs;
         for (int j=0; j<jp.hs; j++) {
             int kk = j*jp.ws + ps;
-            int yy = j*jp.xs;
+            int cj = (int)Min((long long)j*ch/jp.hs, (long long)ch-1);
             for (int i=0; i<jp.ws; i++) {
-                vp.gp[kk + i] = (T)(jp.image->comps[k].data[yy + i]);      // as Byte境界
+                int ci = (int)Min((long long)i*cw/jp.ws, (long long)cw-1);
+                vp.gp[kk + i] = (T)(comp->data[(size_t)cj*cw + ci]);
             }
         }
     }

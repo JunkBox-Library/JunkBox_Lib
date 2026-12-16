@@ -352,13 +352,19 @@ void  CBVHTool::get_bvh_params()
         channel_idx = NULL;
         return;
     }
-    memset(channel_num, 0, sizeof((int)len));
-    memset(channel_idx, 0, sizeof((int)len));
-
     //
     flex_joint = make_Buffer(joint_num*6);
     joint_name = (Buffer*)malloc(sizeof(Buffer)*joint_num);
-    if (joint_name==NULL) return;
+    if (flex_joint.buf==NULL || joint_name==NULL) {     // 一部だけ確保された状態にしない
+        free(channel_num);
+        free(channel_idx);
+        channel_num = NULL;
+        channel_idx = NULL;
+        free_Buffer(&flex_joint);
+        if (joint_name!=NULL) free(joint_name);
+        joint_name = NULL;
+        return;
+    }
     memset(joint_name, 0, sizeof(Buffer)*joint_num);
 
     int* ch = channel_num;
@@ -408,14 +414,33 @@ void  CBVHTool::_get_bvh_params(tTree* tree, int** ch, Buffer** jn)
 /////////////////////////////////////////////////////////////////////////////////////////
 //
 
+/**
+bool  CBVHTool::hasMotionParams(void)
+
+getPosData(), getQuaternion() に必要なデータが揃っていて，各関節のチャンネルが
+チャンネル種別 (flex_joint) と 1フレーム分のモーションデータの範囲に収まっているか？
+*/
+bool  CBVHTool::hasMotionParams(void)
+{
+    if (joint_num<=0 || channels<=0 || motion==NULL) return false;
+    if (channel_num==NULL || channel_idx==NULL || flex_joint.buf==NULL) return false;
+
+    for (int j=0; j<joint_num; j++) {
+        if (channel_num[j]<0 || channel_idx[j]<0) return false;
+        int end = channel_idx[j] + channel_num[j];
+        if (end>channels || end*2>flex_joint.vldsz) return false;
+    }
+    return true;
+}
+
+
 Vector<double>*  CBVHTool::getPosData(int frame)
 {
     if (frame<0 || frame>=frame_num) return NULL;
+    if (!hasMotionParams()) return NULL;
 
-    size_t len = sizeof(Vector<double>)*joint_num;
-    Vector<double>* vect = (Vector<double>*)malloc(len);
+    Vector<double>* vect = newArray<Vector<double> >(joint_num);     // 各要素は下で set() する
     if (vect==NULL) return NULL;
-    memset(vect, 0, len);
 
     int frm = frame*channels;
 
@@ -425,12 +450,14 @@ Vector<double>*  CBVHTool::getPosData(int frame)
         int   chnum = channel_num[j];
         int   index = channel_idx[j];
         char* tpchr = (char*)&flex_joint.buf[index*2];
+        int   chrem = 0;                    // 'P' 以降のこの関節のチャンネル数
 
         for (int i=0; i<chnum; i++) {
             if (tpchr[i*2]=='P') {
                 exstf = TRUE;
                 index = frm + index + i;
                 tpchr+= i*2;
+                chrem = chnum - i;
                 break;
             }
         }
@@ -438,7 +465,7 @@ Vector<double>*  CBVHTool::getPosData(int frame)
         vect[j].set(0.0, 0.0, 0.0);
 
         if (exstf) {
-            for (int k=0; k<3; k++) {
+            for (int k=0; k<3 && k<chrem; k++) {
                 int k2 = k*2;
                 if (tpchr[k2]=='P') {
                     if      (tpchr[k2+1]=='X') vect[j].x = motion[index+k];
@@ -455,11 +482,10 @@ Vector<double>*  CBVHTool::getPosData(int frame)
 Quaternion<double>*  CBVHTool::getQuaternion(int frame)
 {
     if (frame<0 || frame>=frame_num) return NULL;
+    if (!hasMotionParams()) return NULL;
 
-    size_t len = sizeof(Quaternion<double>)*joint_num;
-    Quaternion<double>* quat = (Quaternion<double>*)malloc(len);
+    Quaternion<double>* quat = newArray<Quaternion<double> >(joint_num);  // 各要素は下で set() する
     if (quat==NULL) return NULL;
-    memset(quat, 0, len);
 
     Vector<double> ex(1.0, 0.0, 0.0, 1.0);  
     Vector<double> ey(0.0, 1.0, 0.0, 1.0);  
@@ -523,13 +549,14 @@ Quaternion<double>*  CBVHTool::getQuaternion(int frame)
 
 Vector<double>*  CBVHTool::getPosOffset(void)
 {
-    size_t len = sizeof(Vector<double>)*joint_num;
-    Vector<double>* vect = (Vector<double>*)malloc(len);
+    if (offset==NULL || joint_num<=0) return NULL;
+
+    Vector<double>* vect = newArray<Vector<double> >(joint_num);
     if (vect==NULL) return NULL;
-    memset(vect, 0, len);
 
     for (int j=0; j<joint_num; j++) {
         vector vt = offset[j];
+        vect[j].init(0.0);      // 従来のゼロ埋めと同じ値 (信頼度 0)
         vect[j].x = vt.x;
         vect[j].y = vt.y;
         vect[j].z = vt.z;

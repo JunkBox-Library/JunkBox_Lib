@@ -238,6 +238,9 @@ public:
 
     GLTFShellNode* shellNode;   // 
 
+    bool    data_error;         ///< addShell() 等でデータの不整合 (ジョイント数や順序，サイズ) や確保失敗を検出した．outputFile() は出力しない．init() で false に戻る
+    unsigned int skeleton_joints;   ///< スケルトンノードを出力した時のジョイント数
+
 public:
     void    init(void); 
     void    free(void); 
@@ -248,6 +251,9 @@ public:
     void    setEngine(int);
 
     void    addShell(MeshObjectData* meshdata, bool collider, SkinJointData* skin_joint=NULL, tList* joints_info=NULL);
+    bool    hasDataError(void) { return data_error;}     ///< 出力を中止するエラーが発生したか
+    bool    checkSkinJoints(SkinJointData* skin_joint);
+    bool    checkShellSize(MeshFacetNode* facet, int* shell_indexes, int* shell_vertexes);
 
     void    addScenes(void);
     void    addRootNode(AffineTrans<double>* affine);

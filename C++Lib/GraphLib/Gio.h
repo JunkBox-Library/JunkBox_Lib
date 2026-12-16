@@ -580,9 +580,11 @@ template <typename T>  int  writeRasFile(const char *fname, MSGraph<T> vp)
     if (fp==NULL) return JBXL_GRAPH_OPFILE_ERROR;
 
     CmnHead hd = copyMSGraph2CmnHead(vp);
-    writeRasData(fp, &hd);
+    int ret = writeRasData(fp, &hd);
+    free_CmnHead(&hd);
 
-    fclose(fp);
+    if (fclose(fp)!=0 && ret>0) ret = JBXL_FILE_WRITE_ERROR;
+    if (ret<0) return ret;
     return JBXL_NORMAL;
 }
 
@@ -597,13 +599,25 @@ template <typename T>  MSGraph<T>  readRasFile(const char *fname)
     FILE* fp;
 
     vp.init();
+    if (fname==NULL) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
     fp = fopen(fname, "rb");
-    if (fp==NULL) return vp;
+    if (fp==NULL) {
+        vp.state = JBXL_GRAPH_OPFILE_ERROR;
+        return vp;
+    }
 
     hd = readRasData(fp);
     fclose(fp);
+    if (hd.kind==HEADER_NONE) {
+        vp.state = hd.xsize<0 ? hd.xsize : JBXL_GRAPH_HEADER_ERROR;
+        return vp;
+    }
 
     vp = copyCmnHead2MSGraph<T>(hd, CH2MG_NORMAL);
+    free_CmnHead(&hd);
     return vp;
 }
 

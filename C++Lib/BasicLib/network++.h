@@ -119,7 +119,7 @@ private:
     void  free(void) { close();}
 
 public:
-    TCP_Socket*  accept(void);
+    TCP_Socket*  accept(void);         ///< 失敗した場合は NULL を返す（errNum に原因）
 
     int   getSocket(void);
     void  close(void);

@@ -10,6 +10,9 @@
 
 #include "tools++.h"
 #include <math.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
 #include "Vector.h"
 
 
@@ -44,8 +47,9 @@ public:
     void  init(int nn, ...);
     
     void  getm(int nn, int* size);
+    bool  alloc(int nn, const int* size);
     T&    element(int i, ...);
-    void  clear(T v=T(0)) { for(int i=0;i<r;i++) mx[i]=v;}
+    void  clear(T v=T(0)) { if (mx!=NULL) for(int i=0;i<r;i++) mx[i]=v;}
     void  dup(Matrix<T> a) { *this = dup_Matrix(a);}    
 
     /// free() は手動で呼び出す．
@@ -70,33 +74,19 @@ template <typename T>  Matrix<T>::Matrix(int nn, ...)
 */
 template <typename T>  Matrix<T>::Matrix(int nn, ...) 
 {
-    r   = 0;
-    n   = nn;
-    d   = 0;
-    err = (T)0;
-    mx  = NULL;
-    sz  = (int*)malloc(n*sizeof(int));
-    if (sz==NULL) return;
-    memset(sz, 0, n*sizeof(int));
+    init();
+    if (nn<=0) return;
+
+    int* size = (int*)malloc(nn*sizeof(int));
+    if (size==NULL) return;
 
     va_list argsptr;
-
     va_start(argsptr, nn);
-    r = 1;
-    for (int i=0; i<n; i++) {
-        sz[i] = (int)va_arg(argsptr, int);
-        r = r*sz[i];
-    }
+    for (int i=0; i<nn; i++) size[i] = (int)va_arg(argsptr, int);
     va_end(argsptr);
 
-    mx = (T*)malloc(r*sizeof(T));
-    if (mx==NULL) {
-        ::free(sz);
-        sz = NULL;
-        return;
-    }
-    for (int i=0; i<r; i++) mx[i] = (T)0;
-    
+    alloc(nn, size);
+    ::free(size);
     return;
 }
 
@@ -105,42 +95,27 @@ template <typename T>  Matrix<T>::Matrix(int nn, ...)
 template <typename T>  void  Matrix<T>::init(int nn, ...) 
 
 現在のバッファ部をクリアして，任意(n)次元の実数マトリックスのバッファ部をつくり出す．@n
-要素自体は (T)0に初期化される．現在のバッファ部をクリアする以外は，コンストラクタと同じ．
+要素自体は (T)0に初期化される．現在のバッファ部をクリアする以外は，コンストラクタと同じ．@n
+大きさが不正な場合やメモリを確保できない場合は，空 (sz, mx が NULL, r が 0) になる．
 
 @param  nn   マトリックスの次元数．
 @param  ...  各次元の要素数．
 */
 template <typename T>  void  Matrix<T>::init(int nn, ...) 
 {
-    if (sz!=NULL) ::free(sz);
-    if (mx!=NULL) ::free(mx);
+    free();
+    if (nn<=0) return;
 
-    r   = 0;
-    n   = nn;
-    d   = 0;
-    err = (T)0;
-    mx  = NULL;
-    sz  = (int*)malloc(n*sizeof(int));
-    if (sz==NULL) return;
+    int* size = (int*)malloc(nn*sizeof(int));
+    if (size==NULL) return;
 
     va_list argsptr;
-
     va_start(argsptr, nn);
-    r = 1;
-    for (int i=0; i<n; i++) {
-        sz[i] = (int)va_arg(argsptr, int);
-        r = r*sz[i];
-    }
+    for (int i=0; i<nn; i++) size[i] = (int)va_arg(argsptr, int);
     va_end(argsptr);
 
-    mx = (T*)malloc(r*sizeof(T));
-    if (mx==NULL) {
-        ::free(sz);
-        sz = NULL;
-        return;
-    }
-    for (int i=0; i<r; i++) mx[i] = (T)0;
-    
+    alloc(nn, size);
+    ::free(size);
     return;
 }
 
@@ -149,7 +124,8 @@ template <typename T>  void  Matrix<T>::init(int nn, ...)
 template <typename T>  void  Matrix<T>::getm(int nn, int* size)
   
 現在のバッファ部をクリアして，任意(n)次元の実数マトリックスのバッファ部をつくり出す．@n
-要素自体は (T)0に初期化される．init() とは引数の形が違うだけ
+要素自体は (T)0に初期化される．init() とは引数の形が違うだけ．@n
+size が NULL の場合は何もしない．大きさが不正な場合やメモリを確保できない場合は，空になる．
 
 @param  nn    マトリックスの次元数．
 @param  size  size[0]〜size[nn-1]: 各次元の要素数．
@@ -157,39 +133,56 @@ template <typename T>  void  Matrix<T>::getm(int nn, int* size)
 template <typename T>  void  Matrix<T>::getm(int nn, int* size)
 {
     if (size==NULL) return;
-    if (sz!=NULL) ::free(sz);
-    if (mx!=NULL) ::free(mx);
-
-    r   = 0;
-    n   = nn;
-    d   = 0;
-    err = (T)0;
-    mx  = NULL;
-    sz  = (int*)malloc(n*sizeof(int));
-    if (sz==NULL) return;
-
-    r = 1;
-    for (int i=0; i<n; i++) {
-        sz[i] = size[i];
-        r = r*sz[i];
-    }
-
-    mx = (T*)malloc(r*sizeof(T));
-    if (mx==NULL) {
-        ::free(sz);
-        sz = NULL;
-        return;
-    }
-    for (int i=0; i<r; i++) mx[i] = (T)0;
-
+    if (!alloc(nn, size)) free();
     return;
+}
+
+
+/**
+template <typename T>  bool  Matrix<T>::alloc(int nn, const int* size)
+
+nn次元，各次元の要素数 size[] のバッファ部を新しく確保し，成功した場合だけ現在のバッファ部と入れ替える．@n
+次元数，各次元の要素数は 1以上で，全要素数が int に収まらなければならない．@n
+size は現在の sz を指していても良い．
+
+@retval true   成功．
+@retval false  失敗．現在のバッファ部は変更しない．
+*/
+template <typename T>  bool  Matrix<T>::alloc(int nn, const int* size)
+{
+    if (nn<=0 || size==NULL) return false;
+
+    int num = 1;
+    for (int i=0; i<nn; i++) {
+        if (size[i]<=0 || num>INT_MAX/size[i]) return false;
+        num *= size[i];
+    }
+    if ((size_t)num>SIZE_MAX/sizeof(T)) return false;
+
+    int* nsz = (int*)malloc(nn*sizeof(int));
+    T*   nmx = (T*)malloc(num*sizeof(T));
+    if (nsz==NULL || nmx==NULL) {
+        if (nsz!=NULL) ::free(nsz);
+        if (nmx!=NULL) ::free(nmx);
+        return false;
+    }
+    for (int i=0; i<nn;  i++) nsz[i] = size[i];
+    for (int i=0; i<num; i++) nmx[i] = (T)0;
+
+    free();
+    n  = nn;
+    r  = num;
+    sz = nsz;
+    mx = nmx;
+    return true;
 }
 
 
 /**  
 template <typename T>  T&  Matrix<T>::element(int i, ...) 
 
-Matrix の要素を返す．次元数に制限はない．インデックスは1から数える（0からではない）．
+Matrix の要素を返す．次元数に制限はない．インデックスは1から数える（0からではない）．@n
+データが無い場合や，どれかのインデックスが 1〜その次元の要素数 の範囲外の場合は err を返す．
 
 @par 参考
 1次元配列へのアクセスインデックス
@@ -203,24 +196,22 @@ Matrix の要素を返す．次元数に制限はない．インデックスは1
 */
 template <typename T>  T&  Matrix<T>::element(int i, ...) 
 {
-    int*  args;
-    va_list argsptr;
-        
-    args = (int*)malloc(n*sizeof(int));
-    if (args==NULL) return err;
+    if (n<=0 || sz==NULL || mx==NULL) return err;
 
+    va_list argsptr;
     va_start(argsptr, i);
-    args[0] = i;
-    for (int m=1; m<n; m++) {
-        args[m] = (int)va_arg(argsptr, int);
+    int dx = 0;
+    for (int m=0; m<n; m++) {
+        int idx = i;
+        if (m>0) idx = (int)va_arg(argsptr, int);
+        if (idx<1 || idx>sz[m]) {
+            va_end(argsptr);
+            return err;
+        }
+        dx = dx*sz[m] + idx - 1;
     }
     va_end(argsptr);
 
-    int dx = args[0] - 1;
-    for (int d=1; d<n; d++) dx = dx*sz[d] + args[d] - 1;
-    ::free(args);
-
-    if (dx>=r || dx<0) return err;
     return mx[dx];
 }
 
@@ -235,6 +226,8 @@ template <typename T> void   print_Matrix(FILE* fp, Matrix<T> a)
 */
 template <typename T> void   print_Matrix(FILE* fp, Matrix<T> a)
 {
+    if (fp==NULL || a.n<=0 || a.sz==NULL || a.mx==NULL || a.sz[a.n-1]<=0) return;
+
     for (int i=0; i<a.r; i++) {
         fprintf(fp, "  %15lf", (double)a.mx[i]);
         if ((i+1)%a.sz[a.n-1]==0) fprintf(fp, "\n");
@@ -289,10 +282,20 @@ template <typename T>  Matrix<T> operator * (const Matrix<T> a, const Matrix<T> 
     T    st;
     Matrix<T> c;
 
-    if (a.mx==NULL || b.mx==NULL) return c;
+    if (a.mx==NULL || b.mx==NULL || a.sz==NULL || b.sz==NULL) return c;
+    if (a.n<=0 || b.n<=0)         return c;
     if (a.sz[a.n-1]!=b.sz[0])     return c;
 
     n  = a.n + b.n - 2;
+    if (n==0) {                     // 1次元同士（内積）は要素数 1 のマトリックスにする
+        c.init(1, 1);
+        if (c.mx!=NULL) {
+            st = (T)0;
+            for (k=0; k<b.sz[0]; k++) st = st + a.mx[k]*b.mx[k];
+            c.mx[0] = st;
+        }
+        return c;
+    }
     sz = (int*)malloc(n*sizeof(int));
     if (sz==NULL) return c;
     sa = (int*)malloc(a.n*sizeof(int));
@@ -357,6 +360,7 @@ template <typename T>  Vector<T> operator * (const Matrix<T> a, const Vector<T> 
     Vector<T> vct(0.0, 0.0, 0.0, 0.0, -1.0);
 
     Matrix<T> b(1, 3);
+    if (b.mx==NULL) return vct;
     b.mx[0] = v.x;
     b.mx[1] = v.y;
     b.mx[2] = v.z;
@@ -364,7 +368,10 @@ template <typename T>  Vector<T> operator * (const Matrix<T> a, const Vector<T> 
     Matrix<T> c = a*b;
     b.free();
 
-    if (c.mx==NULL) return vct;
+    if (c.mx==NULL || c.r<3) {      // 結果が 3要素以上の場合だけ使う
+        c.free();
+        return vct;
+    }
     vct.x = c.mx[0];
     vct.y = c.mx[1];
     vct.z = c.mx[2];
@@ -377,8 +384,9 @@ template <typename T>  Vector<T> operator * (const Matrix<T> a, const Vector<T> 
 
 template <typename T> inline Matrix<T> operator - (const Matrix<T> a)
 {   
-    Matrix<T>  c(a.n, a.sz);
-    if (c.mx!=NULL) for (int i=0; i<a.r; i++) c.mx[i] = -a.mx[i];
+    Matrix<T>  c;
+    c.getm(a.n, a.sz);
+    if (c.mx!=NULL && a.mx!=NULL) for (int i=0; i<c.r; i++) c.mx[i] = -a.mx[i];
     return c;
 }
 
@@ -388,8 +396,9 @@ template <typename T> inline Matrix<T> operator + (const Matrix<T> a, const Matr
     Matrix<T>  c;
     if (!isSameDimension(a, b)) return c;
     
+    if (a.mx==NULL || b.mx==NULL) return c;
     c.getm(a.n, a.sz);
-    if (c.mx!=NULL) for (int i=0; i<a.r; i++) c.mx[i] = a.mx[i] + b.mx[i];
+    if (c.mx!=NULL) for (int i=0; i<c.r; i++) c.mx[i] = a.mx[i] + b.mx[i];
     return c;
 }
 
@@ -399,8 +408,9 @@ template <typename T> inline Matrix<T> operator - (const Matrix<T> a, const Matr
     Matrix<T>  c;
     if (!isSameDimension(a, b)) return c;
 
+    if (a.mx==NULL || b.mx==NULL) return c;
     c.getm(a.n, a.sz);
-    if (c.mx!=NULL) for (int i=0; i<a.r; i++) c.mx[i] = a.mx[i] - b.mx[i];
+    if (c.mx!=NULL) for (int i=0; i<c.r; i++) c.mx[i] = a.mx[i] - b.mx[i];
     return c;
 }
 
@@ -408,8 +418,9 @@ template <typename T> inline Matrix<T> operator - (const Matrix<T> a, const Matr
 //
 template <typename T, typename R> inline Matrix<T> operator * (const R d, const Matrix<T> a)
 { 
-    Matrix<T>  c(a.n, a.sz);
-    if (c.mx!=NULL) for (int i=0; i<a.r; i++) c.mx[i] = (T)(d)*a.mx[i];
+    Matrix<T>  c;
+    c.getm(a.n, a.sz);
+    if (c.mx!=NULL && a.mx!=NULL) for (int i=0; i<c.r; i++) c.mx[i] = (T)(d)*a.mx[i];
     return c;
 }
 
@@ -417,8 +428,9 @@ template <typename T, typename R> inline Matrix<T> operator * (const R d, const 
 //
 template <typename T, typename R> inline Matrix<T> operator * (const Matrix<T> a, const R d)
 { 
-    Matrix<T>  c(a.n, a.sz);
-    if (c.mx!=NULL) for (int i=0; i<a.r; i++) c.mx[i] = a.mx[i]*(T)d;
+    Matrix<T>  c;
+    c.getm(a.n, a.sz);
+    if (c.mx!=NULL && a.mx!=NULL) for (int i=0; i<c.r; i++) c.mx[i] = a.mx[i]*(T)d;
     return c;
 }
 
@@ -426,8 +438,9 @@ template <typename T, typename R> inline Matrix<T> operator * (const Matrix<T> a
 //
 template <typename T, typename R> inline Matrix<T> operator / (const Matrix<T> a, const R d)
 {
-    Matrix<T>  c(a.n, a.sz);
-    if (c.mx!=NULL) for (int i=0; i<a.r; i++) c.mx[i] = a.mx[i]/(T)d;
+    Matrix<T>  c;
+    c.getm(a.n, a.sz);
+    if (c.mx!=NULL && a.mx!=NULL) for (int i=0; i<c.r; i++) c.mx[i] = a.mx[i]/(T)d;
     return c;
 }
 
@@ -435,6 +448,7 @@ template <typename T, typename R> inline Matrix<T> operator / (const Matrix<T> a
 template <typename T> inline bool operator == (const Matrix<T> v1, const Matrix<T> v2)
 {
     if (!isSameDimension(v1, v2)) return false;
+    if (v1.mx==NULL || v2.mx==NULL) return v1.mx==v2.mx;
     for (int i=0; i<v1.r; i++) if (v1.mx[i]!=v2.mx[i]) return false;
     return true;
 }
@@ -443,6 +457,7 @@ template <typename T> inline bool operator == (const Matrix<T> v1, const Matrix<
 template <typename T> inline bool isSameDimension(const Matrix<T> v1, const Matrix<T> v2)
 {
     if (v1.n!=v2.n || v1.r!=v2.r) return false;
+    if (v1.sz==NULL || v2.sz==NULL) return v1.sz==v2.sz;
     for (int i=0; i<v1.n; i++) if (v1.sz[i]!=v2.sz[i]) return false;
     return true;
 }

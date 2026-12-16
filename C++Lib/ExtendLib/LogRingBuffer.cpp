@@ -5,6 +5,7 @@
 */
 
 #include "LogRingBuffer.h"
+#include <stdint.h>
 
 
 using namespace jbxl;
@@ -15,6 +16,10 @@ CLogRingBuffer::~CLogRingBuffer(void)
     //DEBUG_INFO("INFO: DESTRUCTOR: CLogRingBuffer");
 
     if (pBuf!=NULL) del_Buffer_dim(&pBuf);
+    if (kindData!=NULL) free(kindData);
+    if (inputSrc!=NULL) free(inputSrc);
+    kindData = inputSrc = NULL;
+    maxBufSize = 0;
 
     //DEBUG_INFO("INFO: DESTRUCTOR: CLogRingBuffer");
 }
@@ -27,7 +32,13 @@ int  CLogRingBuffer::init(int size)
     maxBufSize = tlDataSize = 0;
     maxLineX   = maxLineY   = 0;
     rPos = wPos = 0;
-    indentSize = 13;    // 5 + 8  "1234 SERVER: "
+    indentSize = 7;     // 行番号部分 "00000| " の長さ（最小値）
+    pBuf     = NULL;
+    kindData = NULL;
+    inputSrc = NULL;
+
+    // 1回の書き込みで，データ行の後に目印行を 2行書くので，3行以上必要．
+    if (size<3 || (size_t)size>SIZE_MAX/sizeof(Buffer)) return 1;
 
     pBuf     = (Buffer*)malloc(sizeof(Buffer)*size);
     kindData = (int*)malloc(sizeof(int)*size);
@@ -53,10 +64,15 @@ int  CLogRingBuffer::init(int size)
     }
 
     if (err_flag) {
-        if (pBuf!=NULL) del_Buffer_dim(&pBuf);
+        if (pBuf!=NULL) {
+            if (maxBufSize>0) del_Buffer_dim(&pBuf);
+            else              free(pBuf);
+        }
         if (kindData!=NULL) free(kindData);
         if (inputSrc!=NULL) free(inputSrc);
+        pBuf = NULL;
         kindData = inputSrc = NULL;
+        maxBufSize = 0;             // 以後の操作は何もしない
         return 1;
     }
     return 0;
@@ -65,6 +81,8 @@ int  CLogRingBuffer::init(int size)
 
 void  CLogRingBuffer::clear()
 {
+    if (maxBufSize<=0 || pBuf==NULL) return;
+
     for (int i=0; i<maxBufSize; i++) {
         pBuf[i].buf[0] = '\0';
         pBuf[i].vldsz  = 0;
@@ -93,9 +111,14 @@ void  CLogRingBuffer::putRingBuffer(Buffer buf, int input, int kind)
     bool recalcX = false;
     char num[10];
 
+    if (maxBufSize<=0 || pBuf==NULL) return;
     if (buf.buf==NULL || buf.vldsz<=0) return;
     Buffer* dim = decompline_Buffer_dim(buf, ON);
-    if (dim==NULL || dim->state<=0) return;
+    if (dim==NULL) return;
+    if (dim->state<=0) {
+        del_Buffer_dim(&dim);
+        return;
+    }
     tlDataSize += buf.vldsz;    
 
 #ifdef DEBUG
@@ -143,9 +166,12 @@ void  CLogRingBuffer::putRingBuffer(Buffer buf, int input, int kind)
 
     // 最後のデータの再確認
     if (nxt<dim->state && kind==LOG_RB_UNKNOWN_DATA) {
-        if (isText_Buffer(dim[dim->state-1])) {
-            unsigned char end = dim[dim->state-1].buf[dim[dim->state-1].vldsz-1]; 
-            if (end!=CHAR_CR && end!=CHAR_LF) kindData[pos] = LOG_RB_TEXT_HALF_DATA;
+        Buffer last = dim[dim->state-1];
+        if (isText_Buffer(last)) {
+            if (last.buf!=NULL && last.vldsz>0) {
+                unsigned char end = last.buf[last.vldsz-1]; 
+                if (end!=CHAR_CR && end!=CHAR_LF) kindData[pos] = LOG_RB_TEXT_HALF_DATA;
+            }
         }
         else {
             kindData[pos] = LOG_RB_BINARY_DATA;
@@ -195,12 +221,26 @@ void  CLogRingBuffer::rewriteBinHexRingBuffer(int n, int input)
 */
 void  CLogRingBuffer::rewriteBinHexRingBuffer(int n, int input)
 {
-    while (n<0) n += maxBufSize;
-    if (n>=maxBufSize) n = n%maxBufSize;
+    if (maxBufSize<=0 || pBuf==NULL) return;
+    n = n%maxBufSize;
+    if (n<0) n += maxBufSize;
+    if (pBuf[n].buf==NULL) return;
+
+    // 行頭の "行番号| " と，MESG 以外の場合の "ERROR: " などの種別を飛ばす．
+    int indent = indentSize;
+    for (int i=0; i<pBuf[n].vldsz-1; i++) {
+        if (pBuf[n].buf[i]=='|' && pBuf[n].buf[i+1]==' ') {
+            indent = i + 2;
+            break;
+        }
+    }
+    int src = inputSrc[n];
+    if (src==LOG_RB_ERROR || src==LOG_RB_WARNING || src==LOG_RB_DEBUG || src==LOG_RB_INFO) indent += 7;
+    if (indent>pBuf[n].vldsz) indent = pBuf[n].vldsz;
 
     Buffer dup = pBuf[n];
-    dup.buf    = dup.buf   + indentSize;
-    dup.vldsz  = dup.vldsz - indentSize;
+    dup.buf    = dup.buf   + indent;
+    dup.vldsz  = dup.vldsz - indent;
 
     Buffer buf = dump_Buffer(dup);
     wPos = n;
@@ -217,29 +257,13 @@ void  CLogRingBuffer::putRingFormat(int input, char* fmt, ...)
 */
 void  CLogRingBuffer::putRingFormat(int input, char* fmt, ...)
 {
-    char*  nfmt;
-    int    len;
-    Buffer buf;
+    if (fmt==NULL) return;
 
     va_list  args;
     va_start(args, fmt);
-
-    len  = (int)strlen(fmt);    
-    nfmt = (char*)malloc(len+1);
-    if (nfmt==NULL) return;
-    strncpy(nfmt, fmt, len);
-    nfmt[len] = '\0';
-
-    buf = make_Buffer(LBUF);
-    vsnprintf((char*)buf.buf, LBUF-1, nfmt, args);
-    recalc_strlen_Buffer(&buf);
-    free(nfmt);
-
+    putRingFormat(input, fmt, args);
     va_end(args);
 
-    putRingBuffer(buf, input, LOG_RB_TEXT_DATA);
-    free_Buffer(&buf);
-    
     return;
 }
 
@@ -252,20 +276,12 @@ void  CLogRingBuffer::putRingFormat(int input, char* fmt, va_list args)
 */
 void  CLogRingBuffer::putRingFormat(int input, char* fmt, va_list args)
 {
-    char*  nfmt;
-    int    len;
-    Buffer buf;
+    if (fmt==NULL) return;
 
-    len  = (int)strlen(fmt);    
-    nfmt = (char*)malloc(len+1);
-    if (nfmt==NULL) return;
-    strncpy(nfmt, fmt, len);
-    nfmt[len] = '\0';
-
-    buf = make_Buffer(LBUF);
-    vsnprintf((char*)buf.buf, LBUF-1, nfmt, args);
+    Buffer buf = make_Buffer(LBUF);
+    if (buf.buf==NULL) return;
+    vsnprintf((char*)buf.buf, LBUF-1, fmt, args);
     recalc_strlen_Buffer(&buf);
-    free(nfmt);
 
     putRingBuffer(buf, input, LOG_RB_TEXT_DATA);
     free_Buffer(&buf);
@@ -283,7 +299,11 @@ Buffer  CLogRingBuffer::getRingBuffer(void)
 */
 Buffer  CLogRingBuffer::getRingBuffer(void)
 {
-    Buffer buf = make_Buffer(LBUF);
+    Buffer buf = init_Buffer();
+    buf.state  = -1;
+    if (maxBufSize<=0 || pBuf==NULL) return buf;
+
+    buf = make_Buffer(LBUF);
 
     copy_Buffer(&pBuf[rPos], &buf);
     buf.state = inputSrc[rPos];
@@ -307,7 +327,7 @@ Buffer  CLogRingBuffer::getRingBuffer(int pos)
     Buffer buf = init_Buffer();
     buf.state  = -1;
 
-    if (pos<0) return buf;
+    if (pos<0 || maxBufSize<=0 || pBuf==NULL) return buf;
     if (pos>=maxBufSize) pos = pos%maxBufSize;
 
     buf = make_Buffer(LBUF);

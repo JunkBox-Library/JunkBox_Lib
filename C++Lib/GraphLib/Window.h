@@ -164,7 +164,7 @@ template <typename T> void  wLine3D(MSGraph<T> vp, double x1, double y1, double 
 }
 
 
-template <typename T> void  wCircle3D(MSGraph<T> vp, Vector<double> ox, Vector<double> ex, double rr, int cc, int mode)
+template <typename T> int  wCircle3D(MSGraph<T> vp, Vector<double> ox, Vector<double> ex, double rr, int cc, int mode)
 {
     double rate = Max(vp.wRateX, vp.wRateY);
     rate = Max(rate, vp.wRateZ);
@@ -178,7 +178,7 @@ template <typename T> void  wCircle3D(MSGraph<T> vp, Vector<double> ox, Vector<d
     ex.y =  ex.y*vp.wRateY;
     ex.z = -ex.z*vp.wRateZ;
 
-    MSGraph_Circle3D(vp, ox, ex, r, cc, mode);
+    return MSGraph_Circle3D(vp, ox, ex, r, cc, mode);     // 負の値: 作業領域を確保できない，または塗りつぶしに失敗 (vp は変更しない)
 }
 
 

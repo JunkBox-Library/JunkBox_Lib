@@ -30,6 +30,7 @@ void  GLTFShellNode::init(void)
     this->vu             = NULL;
     this->vj             = NULL;
     this->vw             = NULL;
+    this->vm             = NULL;
 
     this->next           = NULL;
     return;
@@ -45,17 +46,15 @@ void  GLTFShellNode::free(void)
 
     if (this->vi!=NULL) ::free(this->vi);
     this->vi = NULL;
-    if (this->vv!=NULL) ::free(this->vv);
-    if (this->vn!=NULL) ::free(this->vn);
-    if (this->vu!=NULL) ::free(this->vu);
-    this->vv = NULL;
-    this->vn = NULL;
-    this->vu = NULL;
+    // vv, vn, vu, vj, vw はクラス型の配列なので new[] で確保している
+    deleteArrayNull(this->vv);
+    deleteArrayNull(this->vn);
+    deleteArrayNull(this->vu);
+    deleteArrayNull(this->vj);
+    deleteArrayNull(this->vw);
 
-    if (this->vj!=NULL) ::free(this->vj);
-    if (this->vw!=NULL) ::free(this->vw);
-    this->vj = NULL;
-    this->vw = NULL;
+    if (this->vm!=NULL) ::free(this->vm);
+    this->vm = NULL;
 
     this->delete_next();
 }
@@ -152,6 +151,9 @@ void  GLTFData::init(void)
 
     this->shellNode         = NULL;
 
+    this->data_error        = false;
+    this->skeleton_joints   = 0;
+
     initGLTF();
 }
 
@@ -168,7 +170,7 @@ void  GLTFData::free(void)
     del_json(&(this->json_data));
 
     if (this->shellNode!=NULL) {
-        this->shellNode->delete_next();
+        delete(this->shellNode);    // デストラクタが free() で自分の配列と後続のノードを解放する (delete_next() だけでは先頭が残る)
         this->shellNode = NULL;
     }
 
@@ -293,6 +295,10 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
 
 この関数は SOLID毎に複数回呼ばれ，SOLIDに SHELLを追加する．
 
+出力の前に checkSkinJoints() と checkShellSize() でジョイントとサイズを確認する．不整合がある場合や
+作業領域を確保できない場合は，エラーを表示して data_error を立てる．以後の addShell() は何もせず，
+outputFile() はファイルを出力しない．
+
 @param  shelldata    SHELLデータ．複数の FACETを含む．
 @param  collider     コライダーのサポート
 @param  skin_joint   ジョイントデータ．デフォルトは NULL
@@ -301,12 +307,17 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
 void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData* skin_joint, tList* joints_connection)
 {
     if (shelldata==NULL) return;
+    if (this->data_error) {
+        PRINT_MESG("GLTFData::addShell: ERROR: an error has already occurred. the shell is skipped.\n");
+        return;
+    }
 
     if (this->shell_no==0 && this->gltf_name.buf==NULL) {
         if (shelldata->data_name.buf!=NULL) this->gltf_name = dup_Buffer(shelldata->data_name);
         else                                this->gltf_name = make_Buffer_bystr("Object");
     }
     if (shelldata->alt_name.buf!=NULL) {
+        free_Buffer(&this->alt_name);
         this->alt_name = dup_Buffer(shelldata->alt_name);
     }
 
@@ -329,14 +340,16 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
         }
     }
 
-    MeshFacetNode* facet = shelldata->facet;
+    // 出力の前に，ジョイントの数と順序，データのサイズを確認する．
     int shell_indexes  = 0;
     int shell_vertexes = 0;
-    while (facet!=NULL) {
-        shell_indexes  += facet->num_index;
-        shell_vertexes += facet->num_vertex;
-        facet = facet->next;
+    if ((this->has_joints && !this->checkSkinJoints(skin_joint)) ||
+        !this->checkShellSize(shelldata->facet, &shell_indexes, &shell_vertexes)) {
+        this->data_error = true;
+        free_Buffer(&this->alt_name);
+        return;
     }
+    MeshFacetNode* facet = NULL;
 
     AffineTrans<double>* affine = shelldata->affineTrans;
     if (no_offset && affine!=NULL) {
@@ -356,6 +369,7 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
     if (this->has_joints && !this->has_skeleton_node) {
         this->addSkeletonNodes(skin_joint, affine);
         this->has_skeleton_node = true;
+        this->skeleton_joints   = this->num_joints;
     }
     this->addNodes(affine);
 
@@ -427,6 +441,134 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
 }
 
 
+/**
+bool  GLTFData::checkSkinJoints(SkinJointData* skin_joint)
+
+スキンを出力する前に，ジョイントの情報が揃っているかを確認する．
+
+- joints_list (先頭はアンカー) の要素数，skin_joint->num_joints (逆バインド行列の数) が一致すること．
+  skins の joints, 逆バインド行列, JOINTS_0 の値はいずれも joints_list の順番で出力される．
+- joints_list の各要素の id が 0〜num_joints-1 の範囲にあり，重複しないこと．
+- joints_list の各要素の名前が skin_joint->joint_names[id] と一致すること (順序の確認)．
+- JOINTS_0 は unsigned short で出力するので，num_joints が 65536 以下であること．
+- 既にスケルトンノードを出力している場合は，その時のジョイント数と一致すること．
+
+@retval true   問題なし．
+@retval false  不一致がある．エラーを表示する．
+*/
+bool  GLTFData::checkSkinJoints(SkinJointData* skin_joint)
+{
+    if (skin_joint==NULL) {
+        PRINT_MESG("GLTFData::checkSkinJoints: ERROR: skin joint data is NULL.\n");
+        return false;
+    }
+    int num = skin_joint->num_joints;
+    if (num<=0 || num>65536) {
+        PRINT_MESG("GLTFData::checkSkinJoints: ERROR: invalid number of joints (%d).\n", num);
+        return false;
+    }
+    if (skin_joint->inverse_bind==NULL || skin_joint->alt_inverse_bind==NULL) {
+        PRINT_MESG("GLTFData::checkSkinJoints: ERROR: inverse bind matrices are NULL.\n");
+        return false;
+    }
+    if (this->has_skeleton_node && this->skeleton_joints!=(unsigned int)num) {
+        PRINT_MESG("GLTFData::checkSkinJoints: ERROR: number of joints (%d) is different from the skeleton (%u).\n", num, this->skeleton_joints);
+        return false;
+    }
+    if (this->joints_list==NULL) {
+        PRINT_MESG("GLTFData::checkSkinJoints: ERROR: joints list is NULL.\n");
+        return false;
+    }
+
+    uByte* used = (uByte*)calloc((size_t)num, 1);
+    if (used==NULL) {
+        PRINT_MESG("GLTFData::checkSkinJoints: ERROR: no more memory.\n");
+        return false;
+    }
+    bool ret = true;
+    int  cnt = 0;
+    tList* jl = this->joints_list->next;     // top is anchor
+    while (jl!=NULL && ret) {
+        int jnt = jl->ldat.id;
+        if (jnt<0 || jnt>=num) {
+            PRINT_MESG("GLTFData::checkSkinJoints: ERROR: joint number (%d) is out of range (0-%d).\n", jnt, num-1);
+            ret = false;
+        }
+        else if (used[jnt]) {
+            PRINT_MESG("GLTFData::checkSkinJoints: ERROR: joint number (%d) is duplicated.\n", jnt);
+            ret = false;
+        }
+        else {
+            used[jnt] = 1;
+            const char* name = (jnt<skin_joint->joint_names.get_size()) ? skin_joint->joint_names.get_value(jnt) : NULL;
+            const char* lnam = (const char*)jl->ldat.val.buf;
+            if (name==NULL || lnam==NULL || lnam[0]=='\0' || strncmp(lnam+1, name, strlen(name))) {
+                PRINT_MESG("GLTFData::checkSkinJoints: ERROR: joint is not in the correct order. %s != \"%s\"\n",
+                                            lnam!=NULL ? lnam : "(null)", name!=NULL ? name : "(null)");
+                ret = false;
+            }
+        }
+        cnt++;
+        jl = jl->next;
+    }
+    ::free(used);
+    if (ret && cnt!=num) {
+        PRINT_MESG("GLTFData::checkSkinJoints: ERROR: number of joints list (%d) is different from number of inverse bind matrices (%d).\n", cnt, num);
+        ret = false;
+    }
+    return ret;
+}
+
+
+/**
+bool  GLTFData::checkShellSize(MeshFacetNode* facet, int* shell_indexes, int* shell_vertexes)
+
+SHELL中の indexデータと vertexデータの総数を数え，BINデータのサイズが溢れないかを確認する．
+BINデータ全体 (bin_offset + この SHELLの分) は INT_MAX バイト以下とする (Buffer の大きさは int)．
+has_joints と num_joints は設定済みであること．
+
+@param  facet           SHELL中の FACETの先頭データ．
+@param  shell_indexes   indexデータの総数を格納する変数へのポインタ．
+@param  shell_vertexes  vertexデータの総数を格納する変数へのポインタ．
+
+@retval true   問題なし．
+@retval false  負の数，またはサイズが溢れる．エラーを表示する．
+*/
+bool  GLTFData::checkShellSize(MeshFacetNode* facet, int* shell_indexes, int* shell_vertexes)
+{
+    long long indexes  = 0;
+    long long vertexes = 0;
+    while (facet!=NULL) {
+        if (facet->num_index<0 || facet->num_vertex<0) {
+            PRINT_MESG("GLTFData::checkShellSize: ERROR: invalid number of index or vertex (%d, %d).\n", facet->num_index, facet->num_vertex);
+            return false;
+        }
+        indexes  += facet->num_index;
+        vertexes += facet->num_vertex;
+        if (indexes>INT_MAX || vertexes>INT_MAX) {
+            PRINT_MESG("GLTFData::checkShellSize: ERROR: too many indexes or vertexes.\n");
+            return false;
+        }
+        facet = facet->next;
+    }
+
+    // I(uint x1), V(float x3), N(float x3), U(float x2) + J(ushort x4), W(float x4) + IBM(float x16 x num_joints)
+    unsigned long long len = (unsigned long long)indexes*sizeof(unsigned int) + (unsigned long long)vertexes*sizeof(float)*8U;
+    if (this->has_joints) {
+        len += (unsigned long long)vertexes*(sizeof(short unsigned int)*4U + sizeof(float)*4U);
+        len += (unsigned long long)this->num_joints*sizeof(float)*16U;
+    }
+    if ((unsigned long long)this->bin_offset + len > (unsigned long long)INT_MAX) {
+        PRINT_MESG("GLTFData::checkShellSize: ERROR: binary data is too large (%u + %llu).\n", this->bin_offset, len);
+        return false;
+    }
+
+    *shell_indexes  = (int)indexes;
+    *shell_vertexes = (int)vertexes;
+    return true;
+}
+
+
 void  GLTFData::addScenes(void)
 {
     if (this->node_no==0) {
@@ -446,6 +588,7 @@ void  GLTFData::addRootNode(AffineTrans<double>* affine)
 
     if (affine!=NULL) {
         affine->computeMatrix();
+        this->affineRoot.free();
         this->affineRoot = getAffineBaseTrans4Engine();
         this->affineRoot.affineMatrixAfter(*affine);
         this->affineRoot.computeMatrix();
@@ -587,12 +730,7 @@ void  GLTFData::addSkeletonNodes(SkinJointData* skin_joint, AffineTrans<double>*
     tList* jt = jl;
     
     while (jl!=NULL) {
-        int jnt = jl->ldat.id;
-        // order check!
-        if (strncmp((char*)jl->ldat.val.buf+1, skin_joint->joint_names.get_value(jnt), strlen(skin_joint->joint_names.get_value(jnt)))) {
-            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: Joint is not in the correct order. %s != \"%s\"\n", 
-                                                                        (char*)jl->ldat.val.buf, skin_joint->joint_names.get_value(jnt));
-        }
+        int jnt = jl->ldat.id;     // 範囲と順序は addShell() の checkSkinJoints() で確認済み
         //
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_NODES_SKLTN, (char*)jl->ldat.val.buf);
@@ -842,6 +980,7 @@ void  GLTFData::addSkins(void)
 
 void  GLTFData::closeSolid(void)
 {
+    if (this->data_error) return;
     if (this->bin_buffer.buf==NULL && !this->bin_seq) {
         if (this->bin_mode==JBXL_GLTF_BIN_AOS) createBinDataAoS();
         else                                   createBinDataSoA();
@@ -1063,7 +1202,7 @@ void  GLTFData::createBinDataSeqAoS(MeshFacetNode* facet, int shell_indexes, int
 
             if (this->has_joints) {
                 unsigned int total = 0;
-                unsigned int jnum  = (unsigned int)facet->weight_value[i].get_size();
+                unsigned int jnum  = (facet->weight_value!=NULL) ? (unsigned int)facet->weight_value[i].get_size() : 0U;   // weight の無い FACET は 0
                 int wcount = 0;
                 for (unsigned int j=0; j<jnum; j++) {   // j: joint番号
                     unsigned int w = (unsigned int)facet->weight_value[i].get_value(j);
@@ -1083,9 +1222,9 @@ void  GLTFData::createBinDataSeqAoS(MeshFacetNode* facet, int shell_indexes, int
                     tList* jl = this->joints_list;
                     if (jl!=NULL) jl = jl->next;
                     //
-                    while (jl!=NULL) {
+                    while (jl!=NULL && jord<(int)this->num_joints) {      // JOINTS_0 は 0〜num_joints-1
                         int jnt = jl->ldat.id;
-                        if (jnt<facet->weight_value[i].get_size()) {
+                        if (jnt>=0 && jnt<facet->weight_value[i].get_size()) {
                             unsigned int w = (unsigned int)facet->weight_value[i].get_value(jnt);
                             if (w!=0) {
                                 weight_index[jcnt] = (short unsigned int)(jord);
@@ -1333,7 +1472,7 @@ void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int
             // weighted joints
             for (int i=0; i<facet->num_vertex; i++) {
                 unsigned int total = 0;
-                unsigned int jnum  = (unsigned int)facet->weight_value[i].get_size();
+                unsigned int jnum  = (facet->weight_value!=NULL) ? (unsigned int)facet->weight_value[i].get_size() : 0U;   // weight の無い FACET は 0
                 int wcount = 0;
                 for (unsigned int j=0; j<jnum; j++) {
                     unsigned int w =  (unsigned int)facet->weight_value[i].get_value(j);
@@ -1351,9 +1490,9 @@ void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int
                     tList* jl = this->joints_list;
                     if (jl!=NULL) jl = jl->next;
                     //
-                    while (jl!=NULL) {
+                    while (jl!=NULL && jord<(int)this->num_joints) {      // JOINTS_0 は 0〜num_joints-1
                         int jnt = jl->ldat.id;
-                        if (jnt<facet->weight_value[i].get_size()) {
+                        if (jnt>=0 && jnt<facet->weight_value[i].get_size()) {
                             unsigned int w = (unsigned int)facet->weight_value[i].get_value(jnt);
                             if (w!=0) {
                                 weight_index[jcnt] = (short unsigned int)(jord);
@@ -1371,7 +1510,7 @@ void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int
             // weight value
             for (int i=0; i<facet->num_vertex; i++) {
                 unsigned int total = 0;
-                unsigned int jnum  = (unsigned int)facet->weight_value[i].get_size();
+                unsigned int jnum  = (facet->weight_value!=NULL) ? (unsigned int)facet->weight_value[i].get_size() : 0U;
                 for (unsigned int j=0; j<jnum; j++) {
                     total += (unsigned int)facet->weight_value[i].get_value(j);
                 }
@@ -1380,12 +1519,13 @@ void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int
 
                 if (total!=0) {
                     unsigned int jcnt = 0;
+                    int jord = 0;
                     tList* jl = this->joints_list;
                     if (jl!=NULL) jl = jl->next;
                     //
-                    while (jl!=NULL) {
+                    while (jl!=NULL && jord<(int)this->num_joints) {      // JOINTS_0 と同じ順で数える
                         int jnt = jl->ldat.id;
-                        if (jnt<facet->weight_value[i].get_size()) {
+                        if (jnt>=0 && jnt<facet->weight_value[i].get_size()) {
                             unsigned int w = (unsigned int)facet->weight_value[i].get_value(jnt);
                             if (w!=0) {
                                 weight_value[jcnt] = (float)w/(float)total;
@@ -1393,6 +1533,7 @@ void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int
                                 if (jcnt>=4) break;
                             }
                         }
+                        jord++;
                         jl = jl->next;
                     }
                 }
@@ -1438,22 +1579,27 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
     shell_node->shell_indexes  = shell_indexes;
     shell_node->shell_vertexes = shell_vertexes;
 
-    shell_node->vi = (unsigned int*) malloc(uint_size*shell_indexes);
-    shell_node->vv = (Vector<float>*)malloc(sizeof(Vector<float>)*shell_vertexes);
-    shell_node->vn = (Vector<float>*)malloc(sizeof(Vector<float>)*shell_vertexes);
-    shell_node->vu = (UVMap<float>* )malloc(sizeof(UVMap<float> )*shell_vertexes);
+    shell_node->vi = (unsigned int*) malloc(uint_size*(size_t)Max(shell_indexes, 1));      // サイズは checkShellSize() で確認済み
+    shell_node->vv = newArray<Vector<float> >(shell_vertexes);
+    shell_node->vn = newArray<Vector<float> >(shell_vertexes);
+    shell_node->vu = newArray<UVMap<float> >(shell_vertexes);
     if (this->has_joints) {
-        shell_node->vj = (Vector4<short unsigned int>*)malloc(sizeof(Vector4<short unsigned int>)*shell_vertexes);
-        shell_node->vw = (Vector4<float>*)malloc(sizeof(Vector4<float>)*shell_vertexes);
-        shell_node->vm = (float*)malloc(float_size*16U*this->num_joints);
+        shell_node->vj = newArray<Vector4<short unsigned int> >(shell_vertexes);
+        shell_node->vw = newArray<Vector4<float> >(shell_vertexes);
+        shell_node->vm = (float*)malloc((size_t)float_size*16U*this->num_joints);
     }
     //
-    if (shell_node->vi==NULL || shell_node->vv==NULL || shell_node->vn==NULL || shell_node->vu==NULL) {
+    if ((shell_indexes>0 && shell_node->vi==NULL) ||
+        (shell_vertexes>0 && (shell_node->vv==NULL || shell_node->vn==NULL || shell_node->vu==NULL))) {
+        PRINT_MESG("GLTFData::createShellGeomertyData: ERROR: no more memory.\n");
+        this->data_error = true;
         delete(shell_node);
         return;
     }
     if (this->has_joints) {
-        if (shell_node->vj==NULL || shell_node->vw==NULL || shell_node->vm==NULL) {
+        if ((shell_vertexes>0 && (shell_node->vj==NULL || shell_node->vw==NULL)) || shell_node->vm==NULL) {
+            PRINT_MESG("GLTFData::createShellGeomertyData: ERROR: no more memory.\n");
+            this->data_error = true;
             delete(shell_node);
             return;
         }
@@ -1467,6 +1613,12 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
     }
     shell_node->facet_index  = (unsigned int*)malloc(shell_node->num_facets*uint_size);
     shell_node->facet_vertex = (unsigned int*)malloc(shell_node->num_facets*uint_size);
+    if (shell_node->num_facets>0 && (shell_node->facet_index==NULL || shell_node->facet_vertex==NULL)) {
+        PRINT_MESG("GLTFData::createShellGeomertyData: ERROR: no more memory.\n");
+        this->data_error = true;
+        delete(shell_node);
+        return;
+    }
 
     float mag_fac = 1.0f;
     if (this->engine==JBXL_3D_ENGINE_UNITY) {
@@ -1497,7 +1649,15 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
             shell_node->vu[vertex_offset + i].v = 1.0f - (float)facet->texcrd_value[i].v;
         }
 
-        if (this->has_joints) {
+        if (this->has_joints && facet->weight_value==NULL) {     // weight の無い FACET
+            for (int i=0; i<facet->num_vertex; i++) {
+                for (int j=0; j<4; j++) {
+                    shell_node->vj[vertex_offset + i].element(j+1) = 0;
+                    shell_node->vw[vertex_offset + i].element(j+1) = 0.0f;
+                }
+            }
+        }
+        else if (this->has_joints) {
             for (int i=0; i<facet->num_vertex; i++) {
                 unsigned int total = 0;
                 unsigned int jnum  = (unsigned int)facet->weight_value[i].get_size();
@@ -1521,9 +1681,9 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
                     tList* jl = this->joints_list;
                     if (jl!=NULL) jl = jl->next;
                     //
-                    while (jl!=NULL) {
-                        int jnt = (unsigned int)jl->ldat.id;
-                        if (jnt<facet->weight_value[i].get_size()) {
+                    while (jl!=NULL && jord<(int)this->num_joints) {      // JOINTS_0 は 0〜num_joints-1
+                        int jnt = jl->ldat.id;
+                        if (jnt>=0 && jnt<facet->weight_value[i].get_size()) {
                             unsigned int w = (unsigned int)facet->weight_value[i].get_value(jnt);
                             if (w!=0) {
                                 weight_index[jcnt] = (short unsigned int)(jord);
@@ -1549,12 +1709,19 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
     }
     
     // Inverse Bind Matrix
+    // joints_list の要素数と num_joints，各 id の範囲は addShell() の checkSkinJoints() で確認済み．
     if (this->has_joints) {
         int jord = 0;
         tList* jl = this->joints_list;
         if (jl!=NULL) jl = jl->next;
-        while (jl!=NULL) {
+        while (jl!=NULL && jord<(int)this->num_joints) {     // vm は num_joints 個分
             int jnt = jl->ldat.id;
+            if (skin_joint==NULL || jnt<0 || jnt>=skin_joint->num_joints) {     // 確認済みなので通常は起きない
+                PRINT_MESG("GLTFData::createShellGeomertyData: ERROR: invalid joint number (%d)\n", jnt);
+                this->data_error = true;
+                delete(shell_node);
+                return;
+            }
             // IBM
             AffineTrans<double> ibm_trans = skin_joint->inverse_bind[jnt] * skin_joint->bind_shape;
             if (this->engine==JBXL_3D_ENGINE_UE && ue_trans!=NULL) ibm_trans.affineMatrixAfter(*ue_trans);    // for UE5 Bug
@@ -1570,6 +1737,12 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
             ibm_trans.free();
             jord++;
             jl = jl->next;
+        }
+        if (jord!=(int)this->num_joints) {      // 確認済みなので通常は起きない
+            PRINT_MESG("GLTFData::createShellGeomertyData: ERROR: number of joints mismatch (%d != %u)\n", jord, this->num_joints);
+            this->data_error = true;
+            delete(shell_node);
+            return;
         }
     }
 
@@ -1645,7 +1818,7 @@ void  GLTFData::createBinDataAoS(void)
                 cat_b2Buffer(&shell_node->vu[v_offset + i].u, &(this->bin_buffer), float_size);
                 cat_b2Buffer(&shell_node->vu[v_offset + i].v, &(this->bin_buffer), float_size);
 
-                if (this->has_joints) {
+                if (shell_node->vj!=NULL && shell_node->vw!=NULL) {     // ジョイントを持つ SHELL
                     // weighted joint
                     for (int j=1; j<=4; j++) {
                         cat_b2Buffer(&shell_node->vj[v_offset + i].element(j), &(this->bin_buffer), shortu_size);
@@ -1659,7 +1832,7 @@ void  GLTFData::createBinDataAoS(void)
             v_offset += shell_node->facet_vertex[f];
         }
 
-        if (this->has_joints) {
+        if (shell_node->vm!=NULL) {
             // Inverse Bind Matrix
             for (unsigned int i=0; i<this->num_joints*16; i++) {
                 cat_b2Buffer(&shell_node->vm[(int)i], &(this->bin_buffer), float_size);
@@ -1735,7 +1908,7 @@ void  GLTFData::createBinDataSoA(void)
                 cat_b2Buffer(&shell_node->vu[v_offset + i].v, &(this->bin_buffer), float_size);
             }
 
-            if (this->has_joints) {
+            if (shell_node->vj!=NULL && shell_node->vw!=NULL) {     // ジョイントを持つ SHELL
                 // weighted joints
                 for (unsigned int i=0; i<shell_node->facet_vertex[f]; i++) {
                     for (int j=1; j<=4; j++) {
@@ -1754,7 +1927,7 @@ void  GLTFData::createBinDataSoA(void)
             v_offset += shell_node->facet_vertex[f];
         }
 
-        if (this->has_joints) {
+        if (shell_node->vm!=NULL) {
             // Inverse Bind Matrix
             for (unsigned int i=0; i<this->num_joints*16U; i++) {
                 cat_b2Buffer(&shell_node->vm[(int)i], &(this->bin_buffer), float_size);
@@ -1832,6 +2005,11 @@ void  GLTFData::createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>*
 
 void  GLTFData::outputFile(const char* fname, const char* out_dirn, const char* tex_dirn, const char* bin_dirn)
 {
+    if (this->data_error) {     // ジョイントの不整合などを検出している．不完全な glTF は出力しない
+        PRINT_MESG("GLTFData::outputFile: ERROR: data error has occurred. file is not output.\n");
+        return;
+    }
+
     char* packname = pack_head_tail_char(get_file_name(fname), ' ');
     Buffer file_name = make_Buffer_bystr(packname);
     ::free(packname);
@@ -1988,23 +2166,29 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
         // Texrure
         glbTextureInfo* tex_info = texture_info;
         while (tex_info!=NULL) {
+            // 読めなかった部分は 0 で埋めて，ヘッダに書いた長さとオフセットを保つ
+            size_t got = 0;
+            uByte* tex_buf = (uByte*)malloc(tex_info->length>0 ? tex_info->length : 1);
             FILE* tp = fopen((char*)tex_info->fname->buf, "rb");
             if (tp!=NULL) {
-                uByte* tex_buf = (uByte*)malloc(tex_info->length);
-                if (tex_buf!=NULL) {
-                    size_t ret = fread(tex_buf, 1, tex_info->length, tp);
-                    if (ret==0) {
-                        PRINT_MESG("GLTFData::output_glb: ERROR: Texture file read Error! (%s)\n",  (char*)tex_info->fname->buf);
-                    }
-                    fwrite((void*)tex_buf, tex_info->length, 1, fp);
-                    for (uDWord i=0; i<tex_info->pad; i++) fwrite((void*)"\0", 1, 1, fp);
-                    ::free(tex_buf);
-                }
+                if (tex_buf!=NULL) got = fread(tex_buf, 1, tex_info->length, tp);
                 fclose(tp);
+                if (got!=(size_t)tex_info->length) {
+                    PRINT_MESG("GLTFData::output_glb: ERROR: Texture file read Error! (%s)\n",  (char*)tex_info->fname->buf);
+                }
             }
             else {
                 PRINT_MESG("GLTFData::output_glb: ERROR: Texture file open Error! (%s)\n",  (char*)tex_info->fname->buf);
             }
+            if (tex_buf!=NULL) {
+                if (got<(size_t)tex_info->length) memset(tex_buf + got, 0, tex_info->length - got);
+                if (tex_info->length>0) fwrite((void*)tex_buf, tex_info->length, 1, fp);
+                ::free(tex_buf);
+            }
+            else {
+                for (uDWord i=0; i<tex_info->length; i++) fwrite((void*)"\0", 1, 1, fp);
+            }
+            for (uDWord i=0; i<tex_info->pad; i++) fwrite((void*)"\0", 1, 1, fp);
             tex_info = tex_info->next;
         }
         fclose(fp);
@@ -2036,12 +2220,17 @@ void  GLTFData::convertJson_TexturePath(char* tex_dirn)
         tJson* uri = search_key_json(json, "uri", FALSE, 1);
         if (uri!=NULL) {
             Buffer* tex = new_Buffer((int)strlen(tex_dirn) + uri->ldat.val.vldsz + 5);   // ../ + \0 + 1(予備)
+            if (tex==NULL) {
+                PRINT_MESG("GLTFData::convertJson_TexturePath: ERROR: no more memory.\n");
+                return;
+            }
             cat_s2Buffer("\"", tex); 
             ////if (this->phantom_out && this->engine==JBXL_3D_ENGINE_UNITY) cat_s2Buffer("../", tex); 
             cat_s2Buffer(tex_dirn, tex);
             cat_s2Buffer(&(uri->ldat.val.buf[1]), tex); 
             free_Buffer(&uri->ldat.val);
             uri->ldat.val = *tex;
+            ::free(tex);            // 中身は uri に移したので，new_Buffer() が確保した構造体だけを解放する
         }
         json = json->ysis;
     }

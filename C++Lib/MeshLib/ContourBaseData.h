@@ -123,7 +123,7 @@ public:
 
     void  init(void);
     void  free(void);
-    void  dup(TriPolygonData a);
+    bool  dup(const TriPolygonData& a);     ///< 新しい領域に複製する．既に持っている weight の領域は解放しない (所有している場合は先に free())．
 
 public:
     void  execScale(Vector<double> scale);
@@ -165,8 +165,8 @@ public:
 
     void  init(int idx=0, int num=0);
     void  free(void);
-    bool  getm(void);
-    void  dup(ContourBaseData a);
+    bool  getm(void);                       ///< num_index, num_data 分の領域を確保する．既に持っている領域は解放しない．
+    bool  dup(const ContourBaseData& a);    ///< 新しい領域に複製する．既に持っている領域は解放しない (所有している場合は先に free())．
 
 public:
     void  execScale(Vector<double> scale);

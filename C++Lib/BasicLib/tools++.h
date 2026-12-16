@@ -24,6 +24,8 @@ namespace jbxl {
 /**
  * 汎用配列パラメータ
 
+ T は算術型またはポインタに限る (_value は malloc で確保し，要素のコンストラクタは呼ばない)．@n
+ ArrayParam 自体の配列は new[] で確保し，freeArrayParams() で解放する．
 */
 //template <typename T=double> class ArrayParam
 template <typename T> class ArrayParam
@@ -41,10 +43,11 @@ public:
     void  free_ptr(void);           // _value[i] がポインタの場合，各ポイント先を開放
 
     int   get_size(void) { return _size;}
+    const T* get_ptr(void) const { return _value;}  ///< 内部バッファ (共有の確認用．解放しないこと)
     T     get_value(int n);
     bool  set_value(int n, T val);
 
-    void  dup(ArrayParam<T> a, bool del = true);
+    bool  dup(ArrayParam<T> a, bool del = true);
 };
 
 
@@ -56,8 +59,9 @@ template <typename T> void  ArrayParam<T>::init(int n)
         _value = NULL;
         return;
     }
-    if (n>0) _value = (T*)malloc(sizeof(T)*_size);
-    else     _value = NULL;
+    _value = (T*)malloc(sizeof(T)*_size);
+    if (_value==NULL) _size = 0;            // 確保できない場合は空にする
+    for (int i=0; i<_size; i++) _value[i] = (T)0;   // 0 (ポインタは NULL) で初期化．free_ptr() が未設定の要素を解放しないように
 
     return;
 }
@@ -126,30 +130,42 @@ template <typename T> bool  ArrayParam<T>::set_value(int n, T val)
 
 
 /**
-template <typename T> void ArrayParam<T>::dup(ArrayParam<T> a, bool del)
+template <typename T> bool ArrayParam<T>::dup(ArrayParam<T> a, bool del)
 
-ArrayParam<T> のコピーを作る．
-既に何かデータが入っている場合は, del を trueにする．
-メモリ確保直後（_value の値が不定）の場合に del を trueにすると，セグメンテーションエラーを起こす．
+ArrayParam<T> のコピーを作る．@n
+新しい領域へのコピーが成功してから，del が true の場合は古い領域を解放する．
+古い領域が a と同じバッファ (浅いコピー) の場合は，a が使い続けるので解放しない．@n
+コピーに失敗した場合は何も変更しない．
 
 @param  a      コピー元のデータ．
-@param  del    最初にデータを free()するか？　true: 最初に free()する（デフォルト），false: free() しない．
+@param  del    古いデータを解放するか？　true: 解放する（デフォルト），false: 解放しない．@n
+               true はこのオブジェクトが古いデータを単独で所有していることを呼び出し側が保証する場合に使う
+               (ArrayParam は値渡しで浅いコピーされるので，他のコピーが同じデータを参照していると無効になる)．
+               所有を確認できない場合は false にすること．
+@retval true   成功．
+@retval false  メモリを確保できなかった．
 */
-template <typename T> void ArrayParam<T>::dup(ArrayParam<T> a, bool del)
+template <typename T> bool ArrayParam<T>::dup(ArrayParam<T> a, bool del)
 {
-    if (del) this->free();
-    this->init(a.get_size());
-
-    for (int i=0; i<this->_size; i++) {
-        this->_value[i] = a.get_value(i);
+    int  num = (a._size>0 && a._value!=NULL) ? a._size : 0;
+    T*   val = NULL;
+    if (num>0) {
+        val = (T*)malloc(sizeof(T)*num);
+        if (val==NULL) return false;
+        for (int i=0; i<num; i++) val[i] = a._value[i];
     }
+
+    if (del && this->_size>0 && this->_value!=NULL && this->_value!=a._value) ::free(this->_value);
+    this->_value = val;
+    this->_size  = num;
+    return true;
 }
 
 
 /**
 void  freeArrayParams(ArrayParam<T>* p, int num)
 
-ArrayParam の配列を解放する．@n
+new[] で確保した ArrayParam の配列 (要素数 num) を，各要素の free() の後に delete[] で解放する．@n
 この関数呼び出し後に，必ず p = NULL とすること．
 */
 template <typename T> void  freeArrayParams(ArrayParam<T>* p, int num)
@@ -158,7 +174,7 @@ template <typename T> void  freeArrayParams(ArrayParam<T>* p, int num)
         for (int i=0; i<num; i++) {
             p[i].free();
         }
-        ::free(p);
+        delete[] p;
     }
 }
 
@@ -211,13 +227,25 @@ inline  char*  GetLocalTime(char deli1='-', char deli2='T', char deli3=':', char
 // by tList
 //
 
+/**
+template <typename T> tList* add_tList_object(tList* lt, T obj)
+
+obj を new したオブジェクトに代入（T の代入演算子でコピー）し，そのポインタを持つノードを lt の後に追加する．@n
+このリストは del_tList() ではなく，必ず del_tList_object<T>() で解放すること．
+
+@return 追加したノードへのポインタ．失敗した場合は NULL
+*/
 template <typename T> tList* add_tList_object(tList* lt, T obj)
 {
+    tList* pt = add_tList_node_bystr(lt, 0, 0, NULL, NULL, NULL, 0);
+    if (pt==NULL) return NULL;
+
     T* pp = new T();
     *pp = obj;
-    lt  = add_tList_node_bystr(lt, 0, 0, NULL, NULL, (void*)pp, sizeof(T));
+    pt->ldat.ptr = (void*)pp;           // new したオブジェクトを複製せずにそのまま持つ
+    pt->ldat.sz  = (int)sizeof(T);
 
-    return lt;
+    return pt;
 }
 
 
@@ -227,8 +255,10 @@ template <typename T> void   del_tList_object(tList** lp)
 
     while(lt!=NULL) {
         T* pp = (T*)lt->ldat.ptr;
-        pp->free();
-        delete(pp);
+        if (pp!=NULL) {
+            pp->free();
+            delete(pp);
+        }
         lt->ldat.ptr = NULL;
         lt->ldat.sz  = 0;
         lt = lt->next;

@@ -54,9 +54,9 @@ void  MeshObjectData::free(void)
 
 void  MeshObjectData::free_value(void)
 {
-    freeNull(impvtx_value);
-    freeNull(impnrm_value);
-    freeNull(impmap_value);
+    deleteArrayNull(impvtx_value);      // 取り込み用の配列は new[] で確保している
+    deleteArrayNull(impnrm_value);
+    deleteArrayNull(impmap_value);
     freeArrayParams<int>(impwgt_value, num_import);
 
     impvtx_value = NULL;
@@ -180,64 +180,50 @@ vct, nrm, map は3個づつ組になって三角ポリゴンを表す．従っ�
 bool  MeshObjectData::importTriData(Vector<double>* vct, Vector<double>* nrm, UVMap<double>* map, ArrayParam<int>* wgt, int vnum)
 {
     DEBUG_MODE PRINT_MESG("MeshObjectData::importTriData: for Vector<>: start.\n");
-    if (vct==NULL) return false;
+    if (vct==NULL || vnum<=0) return false;
     //
-    free_value();
+    free_value();           // 取り込み用の領域はこのオブジェクトが所有している
+    num_import = 0;
 
-    int lsize = sizeof(Vector<double>)*vnum;
-
+    // 取り込み用の配列は new[] で確保し，free_value() で解放する．要素ごとに代入でコピーする．
     // Vertex Position
-    if (impvtx_value!=NULL) freeNull(impvtx_value);
-    impvtx_value = (Vector<double>*)malloc(lsize);
-    if (impvtx_value!=NULL) {
-        memcpy(impvtx_value, vct, lsize);
-    }
-    else return false;
+    impvtx_value = newArray<Vector<double> >(vnum);
+    if (impvtx_value==NULL) return false;
+    for (int i=0; i<vnum; i++) impvtx_value[i] = vct[i];
+    num_import = vnum;      // 以後の失敗は free_value() で後始末する
 
+    bool ok = true;
     // Normal Vector
     if (nrm!=NULL) {
-        if (impnrm_value!=NULL) freeNull(impnrm_value);
-        impnrm_value = (Vector<double>*)malloc(lsize);
-        if (impnrm_value!=NULL) {
-            memcpy(impnrm_value, nrm, lsize);
-        }
-        else {
-            freeNull(impvtx_value);
-            return false;
-        }
+        impnrm_value = newArray<Vector<double> >(vnum);
+        if (impnrm_value!=NULL) for (int i=0; i<vnum; i++) impnrm_value[i] = nrm[i];
+        else ok = false;
     }
 
     // UV Map
-    if (map!=NULL) {
-        int msize = sizeof(UVMap<double>)*vnum;
-        if (impmap_value!=NULL) freeNull(impmap_value);
-        impmap_value = (UVMap<double>*)malloc(msize);
-        if (impmap_value!=NULL) {
-            memcpy(impmap_value, map, msize);
-        }
-        else {
-            freeNull(impvtx_value);
-            freeNull(impnrm_value);
-            return false;
-        }
+    if (ok && map!=NULL) {
+        impmap_value = newArray<UVMap<double> >(vnum);
+        if (impmap_value!=NULL) for (int i=0; i<vnum; i++) impmap_value[i] = map[i];
+        else ok = false;
     }
 
-    // Vertex Weight (option)
-    if (wgt!=NULL) {
-        if (impwgt_value!=NULL) freeArrayParams<int>(impwgt_value, num_import);
-        int wsize = sizeof(ArrayParam<int>)*vnum;
-        impwgt_value = (ArrayParam<int>*)malloc(wsize);
+    // Vertex Weight (option)．ArrayParam は内部の配列も複製する (確保直後なので古い領域はない: del=false)
+    if (ok && wgt!=NULL) {
+        impwgt_value = newArray<ArrayParam<int> >(vnum);
         if (impwgt_value!=NULL) {
-            memset(impwgt_value, 0, wsize);
-            for (int i=0; i<vnum; i++) {
-                impwgt_value[i].dup(wgt[i]);
-            }
+            for (int i=0; i<vnum && ok; i++) ok = impwgt_value[i].dup(wgt[i], false);
         }
+        else ok = false;
+    }
+
+    if (!ok) {
+        free_value();
+        num_import = 0;
+        return false;
     }
 
     //
     num_vcount = 3;         // Contour（ポリゴン）を形成する頂点数
-    num_import = vnum;      // 総頂点数
 
     DEBUG_MODE PRINT_MESG("MeshObjectData::importTriData: for Vector<>: end.\n");
     return true;
@@ -256,9 +242,10 @@ pnum を指定すると，指定されたポリゴンデータのみが追加さ
 bool  MeshObjectData::importTriData(TriPolygonData* tridata, int tnum, int pnum)
 {
     DEBUG_MODE PRINT_MESG("MeshObjectData::importTriData: for TriPolygonData: start.\n");
-    if (tridata==NULL) return false;
+    if (tridata==NULL || tnum<=0) return false;
 
-    free_value();
+    free_value();           // 取り込み用の領域はこのオブジェクトが所有している
+    num_import = 0;
 
     int num = 0;
     if (pnum>=0) {
@@ -268,33 +255,30 @@ bool  MeshObjectData::importTriData(TriPolygonData* tridata, int tnum, int pnum)
         if (num==0) return false;
     }
     else num = tnum;
+    if (num>INT_MAX/3) return false;
 
-    int vnum  = num*3;
-    int lsize = sizeof(Vector<double>)*vnum;
+    int vnum = num*3;
 
+    // 取り込み用の配列は new[] で確保し，free_value() で解放する．
     // Vertex Position
-    if (impvtx_value!=NULL) freeNull(impvtx_value);
-    impvtx_value = (Vector<double>*)malloc(lsize);
-    if (impvtx_value!=NULL) {
-        int n = 0;
-        for (int i=0; i<tnum; i++) {
-            if (tridata[i].polygonNum==pnum || pnum<0) {
-                impvtx_value[n*3]   = tridata[i].vertex[0];
-                impvtx_value[n*3+1] = tridata[i].vertex[1];
-                impvtx_value[n*3+2] = tridata[i].vertex[2];
-                n++;
-            }
+    impvtx_value = newArray<Vector<double> >(vnum);
+    if (impvtx_value==NULL) return false;
+    for (int i=0, n=0; i<tnum; i++) {
+        if (tridata[i].polygonNum==pnum || pnum<0) {
+            impvtx_value[n*3]   = tridata[i].vertex[0];
+            impvtx_value[n*3+1] = tridata[i].vertex[1];
+            impvtx_value[n*3+2] = tridata[i].vertex[2];
+            n++;
         }
     }
-    else return false;
+    num_import = vnum;      // 以後の失敗は free_value() で後始末する
 
+    bool ok = true;
     // Normal Vector
-    if (impnrm_value!=NULL) freeNull(impnrm_value);
     if (tridata[0].has_normal) {
-        impnrm_value = (Vector<double>*)malloc(lsize);
+        impnrm_value = newArray<Vector<double> >(vnum);
         if (impnrm_value!=NULL) {
-            int n = 0;
-            for (int i=0; i<tnum; i++) {
+            for (int i=0, n=0; i<tnum; i++) {
                 if (tridata[i].polygonNum==pnum || pnum<0) {
                     impnrm_value[n*3]   = tridata[i].normal[0];
                     impnrm_value[n*3+1] = tridata[i].normal[1];
@@ -303,20 +287,14 @@ bool  MeshObjectData::importTriData(TriPolygonData* tridata, int tnum, int pnum)
                 }
             }
         }
-        else {
-            freeNull(impvtx_value);
-            return false;
-        }
+        else ok = false;
     }
 
     // UV Map
-    if (impmap_value!=NULL) freeNull(impmap_value);
-    if (tridata[0].has_texcrd) {
-        int msize = sizeof(UVMap<double>)*vnum;
-        impmap_value = (UVMap<double>*)malloc(msize);
+    if (ok && tridata[0].has_texcrd) {
+        impmap_value = newArray<UVMap<double> >(vnum);
         if (impmap_value!=NULL) {
-            int n = 0;
-            for (int i=0; i<tnum; i++) {
+            for (int i=0, n=0; i<tnum; i++) {
                 if (tridata[i].polygonNum==pnum || pnum<0) {
                     impmap_value[n*3]   = tridata[i].texcrd[0];
                     impmap_value[n*3+1] = tridata[i].texcrd[1];
@@ -325,35 +303,31 @@ bool  MeshObjectData::importTriData(TriPolygonData* tridata, int tnum, int pnum)
                 }
             }
         }
-        else {
-            freeNull(impvtx_value);
-            freeNull(impnrm_value);
-            return false;
-        }
-
+        else ok = false;
     }
 
-    // Vertex Weight (option)
-    if (impwgt_value!=NULL) freeArrayParams<int>(impwgt_value, num_import);
-    if (tridata[0].has_weight) {
-        int wsize = sizeof(ArrayParam<int>)*vnum;
-        impwgt_value = (ArrayParam<int>*)malloc(wsize);
+    // Vertex Weight (option)．ArrayParam は内部の配列も複製する (確保直後なので古い領域はない: del=false)
+    if (ok && tridata[0].has_weight) {
+        impwgt_value = newArray<ArrayParam<int> >(vnum);
         if (impwgt_value!=NULL) {
-            memset(impwgt_value, 0, vnum);
-            for (int i=0, n=0; i<tnum; i++) {
+            for (int i=0, n=0; i<tnum && ok; i++) {
                 if (tridata[i].polygonNum==pnum || pnum<0) {
-                    impwgt_value[n*3]  .dup(tridata[i].weight[0], false);
-                    impwgt_value[n*3+1].dup(tridata[i].weight[1], false);
-                    impwgt_value[n*3+2].dup(tridata[i].weight[2], false);
+                    for (int k=0; k<3 && ok; k++) ok = impwgt_value[n*3+k].dup(tridata[i].weight[k], false);
                     n++;
                 }
             }
         }
+        else ok = false;
+    }
+
+    if (!ok) {
+        free_value();
+        num_import = 0;
+        return false;
     }
 
     //
     num_vcount = 3;         // Contour（ポリゴン）を形成する頂点数
-    num_import = vnum;      // 総頂点数
 
     DEBUG_MODE PRINT_MESG("MeshObjectData::importTriData: for TriPolygonData (%d): end.\n", vnum);
     return true;
@@ -385,6 +359,7 @@ bool  MeshObjectData::addNode(ContourBaseData* facetdata, const char* name, Mate
         ttl_vertex += node->num_vertex;
         ttl_texcrd += node->num_texcrd;
     }
+    else freeMeshFacetNode(node);
 
     DEBUG_MODE PRINT_MESG("MeshObjectData::addNode(): for ContourBaseData: end.\n");
     return ret;
@@ -424,12 +399,10 @@ bool  MeshObjectData::addNode(const char* name, MaterialParam* param, bool useBr
         ttl_vertex += node->num_vertex;
         ttl_texcrd += node->num_texcrd;
     }
+    else freeMeshFacetNode(node);
     //
-    freeNull(impvtx_value);
-    freeNull(impnrm_value);
-    freeNull(impmap_value);
-    freeArrayParams<int>(impwgt_value, node->num_vertex);
-    impwgt_value = NULL;
+    // impwgt_value は num_import 個 (BREP を使うと node->num_vertex は重複頂点の分だけ少なくなる)
+    free_value();
 
     DEBUG_MODE PRINT_MESG("MeshObjectData::addNode(): for TriPolygonData or Vector<>: end.\n");
     return ret;
@@ -485,7 +458,7 @@ void  MeshObjectData::joinData(MeshObjectData*& data)
     num_node   += data->num_node;
 
     if (facet_end==NULL) {   //  最初のデータ
-        setAffineTrans(*data->affineTrans);
+        if (data->affineTrans!=NULL) setAffineTrans(*data->affineTrans);
         facet = data->facet;
         facet_end = data->facet_end;
     }

@@ -85,7 +85,7 @@ public:
     PNGImage(void)  { init();}
     virtual ~PNGImage(void) {}
 
-    void    init(void);                 ///< 初期化．グラフィックデータは解放しない
+    void    init(void);                 ///< 初期化．グラフィックデータは解放しない（gp は NULL になる）
     bool    isNull(void);               ///< グラフィックデータを持っていないか？
     void    clear(void);                ///< 全空間を画素値 0 にする
     void    fill(uByte v=(uByte)0);     ///< 全空間を画素値 v にする

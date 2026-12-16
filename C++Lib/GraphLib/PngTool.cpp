@@ -27,7 +27,7 @@ void  PNGImage::init(void)
     xs = ys = col = length = 0;
     state = 0;
     type  = 0;
-    //gp   = NULL;
+    gp    = NULL;
 
     strct = NULL;
     info  = NULL;
@@ -83,14 +83,25 @@ void  PNGImage::free(void)
 
 /**
 void   PNGImage::getm(int x, int y, int c)
+
+x*y*c のグラフィックデータ領域を確保し，0 にする．既に持っているデータは解放しない．
 */
 void   PNGImage::getm(int x, int y, int c)
 {
+    gp = NULL;      // 既に持っているデータは解放しない (浅いコピーで共有している場合があるため)
+
+    if (x<=0 || y<=0 || c<=0 || x>INT_MAX/y || x*y>INT_MAX/c) {
+        length = 0;
+        xs = ys = col = 0;
+        state = JBXL_GRAPH_IVDARG_ERROR;
+        return;
+    }
+
     xs  = x;
     ys  = y;
     col = c;
     length = xs*ys*col;
-    //
+
     gp = (uByte*)malloc(length);
     if (gp==NULL) {
         length = 0;
@@ -100,7 +111,7 @@ void   PNGImage::getm(int x, int y, int c)
     }
 
     memset(gp, 0, length);
-    
+
     return;
 }
 
@@ -120,10 +131,11 @@ state: JBXL_GRAPH_OPFILE_ERROR    ファイルディスクリプタ― が NULL 
 state: JBXL_GRAPH_HEADER_ERROR    不正ファイル（PNGファイルでない？）@n
 state: JBXL_GRAPH_MEMORY_ERROR    メモリエラー @n
 state: JBXL_GRAPH_IVDCOLOR_ERROR  サポート外のチャンネル（カラー）数 @n
+state: JBXL_FILE_READ_ERROR       読み込みエラー（壊れたファイル） @n
 */
 void  PNGImage::readData(FILE* fp)
 {
-    init();
+    init();         // 既に持っているデータは解放しない
     if (fp==NULL) {
         state = JBXL_GRAPH_OPFILE_ERROR;
         return;
@@ -150,12 +162,23 @@ void  PNGImage::readData(FILE* fp)
         return;
     }
 
+    // libpng のエラー（壊れたファイルなど）はここに戻る．gp はメンバなので longjmp 後も値が残る．
+    if (setjmp(png_jmpbuf(strct))) {
+        png_destroy_read_struct(&strct, &info, NULL);
+        strct = NULL;
+        info  = NULL;
+        free();
+        xs = ys = col = length = 0;
+        state = JBXL_FILE_READ_ERROR;
+        return;
+    }
+
     png_init_io(strct, fp);
     png_set_sig_bytes(strct, PNG_SIGNATURE_SIZE);
     png_read_png(strct, info, PNG_TRANSFORM_PACKING | PNG_TRANSFORM_STRIP_16, NULL);
 
-    xs   = png_get_image_width(strct, info);
-    ys   = png_get_image_height(strct, info);
+    png_uint_32 width  = png_get_image_width (strct, info);
+    png_uint_32 height = png_get_image_height(strct, info);
     type = png_get_color_type(strct, info);
 
     if      (type == PNG_COLOR_TYPE_GRAY) col = 1;
@@ -166,9 +189,24 @@ void  PNGImage::readData(FILE* fp)
         png_destroy_read_struct(&strct, &info, NULL);
         strct = NULL;
         info  = NULL;
+        col   = 0;
         state = JBXL_GRAPH_IVDCOLOR_ERROR;
         return;
     }
+
+    // 大きさが int に収まり，各行が xs*col バイト以上あること
+    uByte** datap = png_get_rows(strct, info);
+    if (width==0 || height==0 || (unsigned long long)width*height*col>INT_MAX ||
+        datap==NULL || png_get_rowbytes(strct, info)<(size_t)width*col) {
+        png_destroy_read_struct(&strct, &info, NULL);
+        strct = NULL;
+        info  = NULL;
+        col   = 0;
+        state = JBXL_GRAPH_HEADER_ERROR;
+        return;
+    }
+    xs = (int)width;
+    ys = (int)height;
     length = xs*ys*col;
 
     gp = (uByte*)malloc(length);
@@ -176,11 +214,11 @@ void  PNGImage::readData(FILE* fp)
         png_destroy_read_struct(&strct, &info, NULL);
         strct = NULL;
         info  = NULL;
+        xs = ys = col = length = 0;
         state = JBXL_GRAPH_MEMORY_ERROR;
         return;
     }        
 
-    uByte** datap = png_get_rows(strct, info);
     int len = xs*col;
     for (int j=0; j<ys; j++) {
         memcpy(gp + j*len, datap[j], len);
@@ -208,6 +246,8 @@ png の画像データを fpに書き出す．
 @retval JBXL_GRAPH_MEMORY_ERROR    メモリエラー
 @retval JBXL_GRAPH_NODATA_ERROR    png にデータが無い
 @retval JBXL_GRAPH_IVDCOLOR_ERROR  サポート外のチャンネル（カラー）数
+@retval JBXL_GRAPH_IVDARG_ERROR    大きさが不正
+@retval JBXL_FILE_WRITE_ERROR      書き込みエラー
 */
 int  PNGImage::writeData(FILE* fp)
 {
@@ -219,17 +259,8 @@ int  PNGImage::writeData(FILE* fp)
         state = JBXL_GRAPH_NODATA_ERROR;
         return state;
     }
-    //
-    strct = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-    if (strct==NULL) {
-        state = JBXL_ERROR;
-        return state;
-    }
-    info = png_create_info_struct(strct);
-    if (info==NULL) {
-        png_destroy_write_struct(&strct, NULL);
-        strct = NULL;
-        state = JBXL_ERROR;
+    if (xs<=0 || ys<=0 || col<=0 || (long long)xs*ys*col>(long long)length) {
+        state = JBXL_GRAPH_IVDARG_ERROR;
         return state;
     }
 
@@ -238,47 +269,67 @@ int  PNGImage::writeData(FILE* fp)
     else if (col==3) type = PNG_COLOR_TYPE_RGB;
     else if (col==4) type = PNG_COLOR_TYPE_RGBA;
     else {
-        png_destroy_write_struct(&strct, &info);
-        strct = NULL;
-        info  = NULL;
         state = JBXL_GRAPH_IVDCOLOR_ERROR;
         return state;
     }
 
-    png_init_io(strct, fp);
-    png_set_IHDR(strct, info, xs, ys, 8, type, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
-    uByte** datap = (uByte**)png_malloc(strct, sizeof(uByte*) * ys);
+    // 行へのポインタの配列．libpng の longjmp 後も使うので volatile にする．
+    uByte** volatile datap = (uByte**)malloc(sizeof(uByte*)*ys);
     if (datap==NULL) {
-        png_destroy_write_struct(&strct, &info);
-        strct = NULL;
-        info  = NULL;
         state = JBXL_GRAPH_MEMORY_ERROR;
         return state;
     }
-    png_set_rows(strct, info, datap);
+    memset(datap, 0, sizeof(uByte*)*ys);
 
     int len = xs*col;
     for (int j=0; j<ys; j++) {
         datap[j] = (uByte*)malloc(len);
         if (datap[j]==NULL) {
-            for (int i=0; i<j; i++) png_free(strct, datap[i]);
-            png_free(strct, datap);
-            png_destroy_write_struct(&strct, &info);
-            strct = NULL;
-            info  = NULL;
+            for (int i=0; i<j; i++) ::free(datap[i]);
+            ::free(datap);
             state = JBXL_GRAPH_MEMORY_ERROR;
             return state;
         }
         memcpy(datap[j], gp + j*len, len);
     }
-    //
+
+    strct = png_create_write_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+    if (strct!=NULL) {
+        info = png_create_info_struct(strct);
+        if (info==NULL) {
+            png_destroy_write_struct(&strct, NULL);
+            strct = NULL;
+        }
+    }
+    if (strct==NULL) {
+        for (int j=0; j<ys; j++) ::free(datap[j]);
+        ::free(datap);
+        state = JBXL_ERROR;
+        return state;
+    }
+
+    // libpng のエラー（書き込み失敗など）はここに戻る．
+    if (setjmp(png_jmpbuf(strct))) {
+        png_destroy_write_struct(&strct, &info);
+        strct = NULL;
+        info  = NULL;
+        for (int j=0; j<ys; j++) ::free(datap[j]);
+        ::free(datap);
+        state = JBXL_FILE_WRITE_ERROR;
+        return state;
+    }
+
+    png_init_io(strct, fp);
+    png_set_IHDR(strct, info, xs, ys, 8, type, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
+    png_set_rows(strct, info, datap);
     png_write_png(strct, info, PNG_TRANSFORM_IDENTITY, NULL);
 
-    for (int j=0; j<ys; j++) png_free(strct, datap[j]);
-    png_free(strct, datap);
     png_destroy_write_struct(&strct, &info);
     strct = NULL;
     info  = NULL;
+    for (int j=0; j<ys; j++) ::free(datap[j]);
+    ::free(datap);
+
     state = JBXL_NORMAL;
     return state;
 }
@@ -375,7 +426,7 @@ png の画像データを fnameに書き出す．
 */
 int  jbxl::writePNGFile(const char* fname, PNGImage* png)
 {
-    if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (fname==NULL || png==NULL) return JBXL_GRAPH_IVDARG_ERROR;
     if (png->state!=JBXL_NORMAL || png->gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
 
     FILE* fp = fopen(fname, "wb");
@@ -383,7 +434,7 @@ int  jbxl::writePNGFile(const char* fname, PNGImage* png)
         return JBXL_GRAPH_OPFILE_ERROR;
     }
     int ret = writePNGData(fp, png);
-    fclose(fp); 
+    if (fclose(fp)!=0 && ret==0) ret = JBXL_FILE_WRITE_ERROR;
 
     return ret;
 }
@@ -407,6 +458,7 @@ png の画像データを fpに書き出す．
 int  jbxl::writePNGData(FILE* fp, PNGImage* png)
 {
     if (fp==NULL) return JBXL_GRAPH_OPFILE_ERROR;
+    if (png==NULL) return JBXL_GRAPH_IVDARG_ERROR;
     if (png->state!=JBXL_NORMAL || png->gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
     //
     int ret = png->writeData(fp);

@@ -218,6 +218,12 @@ JPEG2KImage  jbxl::readJPEG2KData(const char* fname, int format)
     else {
         PRINT_MESG("JBXL::readJPEG2KData: ERROR: unknown file format!\n");
         opj_stream_destroy(stream);
+        jp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return jp;
+    }
+    if (codec==NULL) {
+        opj_stream_destroy(stream);
+        jp.state = JBXL_GRAPH_MEMORY_ERROR;
         return jp;
     }
 
@@ -228,13 +234,15 @@ JPEG2KImage  jbxl::readJPEG2KData(const char* fname, int format)
         return jp;
     }
 
-    // allow_partial
+    // allow_partial  (opj_decoder_set_strict_mode() は OpenJPEG 2.5 から)
+#if OPENJPEG_VER >= JP2K_VER_25
     if (!opj_decoder_set_strict_mode(codec, OPJ_FALSE)) {       // #define OPJ_FALSE 0
         opj_stream_destroy(stream);
         opj_destroy_codec(codec);
         jp.state = JBXL_GRAPH_ERROR;
         return jp;
     }
+#endif
 
     /*
     if (!opj_codec_set_threads(codec, 1)) {

@@ -123,14 +123,15 @@ void  OBJData::addShell(MeshObjectData* shelldata, bool collider)
             }
         }
         else {
+            (*_geo_node)->num_index = 0;        // 空のノードにして出力時に参照しないようにする
             return;
         }
 
         (*_geo_node)->collider = collider;
         (*_geo_node)->num_vertex = facet->num_vertex;
-        (*_geo_node)->vv = (Vector<double>*)malloc(sizeof(Vector<double>)*(*_geo_node)->num_vertex);
-        (*_geo_node)->vn = (Vector<double>*)malloc(sizeof(Vector<double>)*(*_geo_node)->num_vertex);
-        (*_geo_node)->vt = (UVMap<double>*) malloc(sizeof(UVMap<double>) *(*_geo_node)->num_vertex);
+        (*_geo_node)->vv = newArray<Vector<double> >((*_geo_node)->num_vertex);
+        (*_geo_node)->vn = newArray<Vector<double> >((*_geo_node)->num_vertex);
+        (*_geo_node)->vt = newArray<UVMap<double> >((*_geo_node)->num_vertex);
         if ((*_geo_node)->vv != NULL && (*_geo_node)->vn != NULL && (*_geo_node)->vt != NULL) {
             for (int i = 0; i < (*_geo_node)->num_vertex; i++) {
                 (*_geo_node)->vv[i] = facet->vertex_value[i];
@@ -139,10 +140,12 @@ void  OBJData::addShell(MeshObjectData* shelldata, bool collider)
             }
         }
         else {
-            freeNull((*_geo_node)->vv);
-            freeNull((*_geo_node)->vn);
-            freeNull((*_geo_node)->vt);
+            deleteArrayNull((*_geo_node)->vv);
+            deleteArrayNull((*_geo_node)->vn);
+            deleteArrayNull((*_geo_node)->vt);
             freeNull((*_geo_node)->data_index);
+            (*_geo_node)->num_index  = 0;       // 空のノードにして出力時に参照しないようにする
+            (*_geo_node)->num_vertex = 0;
             return;
         }
 
@@ -239,7 +242,7 @@ void  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl
     fprintf(fp, "# %s\n", OBJDATATOOL_STR_AUTHOR);
     fprintf(fp, "# %s\n", OBJDATATOOL_STR_VER);
 
-    Buffer tex_path = make_Buffer_bystr(tex_dirn);
+    Buffer tex_path = make_Buffer_bystr(tex_dirn!=NULL ? tex_dirn : "");
 #ifdef WIN32
     replace_char(tex_path.buf, tex_path.vldsz, '\\', '/');        // for MS Windows
 #endif
@@ -249,7 +252,7 @@ void  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl
     while (obj!=NULL) {
         OBJFacetMtlNode* node = obj->mtl_node;
         while(node!=NULL) {
-            if (!node->same_material) {
+            if (!node->same_material && node->material.buf!=NULL) {
                 // check material
                 tList* mat = search_key_tList(material_list, (char*)node->material.buf, 1);
                 if (mat==NULL) {
@@ -316,6 +319,7 @@ void  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl
     if (fp==NULL) {
         PRINT_MESG("OBJData::output_obj: ERROR: Object file open Error! (%s)\n", (char*)obj_path.buf);
         free_Buffer(&obj_path);
+        free_Buffer(&mtl_path);
         return;
     }
 
@@ -385,7 +389,7 @@ void  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl
                 }
             }
             //
-            fprintf(fp, "usemtl %s\n", facet->material.buf+1);  // マテリアル名
+            if (facet->material.buf!=NULL) fprintf(fp, "usemtl %s\n", facet->material.buf+1);  // マテリアル名
             for (int i=0; i<facet->num_index/3; i++) {
                 fprintf(fp, "f %d/%d/%d", facet->data_index[i*3  ]+p_num, facet->data_index[i*3  ]+p_num, facet->data_index[i*3  ]+p_num);
                 fprintf(fp, " %d/%d/%d ", facet->data_index[i*3+1]+p_num, facet->data_index[i*3+1]+p_num, facet->data_index[i*3+1]+p_num);
@@ -434,11 +438,10 @@ void  OBJFacetGeoNode::free(void)
     if (this->data_index!=NULL) ::free(this->data_index);
     this->data_index = NULL;
 
-    if (this->vv!=NULL) ::free(this->vv);
-    if (this->vn!=NULL) ::free(this->vn);
-    if (this->vt!=NULL) ::free(this->vt);
-    this->vv = this->vn = NULL;
-    this->vt = NULL;
+    // vv, vn, vt はクラス型の配列なので new[] で確保している
+    deleteArrayNull(this->vv);
+    deleteArrayNull(this->vn);
+    deleteArrayNull(this->vt);
 
     freeAffineTrans(this->uvmap_trans);
     this->uvmap_trans = NULL;

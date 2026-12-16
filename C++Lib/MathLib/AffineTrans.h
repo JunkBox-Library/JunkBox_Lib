@@ -41,6 +41,7 @@ public:
     AffineTrans(void) { init();}
     virtual ~AffineTrans(void) {}
 
+    /// 単位変換にする (初回の状態設定)．既に持っている行列は解放しない (getMatrix() などで共有されている場合がある)．
     void   init(void) { initComponents(); matrix = Matrix<T>(2, 4, 4); _changed_matrix = false; computeMatrix();}
     void   setup(void){ init();}
     void   initComponents(void) { initScale(); initRotation(); initShift();}

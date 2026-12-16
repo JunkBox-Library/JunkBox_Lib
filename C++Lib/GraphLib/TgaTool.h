@@ -87,6 +87,12 @@ template <typename T>  MSGraph<T> TGAImage2MSGraph(TGAImage tga)
         vp.state = JBXL_GRAPH_NODATA_ERROR;
         return vp;
     }
+    // RLE 圧縮済みのデータや，大きさの合わないデータは変換できない
+    if ((tga.hd[2] & 0x08) || tga.xs<=0 || tga.ys<=0 || tga.col<1 || tga.col>4 ||
+        (long long)tga.xs*tga.ys*tga.col>(long long)tga.length) {
+        vp.state = JBXL_GRAPH_IVDDATA_ERROR;
+        return vp;
+    }
 
     vp.set(tga.xs, tga.ys, tga.col);
     if (vp.isNull()) return vp;
@@ -96,8 +102,8 @@ template <typename T>  MSGraph<T> TGAImage2MSGraph(TGAImage tga)
     else if (tga.col==2) vp.color = GRAPH_COLOR_MA;
     else if (tga.col==1) vp.color = GRAPH_COLOR_GRAY;
     else {
-        vp.state = JBXL_GRAPH_IVDARG_ERROR;
         vp.free();
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
         return vp;
     }
 
@@ -175,8 +181,12 @@ template <typename T>  TGAImage  MSGraph2TGAImage(MSGraph<T> vp, bool rle)
         return tga;
     }
 
+    if (vp.zs<1 || vp.zs>4) {
+        tga.state = JBXL_GRAPH_IVDCOLOR_ERROR;
+        return tga;
+    }
+
     tga.setzero(vp.xs, vp.ys, vp.zs);
-    tga.length = tga.xs*tga.ys*tga.col;
     if (tga.isNull()) return tga;
 
     if (vp.color==GRAPH_COLOR_UNKNOWN) {
@@ -199,7 +209,7 @@ template <typename T>  TGAImage  MSGraph2TGAImage(MSGraph<T> vp, bool rle)
         }
     }
     //
-    else if (vp.color==GRAPH_COLOR_RGB || vp.color==GRAPH_COLOR_RGBA) { 
+    else if ((vp.color==GRAPH_COLOR_RGB && vp.zs>=3) || (vp.color==GRAPH_COLOR_RGBA && vp.zs==4)) { 
         for (int k=0; k<3; k++) {
             int zp = (2-k)*tga.xs*tga.ys;
             for (int j=0; j<tga.ys; j++) {
@@ -220,7 +230,7 @@ template <typename T>  TGAImage  MSGraph2TGAImage(MSGraph<T> vp, bool rle)
         }
     }
     //
-    else if (vp.color==GRAPH_COLOR_ABGR) { 
+    else if (vp.color==GRAPH_COLOR_ABGR && vp.zs==4) { 
         for (int j=0; j<tga.ys; j++) {      // αチャンネル
             int yp = j*tga.xs;
             for (int i=0; i<tga.xs; i++) {
@@ -238,7 +248,7 @@ template <typename T>  TGAImage  MSGraph2TGAImage(MSGraph<T> vp, bool rle)
         }
     }
     //
-    else if (vp.color==GRAPH_COLOR_ARGB) { 
+    else if (vp.color==GRAPH_COLOR_ARGB && vp.zs==4) { 
         for (int j=0; j<tga.ys; j++) {      // αチャンネル
             int yp = j*tga.xs;
             for (int i=0; i<tga.xs; i++) {
@@ -255,12 +265,18 @@ template <typename T>  TGAImage  MSGraph2TGAImage(MSGraph<T> vp, bool rle)
             }
         }
     }
-    else {
-        tga.state = JBXL_GRAPH_IVDARG_ERROR;
+    else {      // サポート外の色，または色と成分数が合わない
         tga.free();
+        tga.state = JBXL_GRAPH_IVDARG_ERROR;
     }
 
-    if (tga.state==0) setupTGAData(&tga, rle);
+    if (tga.state==0) {
+        int ret = setupTGAData(&tga, rle);
+        if (ret!=0) {
+            tga.free();
+            tga.state = ret;
+        }
+    }
 
     return tga;
 }

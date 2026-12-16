@@ -102,57 +102,127 @@ void  ContourBaseData::init(int idx, int num)
 }
 
 
-void  ContourBaseData::free(void)
+// ContourBaseData の配列をまとめて確保する．Vector は従来のゼロ埋めと同じ値 (信頼度 c=0) にする．
+static bool  _alloc_contour_arrays(int num_index, int num_data, int*& index, Vector<double>*& vertex,
+                                   Vector<double>*& normal, UVMap<double>*& texcrd, ArrayParam<int>*& weight)
 {
-    freeNull(index);
-    freeNull(vertex);
-    freeNull(normal);
-    freeNull(texcrd);
-    freeArrayParams<int>(weight, num_data);
+    index  = NULL;
+    vertex = normal = NULL;
+    texcrd = NULL;
+    weight = NULL;
+    if (num_index<0 || num_data<0 || (size_t)num_index>SIZE_MAX/sizeof(int)) return false;
 
-    init(0, 0);
-}
+    // 0個でも NULL にならないように 1以上を確保する
+    int isz = Max(num_index, 1);
+    int dsz = Max(num_data,  1);
+    index  = (int*)malloc(sizeof(int)*(size_t)isz);
+    vertex = newArray<Vector<double> >(dsz);
+    normal = newArray<Vector<double> >(dsz);
+    texcrd = newArray<UVMap<double> >(dsz);
+    weight = newArray<ArrayParam<int> >(dsz);       // 各要素は空 (size 0, NULL)
 
-
-bool  ContourBaseData::getm(void)
-{
-    index  = (int*)malloc(sizeof(int)*num_index);
-    vertex = (Vector<double>*) malloc(sizeof(Vector<double>)*num_data);
-    normal = (Vector<double>*) malloc(sizeof(Vector<double>)*num_data);
-    texcrd = (UVMap <double>*) malloc(sizeof(UVMap<double>) *num_data);
-    weight = (ArrayParam<int>*)malloc(sizeof(ArrayParam<int>)*num_data);
-
-    if (index==NULL || vertex==NULL || normal==NULL || texcrd==NULL) {
-        this->free();
+    if (index==NULL || vertex==NULL || normal==NULL || texcrd==NULL || weight==NULL) {
+        freeNull(index);
+        deleteArrayNull(vertex);
+        deleteArrayNull(normal);
+        deleteArrayNull(texcrd);
+        deleteArrayNull(weight);
         return false;
     }
 
-    memset(index,  0, sizeof(int)*num_data);
-    memset(vertex, 0, sizeof(Vector<double>)*num_data);
-    memset(normal, 0, sizeof(Vector<double>)*num_data);
-    memset(texcrd, 0, sizeof(UVMap<double>) *num_data);
-    memset(weight, 0, sizeof(ArrayParam<int>)*num_data);
-
+    memset(index, 0, sizeof(int)*(size_t)isz);
+    for (int i=0; i<dsz; i++) {
+        vertex[i].init(0.0);
+        normal[i].init(0.0);
+    }
     return true;
 }
 
 
-void  ContourBaseData::dup(ContourBaseData a)
+// _alloc_contour_arrays() で確保した配列を解放する．
+static void  _free_contour_arrays(int*& index, Vector<double>*& vertex, Vector<double>*& normal,
+                                  UVMap<double>*& texcrd, ArrayParam<int>*& weight, int num_data)
 {
+    freeNull(index);
+    deleteArrayNull(vertex);
+    deleteArrayNull(normal);
+    deleteArrayNull(texcrd);
+    freeArrayParams<int>(weight, num_data);
+    weight = NULL;
+}
+
+
+void  ContourBaseData::free(void)
+{
+    _free_contour_arrays(index, vertex, normal, texcrd, weight, num_data);
+    init(0, 0);
+}
+
+
+/**
+bool  ContourBaseData::getm(void)
+
+num_index, num_data 分の領域を確保する．index は 0，vertex, normal は 0ベクトル (信頼度 0)，texcrd は 0，weight は空になる．@n
+既に持っている領域は解放しない (浅いコピーで共有している場合があるため)．必要なら先に free() を呼ぶこと．@n
+確保した配列は free() で解放する．vertex, normal, texcrd, weight は new[] で確保されるので，個別に解放する場合は delete[] を使う．
+
+@retval true  成功．
+@retval false 失敗．全てのポインタは NULL になる．
+*/
+bool  ContourBaseData::getm(void)
+{
+    if (!_alloc_contour_arrays(num_index, num_data, index, vertex, normal, texcrd, weight)) {
+        init(0, 0);
+        return false;
+    }
+    return true;
+}
+
+
+/**
+bool  ContourBaseData::dup(const ContourBaseData& a)
+
+a の複製を新しい領域に作る．自分自身の複製は何もしない．@n
+既に持っている領域は解放しない (浅いコピーで他から参照されている場合があり，単独で所有しているかを確認できないため)．
+このオブジェクトが単独で所有している場合は，先に free() を呼ぶこと．
+
+@retval true  成功 (自分自身の場合も含む)．
+@retval false 失敗．このオブジェクトは変更しない．
+*/
+bool  ContourBaseData::dup(const ContourBaseData& a)
+{
+    if (this==&a) return true;
+
+    int*             nidx = NULL;
+    Vector<double>*  nvtx = NULL;
+    Vector<double>*  nnrm = NULL;
+    UVMap<double>*   nmap = NULL;
+    ArrayParam<int>* nwgt = NULL;
+    if (!_alloc_contour_arrays(a.num_index, a.num_data, nidx, nvtx, nnrm, nmap, nwgt)) return false;
+
+    bool ok = true;
+    if (a.index!=NULL) for (int i=0; i<a.num_index; i++) nidx[i] = a.index[i];
+    for (int i=0; i<a.num_data && ok; i++) {
+        if (a.vertex!=NULL) nvtx[i] = a.vertex[i];
+        if (a.normal!=NULL) nnrm[i] = a.normal[i];
+        if (a.texcrd!=NULL) nmap[i] = a.texcrd[i];
+        if (a.weight!=NULL) ok = nwgt[i].dup(a.weight[i], false);
+    }
+    if (!ok) {
+        _free_contour_arrays(nidx, nvtx, nnrm, nmap, nwgt, a.num_data);
+        return false;
+    }
+
+    // 古い領域は解放しない (所有を確認できないため．init()/getm() と同じ)
     num_index = a.num_index;
     num_data  = a.num_data;
     vcount    = a.vcount;
-
-    if (getm()) {
-        for (int i=0; i<num_index; i++) index[i] = a.index[i];
-        for (int i=0; i<num_data;  i++) {
-            vertex[i] = a.vertex[i];
-            normal[i] = a.normal[i];
-            texcrd[i] = a.texcrd[i];
-            weight[i].dup(a.weight[i]);
-        }
-    }
-    return;
+    index  = nidx;
+    vertex = nvtx;
+    normal = nnrm;
+    texcrd = nmap;
+    weight = nwgt;
+    return true;
 }
 
 
@@ -215,8 +285,29 @@ void  TriPolygonData::free(void)
 }
 
 
-void  TriPolygonData::dup(TriPolygonData a)
+/**
+bool  TriPolygonData::dup(const TriPolygonData& a)
+
+a の複製を作る．weight は新しい領域にコピーする．自分自身の複製は何もしない．@n
+既に持っている weight の領域は解放しない (浅いコピーで他から参照されている場合があり，単独で所有しているかを確認できないため)．
+このオブジェクトが単独で所有している場合は，先に free() を呼ぶこと．@n
+以前の版は古い weight を常に解放していた．
+
+@retval true  成功 (自分自身の場合も含む)．
+@retval false weight のメモリを確保できなかった．このオブジェクトは変更しない．
+*/
+bool  TriPolygonData::dup(const TriPolygonData& a)
 {
+    if (this==&a) return true;
+
+    ArrayParam<int> nwgt[3];
+    for (int i=0; i<3; i++) {
+        if (!nwgt[i].dup(a.weight[i], false)) {
+            for (int j=0; j<i; j++) nwgt[j].free();
+            return false;
+        }
+    }
+
     polygonNum = a.polygonNum;     ///< ポリゴン番号
     has_normal = a.has_normal;     ///< 配列データの場合，一番最初のデータが値を持っていれば十分である．
     has_texcrd = a.has_texcrd;     ///< 配列データの場合，一番最初のデータが値を持っていれば十分である．
@@ -226,8 +317,9 @@ void  TriPolygonData::dup(TriPolygonData a)
         vertex[i] = a.vertex[i];
         normal[i] = a.normal[i];
         texcrd[i] = a.texcrd[i];
-        weight[i].dup(a.weight[i]);
+        weight[i] = nwgt[i];            // 新しい領域をそのまま持つ (nwgt はデストラクタで解放しない)．古い領域は解放しない
     }
+    return true;
 }
 
 
@@ -264,40 +356,62 @@ void  TriPolygonData::execRotate(Quaternion<double> quat)
 //////////////////////////////////////////////////////////////////////////////////
 //
 
+/**
+TriPolygonData*  jbxl::dupTriPolygonData(TriPolygonData* data, int num)
+
+TriPolygonData の配列 (num個) を複製する．戻り値の配列は new[] で確保されるので，freeTriPolygonData(p, num) で解放する．
+
+@retval NULL 失敗．
+*/
 TriPolygonData* jbxl::dupTriPolygonData(TriPolygonData* data, int num)
 {
-    if (data==NULL) return NULL;
+    if (data==NULL || num<=0) return NULL;
 
-    TriPolygonData* dup = (TriPolygonData*)malloc(sizeof(TriPolygonData)*num);
+    TriPolygonData* dup = newArray<TriPolygonData>(num);
     if (dup==NULL) return NULL;
-    memset(dup, 0, sizeof(TriPolygonData)*num);
 
     for (int i=0; i<num; i++) {
-        dup[i].dup(data[i]);
-        for (int j=0; j<3; j++) dup[i].weight[j].dup(data[i].weight[j]);
+        if (!dup[i].dup(data[i])) {     // weight も複製される
+            delete[] dup;               // デストラクタが各要素の weight を解放する
+            return NULL;
+        }
     }
     return dup;
 }
 
 
+/**
+TriPolygonData*  jbxl::joinTriPolygonData(TriPolygonData*& first, int num_p, TriPolygonData*& next, int num_n)
+
+二つの TriPolygonData の配列を結合した新しい配列を返す．成功した場合，first と next は解放されて NULL になる．@n
+どちらかが NULL の場合はもう一方をそのまま返す．配列は new[] で確保されたものでなければならない．
+
+@retval NULL 失敗．first と next は変更しない．
+*/
 TriPolygonData*  jbxl::joinTriPolygonData(TriPolygonData*& first, int num_p, TriPolygonData*& next, int num_n)
 {
     if (first==NULL) return next;
     if (next ==NULL) return first;
+    if (num_p<0 || num_n<0 || num_p>INT_MAX-num_n || num_p+num_n<=0) return NULL;
 
-    TriPolygonData* join = (TriPolygonData*)malloc(sizeof(TriPolygonData)*(num_p+num_n));
+    TriPolygonData* join = newArray<TriPolygonData>(num_p+num_n);
     if (join==NULL) return NULL;
-    memset(join, 0, sizeof(TriPolygonData)*(num_p+num_n));
 
     int num = 0;
     for (int i=0; i<num_p; i++) {
-        join[i].dup(first[i]);
+        if (!join[i].dup(first[i])) {
+            delete[] join;
+            return NULL;
+        }
         if (join[i].polygonNum>num) num = join[i].polygonNum;
     }
     num += 1;
 
     for (int i=0; i<num_n; i++) {
-        join[num_p+i].dup(next[i]);
+        if (!join[num_p+i].dup(next[i])) {
+            delete[] join;
+            return NULL;
+        }
         join[num_p+i].polygonNum += num;
     }
 
@@ -308,18 +422,17 @@ TriPolygonData*  jbxl::joinTriPolygonData(TriPolygonData*& first, int num_p, Tri
 }
 
 
+/**
+void  jbxl::freeTriPolygonData(TriPolygonData*& tridata, int n)
+
+new[] で確保した TriPolygonData の配列を解放する．各要素の weight はデストラクタ (free()) で解放される．
+*/
 void  jbxl::freeTriPolygonData(TriPolygonData*& tridata, int n)
 {
     //DEBUG_MODE PRINT_MESG("JBXL::freeTriPolygonData(): start.\n");
     if (n<=0) return;
 
-    if (tridata!=NULL) {
-        for (int i=0; i<n; i++) {
-            tridata[i].free();
-        }
-        ::free(tridata);
-        tridata = NULL;
-    }
+    deleteArrayNull(tridata);
     //DEBUG_MODE PRINT_MESG("JBXL::freeTriPolygonData(): end.\n");
 }
 
@@ -340,17 +453,17 @@ void  SkinJointData::init(int n)
     joint_names.init();
 
     if (n>0) {
-        num_joints = n;
-        int len_data = sizeof(AffineTrans<double>)*num_joints;
-        inverse_bind     = (AffineTrans<double>*)malloc(len_data);
-        alt_inverse_bind = (AffineTrans<double>*)malloc(len_data);
-        memset(inverse_bind,     0, len_data);
-        memset(alt_inverse_bind, 0, len_data);
-        //
-        for (int i=0; i<num_joints; i++) {
-            inverse_bind[i].init();
-            alt_inverse_bind[i].init();
+        // AffineTrans のコンストラクタが単位変換 (4x4 の行列) を作る
+        inverse_bind     = newArray<AffineTrans<double> >(n);
+        alt_inverse_bind = newArray<AffineTrans<double> >(n);
+        if (inverse_bind==NULL || alt_inverse_bind==NULL) {   // 確保に失敗したら Joint無しにする
+            if (inverse_bind!=NULL)     for (int i=0; i<n; i++) inverse_bind[i].free();
+            if (alt_inverse_bind!=NULL) for (int i=0; i<n; i++) alt_inverse_bind[i].free();
+            deleteArrayNull(inverse_bind);
+            deleteArrayNull(alt_inverse_bind);
+            return;
         }
+        num_joints = n;
         joint_names.init(num_joints);
     }
 }
@@ -358,12 +471,11 @@ void  SkinJointData::init(int n)
 
 void  SkinJointData::free()
 {
-    for (int i=0; i<num_joints; i++) {
-        inverse_bind[i].free();
-        alt_inverse_bind[i].free();
-    }
-    freeNull(inverse_bind);
-    freeNull(alt_inverse_bind);
+    // AffineTrans のデストラクタは行列を解放しないので，先に free() する
+    if (inverse_bind!=NULL)     for (int i=0; i<num_joints; i++) inverse_bind[i].free();
+    if (alt_inverse_bind!=NULL) for (int i=0; i<num_joints; i++) alt_inverse_bind[i].free();
+    deleteArrayNull(inverse_bind);
+    deleteArrayNull(alt_inverse_bind);
     bind_shape.free();
     //
     joint_names.free_ptr();

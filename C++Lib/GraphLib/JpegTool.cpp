@@ -10,6 +10,7 @@ this software is based in part on the work of the Independent JPEG Group. http:/
 */
 
 #include "JpegTool.h"
+#include <setjmp.h>
 
 #ifdef ENABLE_JPEG
 
@@ -107,9 +108,19 @@ void   JPEGImage::set(int x, int y, int c)
 
 /**
 void   JPEGImage::getm(int x, int y, int c)
+
+x*y*c のグラフィックデータ領域を確保し，0 にする．既に持っているデータは解放しない．
 */
 void   JPEGImage::getm(int x, int y, int c)
 {
+    gp    = NULL;       // 既に持っているデータは解放しない (浅いコピーで共有している場合があるため)
+    image = NULL;
+
+    if (x<=0 || y<=0 || c<=0 || x>INT_MAX/y || x*y>INT_MAX/c) {
+        state = JBXL_GRAPH_IVDARG_ERROR;
+        return;
+    }
+
     image = (JSAMPARRAY)malloc(sizeof(JSAMPROW)*y);
     if (image==NULL) {
         state = JBXL_GRAPH_MEMORY_ERROR;
@@ -152,6 +163,11 @@ JPEGImage  jbxl::readJPEGFile(const char* fname)
     JPEGImage jp;
     FILE*  fp;
 
+    if (fname==NULL) {
+        jp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return jp;
+    }
+
     fp = fopen(fname, "rb");
     if (fp==NULL) {
         jp.gp    = NULL;
@@ -166,59 +182,103 @@ JPEGImage  jbxl::readJPEGFile(const char* fname)
 }
 
 
-/**
-JPEGImage  jbxl::readJPEGData(FILE* fp)
+// libjpeg のエラーを longjmp で呼び出し元へ戻す（既定の処理はプロセスを exit() する）．
+typedef struct {
+    struct jpeg_error_mgr base;
+    jmp_buf failure;
+} _JPEGErrorMgr;
 
-JPEGファイルを読み込んで，JPEGImage構造体へデータを格納する．
 
-@param  fp  読み込むファイルの記述子
-
-@return JPEGImage データ．gp==NULL の場合，@b state に情報が入る．
-@retval JBXL_GRAPH_OPFILE_ERROR @b state: ファイルオープンエラー
-@retval JBXL_GRAPH_HEADER_ERROR @b state: 不正ファイル（JPEGファイルでない？）
-@retval JBXL_GRAPH_MEMORY_ERROR @b state: メモリエラー
-*/
-JPEGImage  jbxl::readJPEGData(FILE* fp)
+static void  _jpeg_error_jump(j_common_ptr codec)
 {
-    JPEGImage jp;
-    int    xs, ys, col;
+    _JPEGErrorMgr* err = (_JPEGErrorMgr*)codec->err;
+    longjmp(err->failure, 1);
+}
+
+
+// setjmp を使うので，この関数ではデストラクタを持つオブジェクトを作らない．jp は呼び出し側のもの．
+static int  _read_jpeg_data(FILE* fp, JPEGImage* jp)
+{
     struct jpeg_decompress_struct jdat;
-    struct jpeg_error_mgr         jerr;
+    _JPEGErrorMgr jerr;
 
-    fseek(fp, 0, 0);
-    jp.init();
-    jdat.err = jpeg_std_error(&jerr);
+    memset(&jdat, 0, sizeof(jdat));
+    jdat.err = jpeg_std_error(&jerr.base);
+    jerr.base.error_exit = _jpeg_error_jump;
+    if (setjmp(jerr.failure)) {
+        jpeg_destroy_decompress(&jdat);
+        jp->free();
+        return JBXL_GRAPH_HEADER_ERROR;
+    }
+
     jpeg_create_decompress(&jdat);
-
-    // エラーハンドラー
-/*  jdat.client_data = "Client Data";
-    jerr.error_exit  = jpeg_error_exit;
-    jerr.output_message = ptint_message;
-*/
     jpeg_stdio_src(&jdat, fp);
     jpeg_read_header(&jdat, TRUE);
     jpeg_start_decompress(&jdat);
 
-    xs  = jdat.output_width;
-    ys  = jdat.output_height;
-    col = jdat.output_components;
-    if (xs<=0 || ys<=0 || col<=0) {
+    if (jdat.output_width==0 || jdat.output_height==0 || jdat.output_width>INT_MAX || jdat.output_height>INT_MAX) {
         jpeg_destroy_decompress(&jdat);
-        fclose(fp);
-        jp.state = JBXL_GRAPH_HEADER_ERROR;
-        return jp;
+        return JBXL_GRAPH_HEADER_ERROR;
+    }
+    // JPEGImage は 1成分（グレー）か 3成分（RGB）だけを扱う．CMYK などは読まない．
+    int col = jdat.output_components;
+    if (col!=1 && col!=3) {
+        jpeg_destroy_decompress(&jdat);
+        return JBXL_GRAPH_IVDCOLOR_ERROR;
     }
 
-    jp.set(xs, ys, col);
-    if (jp.state) return jp;
+    jp->set((int)jdat.output_width, (int)jdat.output_height, col);
+    if (jp->gp==NULL || jp->image==NULL) {
+        int err = jp->state!=0 ? jp->state : JBXL_GRAPH_MEMORY_ERROR;
+        jpeg_destroy_decompress(&jdat);
+        return err;
+    }
 
-    int rmn = jdat.output_height;
-    while(rmn>0) {
-        jpeg_read_scanlines(&jdat, jp.image+jdat.output_scanline, rmn);
-        rmn = jdat.output_height - jdat.output_scanline;
+    while (jdat.output_scanline<jdat.output_height) {
+        JDIMENSION rmn = jdat.output_height - jdat.output_scanline;
+        if (jpeg_read_scanlines(&jdat, jp->image+jdat.output_scanline, rmn)==0) {
+            _jpeg_error_jump((j_common_ptr)&jdat);
+        }
     }
     jpeg_finish_decompress (&jdat);
     jpeg_destroy_decompress(&jdat);
+
+    return 0;
+}
+
+
+/**
+JPEGImage  jbxl::readJPEGData(FILE* fp)
+
+JPEGファイルを読み込んで，JPEGImage構造体へデータを格納する．fp は閉じない．
+
+@param  fp  読み込むファイルの記述子
+
+@return JPEGImage データ．gp==NULL の場合，@b state に情報が入る．
+@retval JBXL_GRAPH_OPFILE_ERROR   @b state: ファイル記述子が NULL
+@retval JBXL_GRAPH_HEADER_ERROR   @b state: 不正ファイル（JPEGファイルでない？壊れている？）
+@retval JBXL_GRAPH_MEMORY_ERROR   @b state: メモリエラー
+@retval JBXL_GRAPH_IVDCOLOR_ERROR @b state: 1成分，3成分以外（CMYK など）
+@retval JBXL_FILE_READ_ERROR      @b state: 読み込み位置を先頭に戻せない
+*/
+JPEGImage  jbxl::readJPEGData(FILE* fp)
+{
+    JPEGImage jp;
+
+    if (fp==NULL) {
+        jp.state = JBXL_GRAPH_OPFILE_ERROR;
+        return jp;
+    }
+    if (fseek(fp, 0, SEEK_SET)!=0) {
+        jp.state = JBXL_FILE_READ_ERROR;
+        return jp;
+    }
+
+    int ret = _read_jpeg_data(fp, &jp);
+    if (ret!=0) {
+        jp.free();
+        jp.state = ret;
+    }
 
     return jp;
 }
@@ -240,13 +300,14 @@ jp の画像データを fnameに書き出す．
 @retval JBXL_GRAPH_NODATA_ERROR    jp にデータが無い
 @retval JBXL_GRAPH_IVDARG_ERROR    ファイル名が NULL
 @retval JBXL_GRAPH_IVDCOLOR_ERROR  サポート外のチャンネル数（現在の所チャンネル数は 1か 3のみをサポート）
+@retval JBXL_FILE_WRITE_ERROR      書き込みエラー
 */
 int  jbxl::writeJPEGFile(const char* fname, JPEGImage* jp, int qulty)
 {
     FILE*  fp;
     int    ret;
 
-    if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (fname==NULL || jp==NULL) return JBXL_GRAPH_IVDARG_ERROR;
     if (jp->col!=1 && jp->col!=3) return JBXL_GRAPH_IVDCOLOR_ERROR;
     if (jp->gp==NULL || jp->image==NULL) return JBXL_GRAPH_NODATA_ERROR;
 
@@ -256,9 +317,46 @@ int  jbxl::writeJPEGFile(const char* fname, JPEGImage* jp, int qulty)
     }
 
     ret = writeJPEGData(fp, jp, qulty);
-    fclose(fp); 
+    if (fclose(fp)!=0 && ret==0) ret = JBXL_FILE_WRITE_ERROR;
 
     return ret;
+}
+
+
+// setjmp を使うので，この関数ではデストラクタを持つオブジェクトを作らない．
+static int  _write_jpeg_data(FILE* fp, JPEGImage* jp, int qulty)
+{
+    struct jpeg_compress_struct jdat;
+    _JPEGErrorMgr jerr;
+
+    memset(&jdat, 0, sizeof(jdat));
+    jdat.err = jpeg_std_error(&jerr.base);
+    jerr.base.error_exit = _jpeg_error_jump;
+    if (setjmp(jerr.failure)) {
+        jpeg_destroy_compress(&jdat);
+        return JBXL_FILE_WRITE_ERROR;
+    }
+
+    jpeg_create_compress(&jdat);
+    jpeg_stdio_dest(&jdat, fp);
+
+    jdat.image_width      = jp->xs;
+    jdat.image_height     = jp->ys;
+    jdat.input_components = jp->col;
+    if (jp->col==1) jdat.in_color_space = JCS_GRAYSCALE;
+    else            jdat.in_color_space = JCS_RGB;
+
+    // jpeg_set_defaults() は品質を 75 に戻すので，品質はその後に設定する．
+    jpeg_set_defaults(&jdat);
+    jpeg_set_quality (&jdat, qulty, TRUE);
+
+    jpeg_start_compress (&jdat, TRUE);
+    jpeg_write_scanlines(&jdat, jp->image, jp->ys);
+    jpeg_finish_compress(&jdat);
+
+    jpeg_destroy_compress(&jdat);
+
+    return 0;
 }
 
 
@@ -277,46 +375,22 @@ jp の画像データを fpに書き出す．
 @retval JBXL_GRAPH_MEMORY_ERROR    メモリエラー
 @retval JBXL_GRAPH_NODATA_ERROR    jp にデータが無い
 @retval JBXL_GRAPH_IVDCOLOR_ERROR  サポート外のチャンネル数（現在の所チャンネル数は 1か 3のみをサポート）
+@retval JBXL_GRAPH_IVDARG_ERROR    jp が NULL
+@retval JBXL_FILE_WRITE_ERROR      書き込みエラー
 */
 int  jbxl::writeJPEGData(FILE* fp, JPEGImage* jp, int qulty)
 {
-    struct jpeg_compress_struct jdat;
-    struct jpeg_error_mgr       jerr;
-
     if (fp==NULL) return JBXL_GRAPH_OPFILE_ERROR;
+    if (jp==NULL) return JBXL_GRAPH_IVDARG_ERROR;
     if (jp->col!=1 && jp->col!=3) return JBXL_GRAPH_IVDCOLOR_ERROR;
-    if (jp->gp==NULL || jp->image==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (jp->gp==NULL || jp->image==NULL || jp->xs<=0 || jp->ys<=0) return JBXL_GRAPH_NODATA_ERROR;
 
     if (qulty>100)    qulty = 100;
     else if (qulty<0) qulty = 0;
 
-    jdat.err = jpeg_std_error(&jerr);
-    jpeg_create_compress(&jdat);
+    if (fseek(fp, 0, SEEK_SET)!=0) return JBXL_FILE_WRITE_ERROR;
 
-    // エラーハンドラ
-/*  jdat.client_data = "Client Data";
-    jerr.error_exit  = jpeg_error_exit;
-    jerr.output_message = ptint_message;
-*/
-    fseek(fp, 0, 0);
-    jpeg_stdio_dest(&jdat, fp);
-
-    jdat.image_width      = jp->xs;
-    jdat.image_height     = jp->ys;
-    jdat.input_components = jp->col;
-    if (jp->col==1) jdat.in_color_space = JCS_GRAYSCALE;
-    else            jdat.in_color_space = JCS_RGB;
-
-    jpeg_set_quality (&jdat, qulty, TRUE);
-    jpeg_set_defaults(&jdat);
-
-    jpeg_start_compress (&jdat, TRUE);
-    jpeg_write_scanlines(&jdat, jp->image, jp->ys);
-    jpeg_finish_compress(&jdat);
-
-    jpeg_destroy_compress(&jdat);
-
-    return 0;
+    return _write_jpeg_data(fp, jp, qulty);
 }
 
 
@@ -414,6 +488,12 @@ JPEGImage  jbxl::CmnHead2JPEGImage(CmnHead hd)
         return jp;
     }
     if (hd.depth!=8 && hd.depth!=16) {  // 24bit, 32bit は未サポート
+        jp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return jp;
+    }
+    // 画像データが lsize に収まっていること
+    if (hd.xsize<=0 || hd.ysize<=0 || hd.zsize<=0 ||
+        (long long)hd.xsize*hd.ysize*hd.zsize*(hd.depth/8)>(long long)hd.lsize) {
         jp.state = JBXL_GRAPH_IVDARG_ERROR;
         return jp;
     }

@@ -5,6 +5,12 @@
 @brief    メモリ管理機能付グラフィックデータ定義用ヘッダ  
 @file     ExGdata.h
 @author   Fumi.Iseki
+
+@deprecated
+ExMSGraph, ExCmnHead は非推奨．新しいコードでは使用しないこと．@n
+参照数による管理は，参照数変数の結合を呼び出し側が正しく行う前提で，代入の順序によっては管理機能が外れる (下記の説明を参照)．
+C++Lib の中では使用していない．公開ヘッダとして残しているだけで (Gdata.h には ExMSGraph から MSGraph への代入演算子がある)，
+削除や所有権の再設計は行っていない．
 */
 
 #include  "Gdata.h"
@@ -68,6 +74,8 @@ xpがメモリを持っていれば，msgはメモリ管理機能なしになる
 
 /**
 template <typename T=uWord> class ExMSGraph : public MSGraph<T>
+
+    @deprecated 非推奨 (ファイル先頭の説明を参照)．
 
     必ず参照数変数(refnoの実体)を指定すること．無くても動くかも知れないが，保証は無い．
 
@@ -360,6 +368,8 @@ template <typename T>  ExMSGraph<T> ExMSGraph<T>::operator= (MSGraph<T>& s)
 
 /**
 class  ExCmnHead : public CmnHead 
+
+@deprecated 非推奨 (ファイル先頭の説明を参照)．
 
 必ず参照数変数(refnoの実体)を指定すること．無くても動くかも知れないが，保証は無い．
 

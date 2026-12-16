@@ -133,9 +133,9 @@ void  MeshFacetNode::free(void)
 void  MeshFacetNode::free_value(void)
 {
     freeNull(data_index); 
-    freeNull(vertex_value); 
-    freeNull(normal_value); 
-    freeNull(texcrd_value); 
+    deleteArrayNull(vertex_value);      // new[] で確保している
+    deleteArrayNull(normal_value); 
+    deleteArrayNull(texcrd_value); 
     freeArrayParams<int>(weight_value, num_vertex); 
 
     data_index   = NULL;
@@ -157,7 +157,9 @@ void  MeshFacetNode::clear(void)
 bool  MeshFacetNode::getm(int vertex, int polygon, int vcount)
 
 必要なメモリを確保する．
-失敗，成功に係らず，以前のメモリは開放される．
+失敗，成功に係らず，以前のメモリは開放される (MeshFacetNode はデストラクタで解放するので，領域を所有している)．@n
+data_index は malloc，vertex_value, normal_value, texcrd_value, weight_value は new[] で確保する．
+vertex_value, normal_value は 0ベクトル (従来のゼロ埋めと同じく信頼度 0)，weight_value の各要素は空になる．
 
 @retval true  メモリの確保に成功．
 @retval false メモリの確保に失敗．
@@ -174,25 +176,31 @@ bool  MeshFacetNode::getm(int vertex, int polygon, int vcount)
     if (polygon>0) num_polygon = polygon;
     if (vcount >0) num_index   = num_polygon*vcount;
 
-    if (num_vertex<=0 || num_polygon<=0) return false;
+    if (num_vertex<=0 || num_polygon<=0 || num_index<=0) return false;
+    if ((size_t)num_index>SIZE_MAX/sizeof(int) || (size_t)num_vertex>SIZE_MAX/sizeof(Vector<double>) ||
+        (size_t)num_vertex>SIZE_MAX/sizeof(ArrayParam<int>)) return false;
     num_texcrd = num_vertex;
 
     data_index   = (int*)malloc(sizeof(int)*num_index);
-    vertex_value = (Vector<double>*) malloc(sizeof(Vector<double>)*num_vertex);
-    normal_value = (Vector<double>*) malloc(sizeof(Vector<double>)*num_vertex);
-    texcrd_value = (UVMap<double>*)  malloc(sizeof(UVMap<double>) *num_texcrd);
-    weight_value = (ArrayParam<int>*)malloc(sizeof(ArrayParam<int>)*num_vertex);     // option
+    vertex_value = newArray<Vector<double> >(num_vertex);
+    normal_value = newArray<Vector<double> >(num_vertex);
+    texcrd_value = newArray<UVMap<double> >(num_texcrd);
+    weight_value = newArray<ArrayParam<int> >(num_vertex);      // option．各要素は空 (size 0)
 
-    if (data_index==NULL || vertex_value==NULL || normal_value==NULL || texcrd_value==NULL) {
-        this->free();
+    if (data_index==NULL || vertex_value==NULL || normal_value==NULL || texcrd_value==NULL || weight_value==NULL) {
+        freeNull(data_index);
+        deleteArrayNull(vertex_value);
+        deleteArrayNull(normal_value);
+        deleteArrayNull(texcrd_value);
+        deleteArrayNull(weight_value);  // まだ中身は無いので，そのまま解放する
         return false;
     }
 
-    memset(data_index,   0, sizeof(int)*num_index);
-    memset(vertex_value, 0, sizeof(Vector<double>)*num_vertex);
-    memset(normal_value, 0, sizeof(Vector<double>)*num_vertex);
-    memset(texcrd_value, 0, sizeof(UVMap<double>) *num_texcrd);
-    memset(weight_value, 0, sizeof(ArrayParam<int>)*num_vertex);
+    memset(data_index, 0, sizeof(int)*num_index);
+    for (int i=0; i<num_vertex; i++) {
+        vertex_value[i].init(0.0);      // 従来のゼロ埋めと同じ値 (コンストラクタの既定は信頼度 1.0)
+        normal_value[i].init(0.0);
+    }
 
     return true;
 }
@@ -210,18 +218,24 @@ bool  MeshFacetNode::computeVertexDirect(ContourBaseData* facetdata)
 {
     if (facetdata==NULL) return false;
     if (facetdata->index==NULL || facetdata->vertex==NULL || facetdata->normal==NULL) return false;
+    if (facetdata->vcount<=0) return false;
 
     // num_data -> num_vertex, num_index/vcount -> num_polygon, num_index -> num_index
+    free_value();       // 古い weight は古い頂点数で解放する
     set(facetdata->num_data, facetdata->num_index/facetdata->vcount, facetdata->vcount);
     if (!getm()) return false;
 
-    for (int i=0; i<facetdata->num_index; i++) {
+    // num_index は vcount の倍数に切り捨てられている
+    for (int i=0; i<num_index; i++) {
         data_index[i]   = facetdata->index[i];
     }
     for (int i=0; i<num_vertex; i++) {
         vertex_value[i] = facetdata->vertex[i];
         normal_value[i] = facetdata->normal[i];
-        weight_value[i].dup(facetdata->weight[i]);
+        if (facetdata->weight!=NULL && !weight_value[i].dup(facetdata->weight[i], false)) {
+            free_value();       // 重みの確保に失敗
+            return false;
+        }
     }
     if (facetdata->texcrd!=NULL) {
         for (int i=0; i<num_texcrd; i++) {
@@ -263,6 +277,7 @@ bool  MeshFacetNode::computeVertexByBREP(ContourBaseData* facetdata)
     int vcount = facetdata->vcount;
 
     // メモリの確保
+    free_value();
     set((int)vnum, brep->facetno, vcount);
     if (!getm()) {
         ::free(vertex_data);
@@ -275,17 +290,22 @@ bool  MeshFacetNode::computeVertexByBREP(ContourBaseData* facetdata)
         vertex_value[i] = vertex_data[i]->point;
         normal_value[i] = vertex_data[i]->normal;
         texcrd_value[i] = vertex_data[i]->uvmap;
-        weight_value[i].dup(vertex_data[i]->weight);
+        if (!weight_value[i].dup(vertex_data[i]->weight, false)) {     // 重みの確保に失敗
+            free_value();
+            ::free(vertex_data);
+            freeBrepSolid(brep);
+            return false;
+        }
     }
 
     // Index
     int polyn = 0;
     BREP_CONTOUR_LIST::iterator icon;
-    for (icon=brep->contours.begin(); icon!=brep->contours.end(); icon++){
+    for (icon=brep->contours.begin(); icon!=brep->contours.end() && polyn<num_polygon; icon++){
         BREP_WING* wing = (*icon)->wing;
-        for (int i=0; i<vcount; i++) {
+        for (int i=0; i<vcount && wing!=NULL; i++) {
             BREP_VERTEX* vertex = wing->vertex;
-            if (vertex!=NULL) {
+            if (vertex!=NULL && vertex->index>=0 && vertex->index<num_vertex) {
                 data_index[polyn*vcount+i] = vertex->index;
             }
             wing = wing->next;
@@ -317,14 +337,17 @@ bool  MeshFacetNode::computeVertexDirect(Vector<double>* impvtx, Vector<double>*
 */
 bool  MeshFacetNode::computeVertexDirect(Vector<double>* impvtx, Vector<double>* impnrm, UVMap<double>* impmap, ArrayParam<int>* impwgt, int impnum, int vcount)
 {
-    if (impvtx==NULL || impnrm==NULL) return false;
+    if (impvtx==NULL || impnrm==NULL || vcount<=0) return false;
 
+    free_value();
     set(impnum, impnum/vcount, vcount);
     if (!getm()) return false;
 
     for (int i=0; i<num_vertex; i++) {
         vertex_value[i] = impvtx[i];
         normal_value[i] = impnrm[i];
+    }
+    for (int i=0; i<num_index; i++) {     // num_index は vcount の倍数に切り捨てられている
         data_index[i]   = i;
     }
     if (impmap!=NULL) {
@@ -334,7 +357,10 @@ bool  MeshFacetNode::computeVertexDirect(Vector<double>* impvtx, Vector<double>*
     }
     if (impwgt!=NULL) {
         for (int i=0; i<num_vertex; i++) {
-            weight_value[i].dup(impwgt[i]);
+            if (!weight_value[i].dup(impwgt[i], false)) {      // 重みの確保に失敗
+                free_value();
+                return false;
+            }
         }
     }
 
@@ -374,6 +400,7 @@ bool  MeshFacetNode::computeVertexByBREP(Vector<double>* impvtx, Vector<double>*
     }
 
     // メモリの確保
+    free_value();
     set((int)vnum, brep->facetno, vcount);
     if (!getm()) {
         ::free(vertex_data);
@@ -386,17 +413,22 @@ bool  MeshFacetNode::computeVertexByBREP(Vector<double>* impvtx, Vector<double>*
         vertex_value[i] = vertex_data[i]->point;
         normal_value[i] = vertex_data[i]->normal;
         texcrd_value[i] = vertex_data[i]->uvmap;
-        weight_value[i].dup(vertex_data[i]->weight);
+        if (!weight_value[i].dup(vertex_data[i]->weight, false)) {     // 重みの確保に失敗
+            free_value();
+            ::free(vertex_data);
+            freeBrepSolid(brep);
+            return false;
+        }
     }
 
     // Index
     int polyn = 0;
     BREP_CONTOUR_LIST::iterator icon;
-    for (icon=brep->contours.begin(); icon!=brep->contours.end(); icon++){
+    for (icon=brep->contours.begin(); icon!=brep->contours.end() && polyn<num_polygon; icon++){
         BREP_WING* wing = (*icon)->wing;
-        for (int i=0; i<vcount; i++) {
+        for (int i=0; i<vcount && wing!=NULL; i++) {
             BREP_VERTEX* vertex = wing->vertex;
-            if (vertex!=NULL) {
+            if (vertex!=NULL && vertex->index>=0 && vertex->index<num_vertex) {
                 data_index[polyn*vcount+i] = vertex->index;
             }
             wing = wing->next;
@@ -429,7 +461,7 @@ UVMap<double>*  MeshFacetNode::generatePlanarUVMap(Vector<double> scale, UVMap<d
 頂点データ(vertex_value, normal_value) がインポート済みでなければならない．@n
 
 @param  scale オブジェクトのサイズ
-@param  uvmap 生成したオブジェクトを格納する UVMapへのポインタ(サイズは num_texcrd). NULLの場合は領域を新たに確保する．
+@param  uvmap 生成したオブジェクトを格納する UVMapへのポインタ(サイズは num_texcrd). NULLの場合は領域を new[] で新たに確保する (delete[] で解放すること)．
 @return UVMap へのポインタ．サイズは num_texcrd. 失敗した場合は NULL
 
 @sa libopenmetaverse OpenMetaverse.Rendering.Meshmerizer:MeshmerizerR.cs
@@ -439,10 +471,8 @@ UVMap<double>*  MeshFacetNode::generatePlanarUVMap(Vector<double> scale, UVMap<d
     if (num_texcrd!=num_vertex) return NULL;
 
     if (uvmap==NULL) {
-        size_t len = num_texcrd*sizeof(UVMap<double>);
-        uvmap = (UVMap<double>*)malloc(len);
+        uvmap = newArray<UVMap<double> >(num_texcrd);      // 各要素は (0, 0)
         if (uvmap==NULL) return NULL;
-        memset(uvmap, 0, len);
     }
 
     for (int i=0; i<num_texcrd; i++) {

@@ -86,7 +86,7 @@ void  UDP::clear(void)
 
 void  UDP::close(void)
 {
-    if (_socket>0) socket_close(_socket);
+    if (_socket>=0) socket_close(_socket);
     clear();
     init();
 }
@@ -181,6 +181,7 @@ TCP_Socket::TCP_Socket(int socket)
 
 void  TCP_Socket::init(void)
 {
+    _socket = -1;
     errNum  = 0;
     errFlag = OFF;
 }
@@ -195,7 +196,7 @@ void  TCP_Socket::clear(void)
 
 void  TCP_Socket::close(void)
 {
-    if (_socket>0) socket_close(_socket);
+    if (_socket>=0) socket_close(_socket);
     clear();
     init();
 }
@@ -211,6 +212,11 @@ int   TCP_Socket::sendData(char* smsg, int size)
 {
     int cc;
 
+    if (smsg==NULL) {
+        errNum  = JBXL_ARGS_ERROR;
+        errFlag = ON;
+        return JBXL_ARGS_ERROR;
+    }
     if (size<=0) size = (int)strlen(smsg);
     cc = send(_socket, smsg, size, 0);
     if (cc<0) {
@@ -327,7 +333,7 @@ void  TCP_Server::clear(void)
 
 void  TCP_Server::close(void)
 {
-    if (_socket>0) socket_close(_socket);
+    if (_socket>=0) socket_close(_socket);
     clear();
     init();
 }
@@ -344,6 +350,11 @@ TCP_Socket*  TCP_Server::accept(void)
      struct sockaddr_in sv_addr;
      int cdlen = sizeof(sv_addr);
      int sofd  = accept_intr(_socket, (struct sockaddr*)&sv_addr, (socklen_t*)&cdlen);
+     if (sofd<0) {
+         errNum  = sofd;
+         errFlag = ON;
+         return NULL;
+     }
 
      TCP_Socket* tcp = new TCP_Socket(sofd);
      return tcp;

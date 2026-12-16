@@ -63,13 +63,19 @@ int  BrepSolidList::addSolid(MeshObjectData* mesh)
 
     MeshFacetNode* node = mesh->facet;
     while (node!=NULL) {
+        if (node->data_index==NULL || node->vertex_value==NULL || node->normal_value==NULL) {
+            node = node->next;
+            continue;
+        }
         //
         for (int num = 0; num < node->num_index - 2; num += 3) {
-            BREP_FACET* facet = new BREP_FACET(shell);
-            //
             int  idx0 = node->data_index[num];
             int  idx1 = node->data_index[num+1];
             int  idx2 = node->data_index[num+2];
+            if (idx0<0 || idx0>=node->num_vertex || idx1<0 || idx1>=node->num_vertex ||
+                idx2<0 || idx2>=node->num_vertex) continue;                            // 不正なインデックス
+
+            BREP_FACET* facet = new BREP_FACET(shell);
 
             vertex[0] = node->vertex_value[idx0];
             vertex[1] = node->vertex_value[idx1];
@@ -96,12 +102,13 @@ int  BrepSolidList::addSolid(MeshObjectData* mesh)
     if (mesh->affineTrans!=NULL) {
         long int  vnum;
         BREP_VERTEX** vertex_data = GetOctreeVertices(solid->octree, &vnum);
-
-        for (long int i=0; i<vnum; i++) {
-            vertex_data[i]->point  = mesh->affineTrans->execTrans (vertex_data[i]->point);
-            vertex_data[i]->normal = mesh->affineTrans->execRotation(vertex_data[i]->normal);
+        if (vertex_data!=NULL) {
+            for (long int i=0; i<vnum; i++) {
+                vertex_data[i]->point  = mesh->affineTrans->execTrans (vertex_data[i]->point);
+                vertex_data[i]->normal = mesh->affineTrans->execRotation(vertex_data[i]->normal);
+            }
+            ::free(vertex_data);
         }
-        ::free(vertex_data);
     }
 
     solid_list.push_back(solid);

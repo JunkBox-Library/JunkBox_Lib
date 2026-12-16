@@ -702,7 +702,7 @@ DllExport BREP_CONTOUR*  jbxl::CreateContourByVector(BREP_FACET* facet, Vector<d
             vertex[i]->uvmap  = uvmp[i];
         }
         if (wght!=NULL) {
-            vertex[i]->weight.dup(wght[i]);
+            vertex[i]->weight.dup(wght[i], false);     // 作成直後の頂点なので古い領域はない
         }
         vertex[i]->CloseData();
     }

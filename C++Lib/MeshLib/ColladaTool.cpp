@@ -266,10 +266,20 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
     addSimpleTechniqueAccessor(invbind_tag, _tochar(invbind_float_id.buf), num_joints, 16, "TRANSFORM", "float4x4");
 
     // source WEIGHT
-    int vec_len = sizeof(Vector<int>)*shelldata->ttl_vertex*num_joints;
-    Vector<int>* weight_index = (Vector<int>*)malloc(vec_len);
-    if (weight_index==NULL) return NULL;
-    memset(weight_index, 0, vec_len);
+    Vector<int>* weight_index = NULL;       // 各要素は (0, 0, 0) = データなし
+    if (shelldata->ttl_vertex>0 && num_joints>0 && shelldata->ttl_vertex<=INT_MAX/num_joints) {
+        weight_index = newArray<Vector<int> >(shelldata->ttl_vertex*num_joints);
+    }
+    if (weight_index==NULL) {
+        free_Buffer(&geometry_name);
+        free_Buffer(&randomstr);
+        free_Buffer(&controller_id);
+        free_Buffer(&joint_id);
+        free_Buffer(&joint_name_id);
+        free_Buffer(&invbind_id);
+        free_Buffer(&invbind_float_id);
+        return NULL;
+    }
     char* weight_id = addWeightSource(skin_tag, shelldata, weight_index, num_joints);
 
     // joints
@@ -333,6 +343,7 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
     free_Buffer(&invbind_id);
     free_Buffer(&invbind_float_id);
     if (weight_id!=NULL) ::free(weight_id);
+    delete[] weight_index;
 
     return _tochar(controller_id.buf);
 }
@@ -482,10 +493,9 @@ char*  ColladaXML::addTexcrdSource(tXML* tag, MeshObjectData* shelldata)
     if (add_xml_content_area(source_array_tag, shelldata->ttl_texcrd*10)) {
         MeshFacetNode* facet = shelldata->facet;
         while (facet!=NULL) {
-            size_t len = facet->num_texcrd*sizeof(UVMap<double>);
-            UVMap<double>* uvmap = (UVMap<double>*)malloc(len);
-            if (uvmap!=NULL) {
-                memcpy(uvmap, facet->texcrd_value, len);
+            UVMap<double>* uvmap = newArray<UVMap<double> >(facet->num_texcrd);
+            if (uvmap!=NULL && facet->texcrd_value!=NULL) {
+                for (int i=0; i<facet->num_texcrd; i++) uvmap[i] = facet->texcrd_value[i];
                 // PLANAR Texture
                 if (facet->material_param.mapping==MATERIAL_MAPPING_PLANAR) {
                     Vector<double> scale(1.0, 1.0, 1.0);
@@ -498,8 +508,8 @@ char*  ColladaXML::addTexcrdSource(tXML* tag, MeshObjectData* shelldata)
                     checkXml(append_xml_content_node(source_array_tag, dtostr(uvmap[i].u)));
                     checkXml(append_xml_content_node(source_array_tag, dtostr(uvmap[i].v)));
                 }
-                ::free(uvmap);
             }
+            deleteArrayNull(uvmap);
             facet = facet->next;
         }
     }
@@ -993,6 +1003,10 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
             const char* joint_name = (const char*)skin_joint->joint_names.get_value(jnt);
             if (joint_name!=NULL) {
                 int len = (int)strlen(joint_name);
+                if (len>LNAME-3) {      // '"' + 名前 + '"' + '\0' が buf に収まらない
+                    PRINT_MESG("ERROR: ColladaXML::addScene: Joint name (%s) is too long!\n", joint_name);
+                    continue;
+                }
                 memcpy(buf + 1, joint_name, len);
                 buf[len + 1] = '"';
                 buf[len + 2] = '\0';
@@ -1041,6 +1055,7 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
 
             Vector<double> shift = joint_trans.execRotationScale(pelvis);
             joint_trans.setShift(joint_trans.getShift() - shift);
+            affineSkeleton.free();
             affineSkeleton = affine * joint_trans;      // Joint -> Real の Affine変換
             setJointLocationMatrix();
             //
@@ -1290,7 +1305,11 @@ void  ColladaXML::deleteListJoints(tXML* top_tag, tList* joints_name)
     tList* lp = joints_name;
     while (lp!=NULL) {
         char* jname = (char*)lp->ldat.key.buf;
-        int len = (int)strlen(jname);
+        int len = jname!=NULL ? (int)strlen(jname) : 0;
+        if (len<=0 || len>LNAME-3) {    // '"' + 名前 + '"' + '\0' が buf に収まらない
+            lp = lp->next;
+            continue;
+        }
         memcpy(buf + 1, jname, len);
         buf[len + 1] = '"';
         buf[len + 2] = '\0';

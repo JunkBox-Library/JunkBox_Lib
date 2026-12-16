@@ -51,20 +51,24 @@ bool  TGAImage::isNull(void)
 
 /**
 void  TGAImage::clear(void) 
+
+全データを 0 にする．
 */
 void  TGAImage::clear(void) 
 {
-    if (gp!=NULL) memset(gp, 0, xs*ys*col);
+    if (gp!=NULL && length>0) memset(gp, 0, length);
     return;
 }
 
 
 /**
 void  TGAImage::fill(uByte v) 
+
+全データを v にする．RLE 圧縮済みのデータには使用しないこと．
 */
 void  TGAImage::fill(uByte v) 
 {
-    if (gp!=NULL) memset(gp, v, xs*ys*col);
+    if (gp!=NULL && length>0) memset(gp, v, length);
     return;
 }
 
@@ -85,6 +89,8 @@ void  TGAImage::free(void)
 
 /**
 void   TGAImage::setzero(int x, int y, int c) 
+
+x*y*c のグラフィックデータ領域を確保し，0 にする．失敗した場合は gp が NULL になる．
 */
 void   TGAImage::setzero(int x, int y, int c) 
 { 
@@ -94,9 +100,8 @@ void   TGAImage::setzero(int x, int y, int c)
     xs  = x;
     ys  = y;
     col = c;
+    length = x*y*c;
     state = 0;
-
-    memset(gp, 0, xs*ys*col);
 
     return;
 }
@@ -104,16 +109,27 @@ void   TGAImage::setzero(int x, int y, int c)
 
 /**
 void   TGAImage::getm(int x, int y, int c)
+
+x*y*c のグラフィックデータ領域を確保し，0 にする．@n
+既に持っているグラフィックデータは解放しない (浅いコピーで共有している場合があるため)．必要なら先に free() を呼ぶこと．@n
+大きさが不正な場合やメモリを確保できない場合は，gp が NULL になり state にエラーが入る．
 */
 void   TGAImage::getm(int x, int y, int c)
 {
-    gp = (uByte*)malloc(x*y*c);
+    gp = NULL;
+    length = 0;
+
+    if (x<=0 || y<=0 || c<=0 || x>INT_MAX/y || x*y>INT_MAX/c) {
+        state = JBXL_GRAPH_IVDARG_ERROR;
+        return;
+    }
+    gp = (uByte*)malloc((size_t)x*y*c);
     if (gp==NULL) {
         state = JBXL_GRAPH_MEMORY_ERROR;
         return;
     }
-    memset(gp, 0, x*y*c);
-    
+    memset(gp, 0, (size_t)x*y*c);
+
     return;
 }
 
@@ -129,14 +145,19 @@ TGAファイルを読み込んで，TGAImage構造体へデータを格納する
 @param  fname  読み込むファイル名
 
 @return TGAImage データ．gp==NULL の場合，@b state に情報が入る．
+@retval JBXL_GRAPH_IVDARG_ERROR @b state: ファイル名が NULL
 @retval JBXL_GRAPH_OPFILE_ERROR @b state: ファイルオープンエラー
-@retval JBXL_GRAPH_HEADER_ERROR @b state: 不正ファイル（TGAファイルでない？）
-@retval JBXL_GRAPH_MEMORY_ERROR @b state: メモリエラー
+@retval その他                  @b state: readTGAData() のエラー
 */
 TGAImage  jbxl::readTGAFile(const char* fname)
 {
     TGAImage tga;
     FILE*  fp;
+
+    if (fname==NULL) {
+        tga.state = JBXL_GRAPH_IVDARG_ERROR;
+        return tga;
+    }
 
     fp = fopen(fname, "rb");
     if (fp==NULL) {
@@ -152,33 +173,47 @@ TGAImage  jbxl::readTGAFile(const char* fname)
 }
 
 
+// エラーの場合は画像データを解放して，state にエラーコードを入れる．
+static TGAImage  _tga_read_error(TGAImage tga, int err)
+{
+    tga.free();
+    tga.state = err;
+    return tga;
+}
+
+
 /**
 TGAImage  jbxl::readTGAData(FILE* fp)
 
 TGAファイルを読み込んで，TGAImage構造体へデータを格納する．
-読み込んだデータは非圧縮状態．
+読み込んだデータは非圧縮状態．@n
+フッタ（TGA 2.0）が無いファイルも読み込める．その場合 ft は既定のフッタになる．
 
 @param  fp  読み込むファイルの記述子
 
 @return TGAImage データ．gp==NULL の場合，@b state に情報が入る．
-@retval JBXL_GRAPH_OPFILE_ERROR @b state: ファイルオープンエラー
-@retval JBXL_GRAPH_HEADER_ERROR @b state: 不正ファイル（TGAファイルでない？）
-@retval JBXL_GRAPH_MEMORY_ERROR @b state: メモリエラー
-@retval JBXL_GRAPH_IVDFMT_ERROR @b state: サポート外のデータ形式
+@retval JBXL_GRAPH_OPFILE_ERROR  @b state: ファイル記述子が NULL
+@retval JBXL_FILE_READ_ERROR     @b state: 読み込みエラー（ファイルが短い）
+@retval JBXL_GRAPH_HEADER_ERROR  @b state: 不正なヘッダ（画像の大きさ，色深度）
+@retval JBXL_GRAPH_MEMORY_ERROR  @b state: メモリエラー
+@retval JBXL_GRAPH_IVDFMT_ERROR  @b state: サポート外のデータ形式
+@retval JBXL_GRAPH_IVDDATA_ERROR @b state: RLE データが画像の大きさを越える
 */
 TGAImage  jbxl::readTGAData(FILE* fp)
 {
     TGAImage tga;
     int rle = FALSE;
 
-    fseek(fp, 0, 0);
-    tga.free();
+    if (fp==NULL) {
+        tga.state = JBXL_GRAPH_OPFILE_ERROR;
+        return tga;
+    }
+    if (fseek(fp, 0, SEEK_SET)!=0) return _tga_read_error(tga, JBXL_FILE_READ_ERROR);
 
     size_t ret = fread(&tga.hd, TGA_HEADER_SIZE, 1, fp);
-    if (ret<=0) {
+    if (ret!=1) {
         DEBUG_MODE PRINT_MESG("JBXL::readTGAData: ERROR: File read Error\n");
-        tga.state = JBXL_FILE_READ_ERROR;
-        return tga;
+        return _tga_read_error(tga, JBXL_FILE_READ_ERROR);
     }
 
     int kind = (int)tga.hd[2];
@@ -198,112 +233,108 @@ TGAImage  jbxl::readTGAData(FILE* fp)
     }
     else {
         DEBUG_MODE PRINT_MESG("JBXL::readTGAData: ERROR: no supported File Format (%d)\n", kind);
-        tga.state = JBXL_GRAPH_IVDFMT_ERROR;
-        return tga;
+        return _tga_read_error(tga, JBXL_GRAPH_IVDFMT_ERROR);
     }    
 
-    if (is_little_endian()) {
-        tga.xs = tga.hd[12] + tga.hd[13]*256;
-        tga.ys = tga.hd[14] + tga.hd[15]*256;
-    }
-    else {
-        tga.xs = tga.hd[12]*256 + tga.hd[13];
-        tga.ys = tga.hd[14]*256 + tga.hd[15];
-    }
+    // TGA の数値はホストに依らずリトルエンディアン
+    tga.xs = tga.hd[12] + tga.hd[13]*256;
+    tga.ys = tga.hd[14] + tga.hd[15]*256;
 
     uByte alpha = tga.hd[17] & 0x0f;        // αチャンネル
     if (alpha != 0x08 && alpha != 0x00) {
         DEBUG_MODE PRINT_MESG("JBXL::readTGAData: ERROR: unkonwn Alpha Channel (0x%02x)\n", alpha);
-        tga.state = JBXL_GRAPH_IVDFMT_ERROR;
-        return tga;
+        return _tga_read_error(tga, JBXL_GRAPH_IVDFMT_ERROR);
     }
     else if (alpha == 0x08) {
         tga.col++;
     }
     if (tga.col*8 != (int)tga.hd[16]) {
+        if (tga.hd[16]%8!=0 || tga.hd[16]<8 || tga.hd[16]>32) {
+            DEBUG_MODE PRINT_MESG("JBXL::readTGAData: ERROR: unsupported depth (%d)\n", (int)tga.hd[16]);
+            return _tga_read_error(tga, JBXL_GRAPH_HEADER_ERROR);
+        }
         tga.col = (int)tga.hd[16]/8;
         PRINT_MESG("JBXL::readTGAData: Warning: Not Match Color Num! set color num = %d\n", tga.col);
     }
+    if (tga.xs<=0 || tga.ys<=0) {
+        return _tga_read_error(tga, JBXL_GRAPH_HEADER_ERROR);
+    }
     PRINT_MESG("JBXL::readTGAData: TGA File (%d, %d, %d)\n", tga.xs, tga.ys, tga.col);
 
-    int datasize = tga.xs*tga.ys*tga.col;
+    int datasize = tga.xs*tga.ys*tga.col;   // 最大 65535*65535*4 なので，int を越えないか確認する
+    if ((long long)tga.xs*tga.ys*tga.col>INT_MAX) {
+        return _tga_read_error(tga, JBXL_GRAPH_HEADER_ERROR);
+    }
     tga.length = datasize;
 
     tga.gp = (uByte*)malloc(datasize);
     if (tga.gp==NULL) {
         PRINT_MESG("JBXL::readTGAData: ERROR: out of Memory!\n");
-        tga.state = JBXL_GRAPH_MEMORY_ERROR;
-        return tga;
+        return _tga_read_error(tga, JBXL_GRAPH_MEMORY_ERROR);
     }
     memset(tga.gp, 0, datasize);
 
-    fseek(fp, (int)tga.hd[0], SEEK_CUR);
+    // 画像 ID とカラーマップを読み飛ばす
+    long skip = (long)tga.hd[0];
+    if (tga.hd[1]!=0) {
+        long cmap_len = (long)tga.hd[5] + (long)tga.hd[6]*256;
+        skip += cmap_len*(((long)tga.hd[7]+7)/8);
+    }
+    if (skip>0 && fseek(fp, skip, SEEK_CUR)!=0) {
+        return _tga_read_error(tga, JBXL_FILE_READ_ERROR);
+    }
+
     if (rle) {
         // RLE
         int   size = 0;
         uByte chunk;
-        uByte buf[LBUF];
+        uByte buf[4];
 
-        while (size<datasize && !feof(fp)) {
+        while (size<datasize) {
             ret = fread(&chunk, 1, 1, fp);
-            if (ret<=0) {
+            if (ret!=1) {
                 DEBUG_MODE PRINT_MESG("JBXL::readTGAData: ERROR: File read Error\n");
-                tga.state = JBXL_FILE_READ_ERROR;
-                return tga;
+                return _tga_read_error(tga, JBXL_FILE_READ_ERROR);
             }
             int rep = (int)(chunk & 0x7f) + 1;
+            if (rep*tga.col > datasize-size) {
+                DEBUG_MODE PRINT_MESG("JBXL::readTGAData: ERROR: RLE data exceeds the image size.\n");
+                return _tga_read_error(tga, JBXL_GRAPH_IVDDATA_ERROR);
+            }
             if (chunk & 0x80) {
                 ret = fread(buf, tga.col, 1, fp);
-                if (ret<=0) {
-                    tga.state = JBXL_FILE_READ_ERROR;
-                    return tga;
+                if (ret!=1) {
+                    return _tga_read_error(tga, JBXL_FILE_READ_ERROR);
                 }
                 for (int j=0; j<rep; j++) {
                     for (int i=0; i<tga.col; i++) tga.gp[size++] = buf[i];
                 }
             }
             else {
-                if (tga.col*rep<LBUF) {
-                    ret = fread(buf, tga.col*rep, 1, fp);
-                    if (ret<=0) {
-                        tga.state = JBXL_FILE_READ_ERROR;
-                        return tga;
-                    }
-                    for (int i=0; i<tga.col*rep; i++) tga.gp[size++] = buf[i];
+                ret = fread(tga.gp + size, tga.col*rep, 1, fp);
+                if (ret!=1) {
+                    return _tga_read_error(tga, JBXL_FILE_READ_ERROR);
                 }
-                else {
-                    for (int j=0; j<rep; j++) {
-                        ret = fread(buf, tga.col, 1, fp);
-                        if (ret<=0) {
-                            tga.state = JBXL_FILE_READ_ERROR;
-                            return tga;
-                        }
-                        for (int i=0; i<tga.col; i++) tga.gp[size++] = buf[i];
-                    }
-                }
+                size += tga.col*rep;
             }
-        }
-        if (size!=datasize) {
-            DEBUG_MODE PRINT_MESG("JBXL::readTGAData: ERROR: unpack RLE failed. (%d != %d), format = %d\n", size, datasize, kind);
-            tga.state = JBXL_GRAPH_FILESZ_ERROR;
-            return tga;
         }
         tga.hd[2] &= ~0x08; //  非圧縮状態
     }
     else {
         ret = fread(tga.gp, datasize, 1, fp);
-        if (ret<=0) {
-            tga.state = JBXL_FILE_READ_ERROR;
-            return tga;
+        if (ret!=1) {
+            return _tga_read_error(tga, JBXL_FILE_READ_ERROR);
         }
     }
-    if (!feof(fp)) {
-        ret = fread(tga.ft, TGA_FOOTER_SIZE, 1, fp);
-        if (ret<=0) {
-            tga.state = JBXL_FILE_READ_ERROR;
-            return tga;
-        }
+
+    // フッタ (TGA 2.0) は，ファイルの最後にある場合だけ使う．
+    uByte ft[TGA_FOOTER_SIZE];
+    int   len = (int)strlen(TGA_FOOTER_STR) + 1;
+    if (fseek(fp, -TGA_FOOTER_SIZE, SEEK_END)==0 && fread(ft, TGA_FOOTER_SIZE, 1, fp)==1 &&
+        !memcmp(ft + TGA_FOOTER_SIZE - len, TGA_FOOTER_STR, len)) {
+        memcpy(tga.ft, ft, TGA_FOOTER_SIZE);
     }
+
     tga.state = 0;
     return tga;
 }
@@ -319,20 +350,19 @@ tga の画像データを fnameに書き出す．
 
 @retval 0                          正常終了
 @retval JBXL_GRAPH_OPFILE_ERROR    ファイルオープンエラー
-@retval JBXL_GRAPH_HEADER_ERROR    不正ファイル（TGAファイルでない？）
-@retval JBXL_GRAPH_MEMORY_ERROR    メモリエラー
 @retval JBXL_GRAPH_NODATA_ERROR    tga にデータが無い
 @retval JBXL_GRAPH_IVDARG_ERROR    ファイル名が NULL
 @retval JBXL_GRAPH_IVDCOLOR_ERROR  サポート外のチャンネル数
+@retval JBXL_FILE_WRITE_ERROR      書き込みエラー
 */
 int  jbxl::writeTGAFile(const char* fname, TGAImage* tga)
 {
     FILE*  fp;
     int    ret;
 
-    if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (fname==NULL || tga==NULL) return JBXL_GRAPH_IVDARG_ERROR;
     if (tga->col<=0 || tga->col>4) return JBXL_GRAPH_IVDCOLOR_ERROR;
-    if (tga->gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (tga->gp==NULL || tga->length<=0) return JBXL_GRAPH_NODATA_ERROR;
 
     fp = fopen(fname, "wb");
     if (fp==NULL) {
@@ -340,7 +370,7 @@ int  jbxl::writeTGAFile(const char* fname, TGAImage* tga)
     }
 
     ret = writeTGAData(fp, tga);
-    fclose(fp); 
+    if (fclose(fp)!=0 && ret==0) ret = JBXL_FILE_WRITE_ERROR;
 
     return ret;
 }
@@ -356,21 +386,21 @@ tga の画像データを fpに書き出す．
 
 @retval 0                          正常終了
 @retval JBXL_GRAPH_OPFILE_ERROR    ファイルオープンエラー
-@retval JBXL_GRAPH_HEADER_ERROR    不正ファイル（TGAファイルでない？）
-@retval JBXL_GRAPH_MEMORY_ERROR    メモリエラー
 @retval JBXL_GRAPH_NODATA_ERROR    tga にデータが無い
+@retval JBXL_GRAPH_IVDARG_ERROR    tga が NULL
 @retval JBXL_GRAPH_IVDCOLOR_ERROR  サポート外のチャンネル数
-@retval JBXL_GRAPH_IVDFMT_ERROR    サポート外のデータ形式
+@retval JBXL_FILE_WRITE_ERROR      書き込みエラー
 */
 int  jbxl::writeTGAData(FILE* fp, TGAImage* tga)
 {
     if (fp==NULL) return JBXL_GRAPH_OPFILE_ERROR;
+    if (tga==NULL) return JBXL_GRAPH_IVDARG_ERROR;
     if (tga->col<=0 || tga->col>4) return JBXL_GRAPH_IVDCOLOR_ERROR;
-    if (tga->gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (tga->gp==NULL || tga->length<=0) return JBXL_GRAPH_NODATA_ERROR;
 
-    fwrite(tga->hd, TGA_HEADER_SIZE, 1, fp);
-    fwrite(tga->gp, tga->length, 1, fp);
-    fwrite(tga->ft, TGA_FOOTER_SIZE, 1, fp);
+    if (fwrite(tga->hd, TGA_HEADER_SIZE, 1, fp)!=1) return JBXL_FILE_WRITE_ERROR;
+    if (fwrite(tga->gp, tga->length, 1, fp)!=1)     return JBXL_FILE_WRITE_ERROR;
+    if (fwrite(tga->ft, TGA_FOOTER_SIZE, 1, fp)!=1) return JBXL_FILE_WRITE_ERROR;
 
     return 0;
 }
@@ -379,7 +409,9 @@ int  jbxl::writeTGAData(FILE* fp, TGAImage* tga)
 /**
 int  jbxl::setupTGAData(TGAImage* tga, bool rle)
 
-TGAのヘッダを設定し直して，必要なら RLEを行う．
+TGAのヘッダを設定し直して，必要なら RLEを行う．@n
+RLE は 1行ごとに行い，圧縮後のサイズが元の 80%未満になる場合だけ，gp を圧縮データに置き換える．@n
+既に RLE 圧縮したデータには使用できない．
 
 @param  tga    TGAデータへのポインタ
 @param  rle    RLE（連長圧縮）を行うかどうか
@@ -389,25 +421,22 @@ TGAのヘッダを設定し直して，必要なら RLEを行う．
 */
 int  jbxl::setupTGAData(TGAImage* tga, bool rle)
 {
+    if (tga==NULL) return JBXL_GRAPH_IVDARG_ERROR;
     if (tga->col<=0 || tga->col>4) return JBXL_GRAPH_IVDCOLOR_ERROR;
+    if (tga->xs<=0 || tga->ys<=0 || tga->xs>65535 || tga->ys>65535) return JBXL_GRAPH_IVDARG_ERROR;
+    if ((long long)tga->xs*tga->ys*tga->col>INT_MAX) return JBXL_GRAPH_IVDARG_ERROR;
+    if (tga->gp!=NULL && (tga->hd[2] & 0x08)) return JBXL_GRAPH_IVDARG_ERROR;     // RLE 圧縮済み
 
     memset(tga->hd, 0, TGA_HEADER_SIZE);
     if      (tga->col==3 || tga->col==4) tga->hd[2] = 2;    // Full Color
     else if (tga->col==1 || tga->col==2) tga->hd[2] = 3;    // Gray Scale
     else return JBXL_GRAPH_IVDFMT_ERROR;
 
-    if (is_little_endian()) {
-        tga->hd[12] = (uByte)(tga->xs%256);
-        tga->hd[13] = (uByte)(tga->xs/256);
-        tga->hd[14] = (uByte)(tga->ys%256);
-        tga->hd[15] = (uByte)(tga->ys/256);
-    }
-    else {
-        tga->hd[12] = (uByte)(tga->xs/256);
-        tga->hd[13] = (uByte)(tga->xs%256);
-        tga->hd[14] = (uByte)(tga->ys/256);
-        tga->hd[15] = (uByte)(tga->ys%256);
-    }
+    // TGA の数値はホストに依らずリトルエンディアン
+    tga->hd[12] = (uByte)(tga->xs%256);
+    tga->hd[13] = (uByte)(tga->xs/256);
+    tga->hd[14] = (uByte)(tga->ys%256);
+    tga->hd[15] = (uByte)(tga->ys/256);
 
     tga->hd[16] = tga->col*8;                   // depth
     tga->hd[17] = 0x20;                         // 0x20: Y方向:Top->Down
@@ -419,76 +448,51 @@ int  jbxl::setupTGAData(TGAImage* tga, bool rle)
     tga->length = tga->xs*tga->ys*tga->col;     // データ（gp）長
 
     if (rle && tga->gp!=NULL) {
-        int len = tga->xs*tga->ys;
-        uByte* index = (uByte*)malloc(len);
-        if (index==NULL) return JBXL_GRAPH_MEMORY_ERROR;
-        memset(index, 0, len);
+        int    col = tga->col;
+        int    xs  = tga->xs;
+        size_t row_max = (size_t)xs*col + (size_t)(xs+127)/128;   // 1行の最大の圧縮後サイズ
+        size_t buf_len = row_max*tga->ys;
+        uByte* buf = (uByte*)malloc(buf_len);
+        if (buf==NULL) return JBXL_GRAPH_MEMORY_ERROR;
 
-        int idx = 0;
-        int p = 0;
-        while (p<len-1) {
-            if (!memcmp(tga->gp + p*tga->col, tga->gp + (p+1)*tga->col, tga->col)) {
-                index[idx]++;
-                if (index[idx]==127) {
-                    idx = p + 2;
-                    p++;
+        size_t j = 0;
+        for (int y=0; y<tga->ys; y++) {
+            uByte* row = tga->gp + (size_t)y*xs*col;
+            int x = 0;
+            while (x<xs) {
+                int run = 1;
+                while (x+run<xs && run<128 && !memcmp(row+x*col, row+(x+run)*col, col)) run++;
+                if (run>=2) {                   // 同じ画素の繰り返し
+                    buf[j++] = (uByte)(0x80 + run - 1);
+                    memcpy(buf+j, row+x*col, col);
+                    j += col;
+                    x += run;
+                }
+                else {                          // 繰り返しの無い画素の並び
+                    int start = x;
+                    int cnt   = 0;
+                    while (x<xs && cnt<128) {
+                        if (x+1<xs && !memcmp(row+x*col, row+(x+1)*col, col)) break;
+                        x++;
+                        cnt++;
+                    }
+                    buf[j++] = (uByte)(cnt - 1);
+                    memcpy(buf+j, row+start*col, (size_t)cnt*col);
+                    j += (size_t)cnt*col;
                 }
             }
-            else {
-                idx = p + 1;
-            }
-            p++;
         }
 
-        // 変換後のサイズを計算
-        int n = 0;
-        p = 0;
-        while (p < len-1) {
-            n += tga->col + 1;
-            if (index[p]!=0x00) p += index[p];
-            p++;
+        if ((double)j < tga->length*0.8) {
+            DEBUG_MODE PRINT_MESG("JBXL::setupTGAData: exec RLE (%d -> %d)\n", tga->length, (int)j);
+            tga->hd[2] |= 0x08;
+            tga->length = (int)j;
+            ::free(tga->gp);
+            tga->gp = buf;
         }
-
-        if ((float)n < len*tga->col*0.8f) {
-            DEBUG_MODE PRINT_MESG("JBXL::writeTGAData: exec RLE (%d -> %d)\n", len*tga->col, n);
-            uByte* buf = (uByte*)malloc(len*tga->col);
-            if (buf==NULL) {
-                ::free(index);
-                return JBXL_GRAPH_MEMORY_ERROR;
-            }
-            memset(buf, 0, len*tga->col);
-            //
-            int i = 0;
-            int j = 0;
-            while (i < len-1) {
-                if (index[i]!=0x00) {
-                    buf[j++] = 0x80 + index[i];
-                    memcpy(buf+j, tga->gp + i*tga->col, tga->col);
-                    j += tga->col;
-                    i += index[i];
-                }
-                else {
-                    buf[j++] = 0x00;
-                    memcpy(buf+j, tga->gp + i*tga->col, tga->col);
-                    j += tga->col;
-                }
-                i++;
-            }
-            //
-            if (j==n) {
-                tga->hd[2] |= 0x08;
-                tga->length = n;
-                ::free(tga->gp);
-                tga->gp = buf;
-            }
-            else {
-                DEBUG_MODE PRINT_MESG("JBXL::writeTGAData: Warning: missmatch RLE size (%d != %d)\n", j, n);
-                DEBUG_MODE PRINT_MESG("JBXL::writeTGAData: Warning: stop RLE!\n");
-                ::free(buf);
-            }
-            ::free(index);
+        else {
+            ::free(buf);
         }
     }
     return 0;
 }
-
