@@ -36,6 +36,7 @@ private:
 private:
     bool             _changed_matrix;
     bool             _changed_components;
+    bool             _matrix_no_scale;      // matrix は computeMatrix(false) で作られた (スケールを含まない)
 
 public:
     AffineTrans(void) { init();}
@@ -47,7 +48,7 @@ public:
     void   initComponents(void) { initScale(); initRotation(); initShift();}
 
     void   set(Vector<T> s, Quaternion<T> q, Vector<T> t) { scale = s; shift = t, rotate = q; computeMatrix();}
-    void   free(void) { initComponents(); matrix.free(); _changed_matrix = false; _changed_components = false;}
+    void   free(void) { initComponents(); matrix.free(); _changed_matrix = false; _changed_components = false; _matrix_no_scale = false;}
     void   clear(void){ initComponents(); matrix.clear(); _changed_matrix = false; computeMatrix();}
     void   dup(AffineTrans a);
     AffineTrans<T>  dup(void);
@@ -84,9 +85,9 @@ public:
     void   addScale(Vector<T> v) { addScale(v.x, v.y, v.z);}
     void   addRotation(Quaternion<T> q) { rotate = q*rotate; _changed_components = true;}
 
-    void   setMatrix(int i, int j, T v) { matrix.element(i, j) = v; _changed_matrix = true;}
+    void   setMatrix(int i, int j, T v) { matrix.element(i, j) = v; _changed_matrix = true; _matrix_no_scale = false;}
     T      getMatrix(int i, int j) { return matrix.element(i, j);}
-    void   element(int i, int j, T v) { matrix.element(i, j) = v; _changed_matrix = true;}
+    void   element(int i, int j, T v) { matrix.element(i, j) = v; _changed_matrix = true; _matrix_no_scale = false;}
     T      element(int i, int j) { return matrix.element(i, j);}
 
     T      getShiftX(void)   { return shift.x;}
@@ -364,6 +365,7 @@ template <typename T> void   AffineTrans<T>::computeMatrix(bool with_scale)
 
     _changed_matrix     = false;
     _changed_components = false;
+    _matrix_no_scale    = !with_scale;
     return;
 }
 
@@ -403,6 +405,7 @@ template <typename T> void   AffineTrans<T>::computeComponents(void)
 
     _changed_matrix     = false;
     _changed_components = false;
+    _matrix_no_scale    = false;
     return;
 }
 
@@ -410,7 +413,9 @@ template <typename T> void   AffineTrans<T>::computeComponents(void)
 // 変換行列を用いて，ベクトルを変換する．
 template <typename T> Vector<T>  AffineTrans<T>::execMatrixTrans(Vector<T> v)
 {
-    if (need_compute_matrix()) computeMatrix(true);
+    // コンポーネントが変更されている場合と，行列がスケールなし (computeMatrix(false)) で作られている場合は，
+    // スケールを含めて計算し直す．行列を直接設定した場合 (_changed_matrix) はその行列を使う．
+    if (need_compute_matrix() || (_matrix_no_scale && !_changed_matrix)) computeMatrix(true);
 
     Matrix<T> mv(1, 4);
     mv.mx[0] = v.x;

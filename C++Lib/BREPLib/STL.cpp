@@ -71,6 +71,7 @@ static STLData* readAsciiSTL(FILE* fp, long int* fno)
     size_t capacity = 0;
     const size_t maxCount = Min(SIZE_MAX/sizeof(STLData), (uint64_t)LONG_MAX);
     int vertices = -1;
+    bool ended = false;         // 最後の facet の後に endsolid がある (途中までのファイルを検出する)
     char line[LBUF];
 
     char* readLine;
@@ -79,7 +80,8 @@ static STLData* readAsciiSTL(FILE* fp, long int* fno)
         if (strchr(line, '\n')==NULL && !feof(fp)) break;
 
         if (takeSTLWord(text, "facet")) {
-            if ((vertices>=0 && vertices!=3) || !takeSTLWord(text, "normal")) break;
+            if (vertices>=0 || !takeSTLWord(text, "normal")) break;     // 前の facet に endfacet が無い
+            ended = false;
             STLData facet = {};
             if (!readSTLVector(text, facet.vect) || count==maxCount) break;
 
@@ -103,9 +105,18 @@ static STLData* readAsciiSTL(FILE* fp, long int* fno)
             if (vertices!=3) break;
             vertices = -1;
         }
+        else if (takeSTLWord(text, "endsolid")) {
+            if (vertices>=0) break;     // facet の途中
+            ended = true;
+        }
+        else if (takeSTLWord(text, "solid")) {
+            if (vertices>=0) break;     // facet の途中
+            ended = false;              // 次の solid が始まった．この solid の endsolid が必要
+        }
     }
 
-    if (readLine==NULL && feof(fp) && !ferror(fp) && count>0 && (vertices==-1 || vertices==3)) {
+    // 全ての facet が endfacet で閉じられ，最後に endsolid があること
+    if (readLine==NULL && feof(fp) && !ferror(fp) && count>0 && vertices==-1 && ended) {
         *fno = (long int)count;
         return data;
     }
@@ -144,7 +155,8 @@ static STLData* readBinarySTL(FILE* fp, uint32_t count, long int* fno)
 STLData*  jbxl::readSTLFile(char* fname, long int* fno)
 
 STLファイルを読み込む．バイナリのファイル長が面数と一致するかどうかで形式を判別する．
-成功時に面数を fno に設定する．エラー時は NULL を返し，fno を 0 にする．
+成功時に面数を fno に設定する．エラー時は NULL を返し，fno を 0 にする．@n
+アスキー形式では，全ての facet が endfacet で閉じられ，最後の solid が endsolid で閉じられていることを確認する (途中までのファイルはエラー)．
 */
 DllExport STLData*  jbxl::readSTLFile(char* fname, long int* fno)
 {
@@ -243,6 +255,8 @@ DllExport STLData*  jbxl::readSTLFileB(char* fname, long int* fno)
 int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
 
 BREP_SOLID のデータをアスキー形式の STLファイルとして書き込む
+@return 書き込んだ面の数．
+@retval -1 ファイルを開けない，または書き込み・クローズに失敗した (ファイルは途中まで書かれている場合がある)．
 */
 DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
 {
@@ -273,8 +287,14 @@ DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
         nn++;
     }
     fprintf(fp, "endsolid %s\n", fname);
-    fclose(fp);
 
+    // 書き込みの失敗 (fprintf はエラー指示子を設定する) とクローズの失敗を確認する
+    bool ok = !ferror(fp);
+    if (fclose(fp)!=0) ok = false;
+    if (!ok) {
+        PRINT_MESG("JBXL::writeSTLFileA: ERROR: Solid file write Error! (%s)\n", fname);
+        return -1;
+    }
     return nn;
 }
 
@@ -351,13 +371,15 @@ DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
 DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID_LIST solid_list)
 
 BREP_SOLID のデータをアスキー形式の STLファイルとして書き込む
+@return 書き込んだ面の数．
+@retval -1 ファイルを開けない，または書き込み・クローズに失敗した (ファイルは途中まで書かれている場合がある)．
 */
 DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID_LIST solid_list)
 {
     FILE* fp;
     int   nn = 0;
 
-    fp = fopen(fname, "wa");
+    fp = fopen(fname, "w");
     if (fp==NULL) {
         PRINT_MESG("JBXL::writeSTLFileA: ERROR: Solid list file open Error! (%s)\n", fname);
         return -1;
@@ -385,8 +407,14 @@ DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID_LIST solid_list)
         }
     }
     fprintf(fp, "endsolid %s\n", fname);
-    fclose(fp);
 
+    // 書き込みの失敗 (fprintf はエラー指示子を設定する) とクローズの失敗を確認する
+    bool ok = !ferror(fp);
+    if (fclose(fp)!=0) ok = false;
+    if (!ok) {
+        PRINT_MESG("JBXL::writeSTLFileA: ERROR: Solid list file write Error! (%s)\n", fname);
+        return -1;
+    }
     return nn;
 }
 
