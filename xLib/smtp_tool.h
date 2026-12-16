@@ -16,6 +16,7 @@ char*  get_smtp_mailbox(char* mesg);
 int    is_smtp_onecommand(char* mesg, char* com);
 
 int    smtp_check_dot(char* mesg); 
+int    smtp_check_dot_r(char* mesg, int* state);
 
 
 #endif

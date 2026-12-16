@@ -74,12 +74,25 @@ int  send_http_header(int sofd, tList* pp, int mode)
 }
 
 
+/**
+Buffer  rebuild_http_Buffer(tList* pl, Buffer* buf)
+
+ヘッダリスト pl とコンテンツ buf から，送信用の HTTPメッセージを組み立てる．
+Content-Length ヘッダがあれば，その値を buf のサイズに書き換える（plを変更する）．
+
+@param  pl   ヘッダのリスト．NULLの場合は bufのコピーを返す．
+@param  buf  コンテンツ．NULL または buf->bufが NULLの場合はヘッダだけを組み立てる．
+
+@return HTTPメッセージ．要 free_Buffer()．
+        失敗した場合は buf==NULL．メモリ不足の場合は state==JBXL_MALLOC_ERROR
+*/
 Buffer  rebuild_http_Buffer(tList* pl, Buffer* buf)
 {
     Buffer rbd;
     int nobody = FALSE;
 
     if (pl==NULL) {
+        if (buf==NULL) return init_Buffer();
         rbd = dup_Buffer(*buf);
         return rbd;
     }
@@ -89,8 +102,12 @@ Buffer  rebuild_http_Buffer(tList* pl, Buffer* buf)
         // Content-Length の書き換え
         tList* pp = pl;
         while(pp!=NULL) {
-            if (!strcasecmp((const char*)(pp->ldat.key.buf), "Content-Length")) {
-                copy_i2Buffer(buf->vldsz, &(pp->ldat.val));
+            if (pp->ldat.key.buf!=NULL && !strcasecmp((const char*)(pp->ldat.key.buf), "Content-Length")) {
+                if (copy_i2Buffer(buf->vldsz, &(pp->ldat.val))<0) {
+                    rbd = init_Buffer();
+                    rbd.state = JBXL_MALLOC_ERROR;
+                    return rbd;
+                }
                 break;
             }
             pp = pp->next;
@@ -98,7 +115,10 @@ Buffer  rebuild_http_Buffer(tList* pl, Buffer* buf)
     }
 
     rbd = restore_protocol_header(pl, (char*)": ", OFF, NULL);
-    if (!nobody) cat_Buffer(buf, &rbd);
+    if (!nobody && rbd.buf!=NULL && cat_Buffer(buf, &rbd)<0) {
+        free_Buffer(&rbd);
+        rbd.state = JBXL_MALLOC_ERROR;
+    }
 
     return rbd;
 }
@@ -308,6 +328,11 @@ int  recv_http_header(int sofd, tList** pl, int* len, int tm, FILE* fp, int* sta
             if (cc>0) {
                 if (fp!=NULL) fwrite(mbuf.buf, cc, 1, fp);
                 lp = get_protocol_header_list_seq(lp, mbuf, ':', TRUE, TRUE);
+                if (lp==NULL) {                     // メモリ不足
+                    cc = JBXL_MALLOC_ERROR;
+                    connect = FALSE;
+                    break;
+                }
                 sz += cc;
                 /*
                 if (sz==cc) {       // is HTTP ?
@@ -394,7 +419,8 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @param[out]     state  サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
-@retval 0未満   エラー
+@retval 0未満   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足．
+                メモリ不足の場合は，受信したデータを失って通信を続けられないので，*stateを FALSE にする．
 */
 int  recv_http_content(int sofd, Buffer* buf, int len, int tm, FILE* fp, int* state)
 {
@@ -402,18 +428,30 @@ int  recv_http_content(int sofd, Buffer* buf, int len, int tm, FILE* fp, int* st
     Buffer rcv;
 
     if (state!=NULL) *state = TRUE;
+    if (buf==NULL) {
+        if (state!=NULL) *state = FALSE;
+        return JBXL_ARGS_ERROR;
+    }
 
-    sz = buf->vldsz;
+    sz = buf->vldsz>0 ? buf->vldsz : 0;
     if (sz>0 && fp!=NULL) fwrite(buf->buf, sz, 1, fp);
 
     // コンテンツの残りを受信
     rcv = make_Buffer(RECVBUFSZ);
+    if (rcv.buf==NULL) {
+        if (state!=NULL) *state = FALSE;
+        return JBXL_MALLOC_ERROR;
+    }
     while(sz<len) {
         //
         cc = tcp_recv_Buffer_wait(sofd, &rcv, tm);
         if (cc>0) {
             if (fp!=NULL) fwrite(rcv.buf, cc, 1, fp);
-            cat_Buffer(&rcv, buf);
+            if (cat_Buffer(&rcv, buf)<0) {
+                if (state!=NULL) *state = FALSE;
+                sz = JBXL_MALLOC_ERROR;
+                break;
+            }
             sz += cc;
         }
         else {
@@ -469,15 +507,18 @@ chunk の残りのデータを読み込む．次の chunkのデータも読み�
 @param          tm      タイムアウト秒数．
 
 @retval 1以上   読み込んだコンテンツのサイズ(Byte)．recv_http_header()で受信したコンテンツ部分を含む．
-@retval 0以下   エラー
+@retval 0以下   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足．
+                既に chnksz 以上のデータがある場合も 0 を返す．
 */
 int  recv_http_chunked_remain(int sofd, Buffer* buf, int chnksz, int tm)
 {
     int cc = 0;
-    int sz = buf->vldsz;
+    if (buf==NULL) return JBXL_ARGS_ERROR;
+    int sz = buf->vldsz>0 ? buf->vldsz : 0;
     if (chnksz<=sz) return 0;
 
     Buffer rcv = make_Buffer(RECVBUFSZ);
+    if (rcv.buf==NULL) return JBXL_MALLOC_ERROR;
 
     while (chnksz>sz) {
         //memset(rcv.buf, 0, cc);
@@ -486,7 +527,10 @@ int  recv_http_chunked_remain(int sofd, Buffer* buf, int chnksz, int tm)
             sz = cc;
             break;
         }
-        cat_Buffer(&rcv, buf);
+        if (cat_Buffer(&rcv, buf)<0) {
+            sz = JBXL_MALLOC_ERROR;
+            break;
+        }
         sz += cc;
     }
 
@@ -509,21 +553,27 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @param          fp     受信したコンテンツを保存するファイルディスクリプタ．NULLなら保存しない．
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
-@retval 0未満   エラー
+@retval 0未満   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足，
+                JBXL_NET_RECV_TIMEOUT: タイムアウト．
 */
 int  recv_http_closed(int sofd, Buffer* buf, int tm, FILE* fp)
 {
     int cc, sz, tout;
     Buffer rcv;
 
-    sz = buf->vldsz;
+    if (buf==NULL) return JBXL_ARGS_ERROR;
+    sz = buf->vldsz>0 ? buf->vldsz : 0;
 
     rcv = make_Buffer(RECVBUFSZ);
+    if (rcv.buf==NULL) return JBXL_MALLOC_ERROR;
     while ((tout=recv_wait(sofd, tm))){
         cc = tcp_recv_Buffer(sofd, &rcv);
         if (cc>0) {
             if (fp!=NULL) fwrite(rcv.buf, cc, 1, fp);
-            cat_Buffer(&rcv, buf);
+            if (cat_Buffer(&rcv, buf)<0) {
+                free_Buffer(&rcv);
+                return JBXL_MALLOC_ERROR;
+            }
             sz += cc;
         }
         else {
@@ -558,6 +608,9 @@ bufのバッファ領域は予め確保されていること．
 @retval JBXL_NET_RECV_ERROR   受信エラー
 @retval JBXL_ARGS_ERROR        buf エラー
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウトした．
+@retval JBXL_MALLOC_ERROR      メモリ不足
+
+HTTPでないデータを受信した場合は，そのデータを bufに入れて，そのサイズを返す．
 */
 int  recv_http_Buffer(int sofd, tList** pl, Buffer* buf, int tsecond, int* hdonly, int* state, int nochunk)
 {
@@ -587,12 +640,18 @@ int  recv_http_Buffer(int sofd, tList** pl, Buffer* buf, int tsecond, int* hdonl
     if (cnt.buf!=NULL) {
         cc = cnt.vldsz;
         hs = hs - cc;
-        copy_Buffer(&cnt, buf);
+        int ret = copy_Buffer(&cnt, buf);
         free_Buffer(&cnt);
+        if (ret<0) {
+            del_tList(&lp);
+            if (state!=NULL) *state = FALSE;
+            return JBXL_MALLOC_ERROR;
+        }
     }
 
     if (lp!=NULL && lp->ldat.id==HTTP_UNKNOWN_METHOD) {             // not HTTP
-        *pl = lp;
+        if (pl!=NULL) *pl = lp;
+        else del_tList(&lp);
         return cc;
     }
 
@@ -648,6 +707,13 @@ HTTPメッセージを受信して，コンテンツをファイルに保存す�
 @retval  0      正常切断
 @retval  JBXL_NET_RECV_ERROR    受信エラー
 @retval  JBXL_NET_RECV_TIMEOUT  タイムアウトした．
+@retval  JBXL_MALLOC_ERROR      メモリ不足
+@retval  JBXL_FILE_OPEN_ERROR   ファイル fname を作成できない．
+@retval  JBXL_FILE_WRITE_ERROR  ファイル fname への書き込みに失敗した．
+@retval  その他の負数           gzipの展開（gz_decode_file_replace()）に失敗した．
+
+fname が NULLの場合，コンテンツは保存しない（受信して捨てる）．
+エラーの場合も *pl には受信したヘッダが入っていることがある．
 */
 int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, int tsecond, int* hdonly, int* state)
 {
@@ -670,6 +736,10 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
 
     // ヘッダ中に紛れ込んだコンテンツの取り出し
     buf = make_Buffer(RECVBUFSZ);
+    if (buf.buf==NULL) {
+        if (state!=NULL) *state = FALSE;
+        return JBXL_MALLOC_ERROR;
+    }
     cnt = search_protocol_header(*pl, (char*)HDLIST_CONTENTS_KEY, 1);
     if (cnt.buf!=NULL) {
         /*DEBUG_MODE {
@@ -682,8 +752,13 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
         }*/
         cc = cnt.vldsz;
         hs = hs - cc;
-        copy_Buffer(&cnt, &buf);
+        int ret = copy_Buffer(&cnt, &buf);
         free_Buffer(&cnt);
+        if (ret<0) {
+            free_Buffer(&buf);
+            if (state!=NULL) *state = FALSE;
+            return JBXL_MALLOC_ERROR;
+        }
     }
 
     // コンテンツの受信
@@ -702,10 +777,20 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
 
     if (cc>0) {
         // コンテンツをファイルへ保存
-        if (fname!=NULL) fp = fopen(fname, "wb");
-        if (fp!=NULL) {
-            fwrite(buf.buf, buf.vldsz, 1, fp);
-            fclose(fp);
+        if (fname!=NULL) {
+            fp = fopen(fname, "wb");
+            if (fp==NULL) {
+                free_Buffer(&buf);
+                if (state!=NULL) *state = connect;
+                return JBXL_FILE_OPEN_ERROR;
+            }
+            int werr = (buf.vldsz>0 && fwrite(buf.buf, buf.vldsz, 1, fp)!=1);
+            if (fclose(fp)!=0) werr = TRUE;
+            if (werr) {
+                free_Buffer(&buf);
+                if (state!=NULL) *state = connect;
+                return JBXL_FILE_WRITE_ERROR;
+            }
         }
         free_Buffer(&buf);
 
@@ -723,6 +808,11 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
                     #else
                         if (wdir==NULL) wdir = tmpd;
                         cc = gz_decode_file_replace(fname, wdir);
+                        if (cc<0) {
+                            free_Buffer(&buf);
+                            if (state!=NULL) *state = connect;
+                            return cc;
+                        }
                         delete_protocol_header(pl, (char*)"Content-Encoding", 0);
 
                         // for chunked
@@ -755,6 +845,7 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
         }
         cc = cc + hs;
     }
+    else free_Buffer(&buf);
 
     if (state!=NULL) *state = connect;
     return cc;
@@ -888,6 +979,7 @@ int  get_http_header_method(tList* pl)
 
     Buffer hbuf = search_protocol_header(pl, (char*)HDLIST_FIRST_LINE_KEY, 1);
     if (hbuf.buf!=NULL) ret = get_http_method((char*)hbuf.buf);
+    free_Buffer(&hbuf);
 
     return ret;
 }
@@ -904,9 +996,10 @@ void  set_http_host_header(tList* pl, char* hname, unsigned short hport)
     Buffer buf;
     char   num[LEN_INT];
     
-    if (pl==NULL) return;
+    if (pl==NULL || hname==NULL) return;
 
     buf = make_Buffer(LBUF);
+    if (buf.buf==NULL) return;
     snprintf(num, LEN_INT-1, "%d", hport);
     copy_s2Buffer(hname, &buf);
     cat_s2Buffer (":",   &buf);
@@ -922,7 +1015,7 @@ void  set_http_host_header(tList* pl, char* hname, unsigned short hport)
 /**
 void  dump_http_header(FILE* fp, tList* pp)
 
-HTTPのヘッダ(pp)の内容をダンプする．
+HTTPのヘッダ(pp)の内容をダンプする．キーや値が無いノードは (null) と表示する．
 */
 void  dump_http_header(FILE* fp, tList* pp)
 {
@@ -932,6 +1025,11 @@ void  dump_http_header(FILE* fp, tList* pp)
         int image = FALSE;
         while(pp!=NULL) {
             tList_data ld = pp->ldat;
+            if (ld.key.buf==NULL) ld.key.buf = (unsigned char*)"(null)";
+            if (ld.val.buf==NULL) {
+                ld.val.buf   = (unsigned char*)"(null)";
+                ld.val.vldsz = 0;
+            }
             if (!strcasecmp((const char*)ld.key.buf, "Content-Type")) {
                 if (!strncasecmp((const char*)ld.val.buf, "image", 5)) image = TRUE;
                 //else if (!strncasecmp((unsigned char*)ld.val.buf, "xxxx", 5)) image = TRUE;
@@ -1156,7 +1254,7 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
 接続はできる限りの範囲でしか維持しない．
 
 @param  bofd   ブラウザとの通信ソケット
-@param  myip   自分のIPアドレス．
+@param  myip   自分のIPアドレス．接続先がこのアドレスの場合は 127.0.0.1 に接続する．NULLの場合は置き換えない．
 @param  tmout  タイムアウト(sec)
 
 @attention
@@ -1211,7 +1309,7 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
         wofd = 0;
         if (server.buf!=NULL && sport!=0) {
             ipa = get_ipaddr_byname((char*)server.buf, AF_INET);
-            if (ipa!=NULL && !strcmp(ipa, myip)) {
+            if (ipa!=NULL && myip!=NULL && !strcmp(ipa, myip)) {
                 free_Buffer(&server);
                 server = make_Buffer_bystr("127.0.0.1");
             }
@@ -1325,7 +1423,7 @@ Buffer  http_proxy_header_analyze(tList* pl, Buffer* server, unsigned short* spo
 
     lst = strncasecmp_tList(pl, (char*)"Proxy-Connection", 0, 1);
     if (lst!=NULL) {
-        if (!strcasecmp((char*)(lst->ldat.val.buf), "keep-alive")) *keep = TRUE;
+        if (lst->ldat.val.buf!=NULL && !strcasecmp((char*)(lst->ldat.val.buf), "keep-alive")) *keep = TRUE;
         del_tList_node(&lst);
     }
 
@@ -1520,6 +1618,13 @@ int  tcp_relay(int sofd, int cofd, int tm)
 }
 
 
+/**
+int  get_http_status_num(tList* pl)
+
+HTTPレスポンスの一行目からステータス番号を得る．
+
+@return ステータス番号．レスポンスでない場合，または番号が無い場合は 0
+*/
 int  get_http_status_num(tList* pl)
 {
     int pnum = 0;
@@ -1540,6 +1645,14 @@ int  get_http_status_num(tList* pl)
 }
 
 
+/**
+float  get_http_version_num(tList* pl)
+
+HTTPメッセージの一行目から HTTPのバージョン番号を得る．
+レスポンスの場合は 1番目，リクエストの場合は 3番目の項目 (HTTP/x.y) を見る．
+
+@return バージョン番号．項目が無い場合，または HTTP/ で始まらない場合は 0.0
+*/
 float  get_http_version_num(tList* pl)
 {
     float ver = 0.0;
@@ -1554,8 +1667,8 @@ float  get_http_version_num(tList* pl)
             }
         }
         else {
-            Buffer buf = cawk_Buffer(dat, ' ', 3);
-            if (!strncasecmp((const char*)buf.buf, "HTTP/", 5)) {
+            Buffer buf = cawk_Buffer(dat, ' ', 3);          // 項目が無い場合は buf.buf==NULL
+            if (buf.buf!=NULL && !strncasecmp((const char*)buf.buf, "HTTP/", 5)) {
                 Buffer num = cawk_Buffer(buf, ' ', 1);
                 if (num.buf!=NULL) {
                     ver = (float)atof((char*)&num.buf[5]);

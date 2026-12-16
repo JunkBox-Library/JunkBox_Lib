@@ -484,10 +484,16 @@ int  check_auth(Buffer ahost, int aport, Buffer userid, Buffer passwd, int chmod
         goto END;
     }
 
-    // 暗号化通信終了
-    // 注：現在のサーバは CRYPT RESET を受けても暗号化を止めないため，BYE も暗号化したまま送る．
-    if (cryptf) stop_CRYPT_transfer(sock, tm, &shdkey, cipher);
-    send_command_recv_ans(sock, (char*)"BYE", tm, key, cipher);
+    // 暗号化通信終了．サーバが CRYPT RESET を受け付けたら（OK），以後は平文で通信する．
+    {
+        Buffer*     bye_key    = key;               // cipher は後で解放するので，BYE 用に別の変数を使う
+        EVP_CIPHER* bye_cipher = cipher;
+        if (cryptf && stop_CRYPT_transfer(sock, tm, &shdkey, cipher)==0) {
+            bye_key    = NULL;
+            bye_cipher = NULL;
+        }
+        send_command_recv_ans(sock, (char*)"BYE", tm, bye_key, bye_cipher);
+    }
     DEBUG_MODE PRINT_MESG("CHECK_AUTH: auth server normally closed.\n");
 
 END:
@@ -584,12 +590,16 @@ int  start_CRYPT_transfer(int sock, int keyex, int cryptm, Buffer ipaddr, char* 
     cc = gen_CRYPT_SharedKey(keyex, spki, shdkey, (void*)dhkey);
 #ifdef ISNET_LEGACY_KEY
     // 2025年8月以前の JunkBox_Lib）との互換用．
-    if (cc) {
+    // 【安全でない】共有鍵を全ゼロに置き換え，MAC の無い旧形式で暗号化する（ssl_tool.h で SSL_LEGACY_EVP_FORMAT になる）．
+    // 旧版との相互運用に限り使い，通常のビルドや認証情報を保護する構成では定義しないこと．
+    // 旧版の gen_CRYPT_SharedKey() は共有鍵を計算できなくても TRUE を返していたので，cc によらず 0 の鍵にする．
+    {
         int sz = JBXL_DH_size(dhkey);
         if (shdkey->buf!=NULL) memset(shdkey->buf, 0, shdkey->bufsz);
         free_Buffer(shdkey);
         *shdkey = make_Buffer(sz);              // 0 で初期化
         shdkey->vldsz = sz;
+        cc = (shdkey->buf!=NULL);
     }
 #endif
     JBXL_DH_free(dhkey);
@@ -634,9 +644,10 @@ int  stop_CRYPT_transfer(int sock, int tm, Buffer* shdkey, EVP_CIPHER* cipher)
 
 サーバに暗号使用終了を伝える．
 
-@attention
-現在のサーバは CRYPT RESET を受けても暗号化を止めない．そのため，この関数の後も
-同じ shdkey, cipher で通信を続ける必要がある．
+サーバは CRYPT RESET に暗号化したまま OK を返し，その後は平文で通信する．
+この関数が 0 を返した場合は，以後 key, cipher に NULL を指定して（平文で）通信すること．
+0 以外の場合は，サーバは暗号化を続けているので，同じ shdkey, cipher で通信する．
+（以前の版のサーバは CRYPT RESET を受けても暗号化を止めなかった）
 
 @param  sock    サーバへのソケット
 @param  tm      タイムアウト時間(sec)

@@ -60,7 +60,7 @@ void  read_ldap_config(char* fn, JBXL_LDAP_Host* ldap_host, JBXL_LDAP_Dn* ldap_b
     Buffer uri = buffer_key_tList(lp, "uri", 1);
     if (uri.buf!=NULL) {
         decomp_url(uri, NULL, &protocol, &ldap_host->hostname, &ldap_host->port, NULL);
-        if (!strcmp((const char*)protocol.buf, "ldaps")) {
+        if (protocol.buf!=NULL && !strcmp((const char*)protocol.buf, "ldaps")) {
             ldap_host->useSSL = TRUE;
         }
         free_Buffer(&protocol);
@@ -225,11 +225,12 @@ LDAPを使用してユーザ認証を行う．@n
 @retval JBXL_LDAP_PASSWD_ERROR  ユーザ認証失敗(ユーザは存在するが，パスワードが一致しない)
 @retval JBXL_LDAP_USER_ERROR    ユーザ認証失敗(ユーザが存在しない)
 @retval JBXL_LDAP_BASE_ERROR    BASE名が不明
-@retval JBXL_ARGS_ERROR         LDAPサーバへのセッションハンドラが NULL
+@retval JBXL_ARGS_ERROR         LDAPサーバへのセッションハンドラ，または ldap_bind が NULL
 */
 int  simple_check_ldap_passwd(LDAP* ld, char* userid, char* passwd, JBXL_LDAP_Dn* ldap_bind)
 {
     JBXL_LDAP_Dn user;
+    if (ld==NULL || ldap_bind==NULL) return JBXL_ARGS_ERROR;
     init_LDAP_Dn(&user);
 
     if (userid!=NULL) user.dnbind = make_Buffer_bystr(userid);
@@ -359,7 +360,7 @@ void  close_ldap_connection(LDAP* ld, JBXL_LDAP_Host** p_ldap_host, JBXL_LDAP_Dn
 
 LDAPサーバとの接続を閉じる
 
-@param  ld     LDAPサーバへのセッションハンドラ
+@param  ld     LDAPサーバへのセッションハンドラ．NULLの場合はホスト情報と BIND情報だけを解放する．
 @param  p_ldap_host  LDAP の ホスト情報
 @param  p_ldap_bind  LDAP の BIND情報
 */
@@ -368,7 +369,7 @@ void  close_ldap_connection(LDAP* ld, JBXL_LDAP_Host** p_ldap_host, JBXL_LDAP_Dn
     del_LDAP_Host(p_ldap_host);
     del_LDAP_Dn  (p_ldap_bind);
 
-    ldap_unbind_s(ld);
+    if (ld!=NULL) ldap_unbind_s(ld);
 }
 
 

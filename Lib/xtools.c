@@ -632,6 +632,7 @@ TCP経由でメッセージを受信する．
 @retval  JBXL_NET_RECV_ERROR    受信エラー．
 @retval  JBXL_ARGS_ERROR        bufがNULL
 @retval  JBXL_NET_RECV_TIMEOUT  タイムアウト．
+@retval  JBXL_MALLOC_ERROR      メモリの確保または連結に失敗した．mesg は解放される．
 
 @bug 受信データが必ず LFで終わることが保障されている場合にしか使用できない．
      つまり汎用的には「使えない」
@@ -643,10 +644,17 @@ int  tcp_recv_lines_Buffer(int sock, Buffer* mesg, int tm)
 
     if (mesg==NULL) return JBXL_ARGS_ERROR;
     buf = make_Buffer(LBUF);
+    if (buf.buf==NULL) {
+        free_Buffer(mesg);
+        return JBXL_MALLOC_ERROR;
+    }
 
     cc = tcp_recv_Buffer_wait(sock, &buf, tm);
     while (cc>0) {
-        cat_Buffer(&buf, mesg);
+        if (cat_Buffer(&buf, mesg)<0) {         // 連結に失敗した．受信したデータを失うのでエラーにする
+            cc = JBXL_MALLOC_ERROR;
+            break;
+        }
         if (buf.buf[cc-1]==CHAR_LF) break;
         clear_Buffer(&buf);
         cc = tcp_recv_Buffer_wait(sock, &buf, tm);

@@ -167,6 +167,7 @@ void  insert_sip_via(tList* lp, char* host, unsigned short port, char* branch, i
 void   del_sip_via(tList* lp, char* host, unsigned short port)
 
 Viaヘッダでアドレス部が host:port (port==0の場合は host) で始まるものを全て削除する．
+アドレス部（2番目のフィールド）が無い Viaヘッダは削除しない．
 */
 void   del_sip_via(tList* lp, char* host, unsigned short port)
 {
@@ -181,7 +182,7 @@ void   del_sip_via(tList* lp, char* host, unsigned short port)
     while (lp!=NULL) {
         if (lp->ldat.key.buf!=NULL && !strcasecmp((char*)lp->ldat.key.buf, "Via")) {
             Buffer via_hostport = cawk_Buffer(lp->ldat.val, ' ', 2);
-            if (!strncmp(hostport, (char*)via_hostport.buf, strlen(hostport))) {
+            if (via_hostport.buf!=NULL && !strncmp(hostport, (char*)via_hostport.buf, strlen(hostport))) {
                 lp = del_tList_node(&lp);
             }
             else lp = lp->next;
@@ -201,6 +202,7 @@ void   del_sip_via(tList* lp, char* host, unsigned short port)
 void  insert_sip_record_route(tList* lp, char* host, unsigned short port, int add_mode)
 
 Record-Route ヘッダを追加する．
+既存の Record-Route ヘッダに ftag があればそれを引き継ぐ．ftag は最大 LBUF-1 文字で切り詰める．
 */
 void  insert_sip_record_route(tList* lp, char* host, unsigned short port, int add_mode)
 {
@@ -222,7 +224,7 @@ void  insert_sip_record_route(tList* lp, char* host, unsigned short port, int ad
         if (pp!=NULL) {
             pp = pp + 5;
             int i = 0;
-            while (pp[i]!='\0' && pp[i]!=';' && pp[i]!='>' && i<LBUF) {
+            while (pp[i]!='\0' && pp[i]!=';' && pp[i]!='>' && i<LBUF-1) {
                 ftag[i] = pp[i];
                 i++;
             }
@@ -266,9 +268,9 @@ void   del_sip_record_route(tList* lp, char* host, unsigned short port)
     while (lp!=NULL) {
         if (lp->ldat.key.buf!=NULL && !strcasecmp((char*)lp->ldat.key.buf, "Record-Route")) {
             char* rrt = (char*)lp->ldat.val.buf;
-            if (rrt[0]=='<') rrt++;
+            if (rrt!=NULL && rrt[0]=='<') rrt++;
 
-            if (!strncmp(sipuri, rrt, strlen(sipuri))) {
+            if (rrt!=NULL && !strncmp(sipuri, rrt, strlen(sipuri))) {
                 lp = del_tList_node(&lp);
             }
             else lp = lp->next;
@@ -301,13 +303,22 @@ void  del_sip_record_route_all(tList* lp)
 // Cotact
 
 /**
-int  replace_sip_contact(tList* lp, char* host, unsigned short port)
+void  replace_sip_contact(tList* lp, char* host, unsigned short port)
 
-Contactヘッダのアドレス部を host:portまたは hostに書き換える．
+最初の Contactヘッダに含まれる全ての SIP URI について，アドレス部（@ の後ろ．@ が無い場合は sip: の後ろ）を
+host:port (port==0の場合は host) に書き換える．アドレス部は '>', ' ', ';', ',' または文字列の終わりまでとする．
+
+書き換えは URIの位置ごとに行うので，同じ文字列がヘッダの他の場所にあっても書き換えない．
+メモリ確保に失敗した場合は，ヘッダを変更しない．
 */
+static int  _is_sip_addr_end(char c)
+{
+    return (c=='\0' || c=='>' || c==' ' || c==';' || c==',');
+}
+
+
 void  replace_sip_contact(tList* lp, char* host, unsigned short port)
 {
-    char  contct[LBUF];
     char  hostport[LBUF];
 
     if (lp==NULL || host==NULL) return;
@@ -315,38 +326,38 @@ void  replace_sip_contact(tList* lp, char* host, unsigned short port)
     tList* lc = strncasecmp_tList(lp, (char*)"Contact", 0, 1);
     if (lc==NULL || lc->ldat.val.buf==NULL)  return;
 
-    char* pa = (char*)lc->ldat.val.buf;
-    char* ps = strstrcase(pa, "sip:");
+    if (port!=0) snprintf(hostport, LBUF, "%s:%d", host, port);
+    else         snprintf(hostport, LBUF, "%s",    host);
+    hostport[LBUF-1] = '\0';
 
-    while (ps!=NULL) {
-        char* pp = strstr(ps, "@");
-        if (pp==NULL) pp = ps + 3;
+    Buffer buf = make_Buffer(lc->ldat.val.vldsz + LBUF);
+    if (buf.buf==NULL) return;
 
-        pp++;
-        //int i, cnt=0;
-        int i;
-        for (i=0; i<LBUF-1; i++) {
-            //if (*pp==':') cnt++;
-            if (*pp=='\0' || *pp=='>' || *pp==' ' || *pp==';') break;
-            contct[i] = *pp;
-            pp++;
-        }
-        contct[i] = '\0';
+    int   err = FALSE;
+    char* src = (char*)lc->ldat.val.buf;
+    char* ps  = strstrcase(src, "sip:");
 
-        if (i<LBUF-1) {
-            //if (cnt==1 && port!=0) snprintf(hostport, LBUF, "%s:%d", host, port);
-            //else                   snprintf(hostport, LBUF, "%s",    host);
-            if (port!=0) snprintf(hostport, LBUF, "%s:%d", host, port);
-            else         snprintf(hostport, LBUF, "%s",    host);
-            hostport[LBUF-1] = '\0';
+    while (ps!=NULL && !err) {
+        char* pa = ps + 4;                          // アドレス部の先頭
+        char* pp = pa;
+        while (!_is_sip_addr_end(*pp) && *pp!='@') pp++;
+        if (*pp=='@') pa = pp + 1;
 
-            Buffer buf = replace_sBuffer(lc->ldat.val, contct, hostport); 
-            free_Buffer(&lc->ldat.val);
-            lc->ldat.val = buf;
-        }
+        char* pe = pa;                              // アドレス部の終わり
+        while (!_is_sip_addr_end(*pe)) pe++;
 
-        ps = strstrcase(pp, "sip:");
+        if (cat_b2Buffer(src, &buf, (int)(pa - src))<0 || cat_s2Buffer(hostport, &buf)<0) err = TRUE;
+        src = pe;
+        ps  = strstrcase(src, "sip:");
     }
+    if (!err && cat_s2Buffer(src, &buf)<0) err = TRUE;
+
+    if (err) {
+        free_Buffer(&buf);
+        return;
+    }
+    free_Buffer(&lc->ldat.val);
+    lc->ldat.val = buf;
     
     return;
 }
@@ -419,7 +430,7 @@ Buffer  get_sip_domain(Buffer sipuri)
 /**
 int  get_max_forwards(tList* lp)
 
-Max-Forwardsヘッダの値を得る．ヘッダが無い場合は SIP_NOMAXFORWARDS が返る．
+Max-Forwardsヘッダの値を得る．ヘッダが無い場合，または値が空の場合は SIP_NOMAXFORWARDS が返る．
 */
 int  get_max_forwards(tList* lp)
 {
@@ -428,7 +439,7 @@ int  get_max_forwards(tList* lp)
     if (lp==NULL) return mxfd;
 
     tList* lt = strncasecmp_tList(lp, (char*)"Max-Forwards", 0, 1);
-    if (lt!=NULL) {
+    if (lt!=NULL && lt->ldat.val.buf!=NULL) {
         mxfd = atoi((char*)lt->ldat.val.buf);
     }
 
@@ -483,7 +494,7 @@ tList*  get_sdp_body_list(tList* lp)
 /**
 Buffer  restore_sdp_body(tList* ls)
 
-リストからSDPボディを復元する．
+リストからSDPボディを復元する．最後の行末の CR LF は取り除く．
 */
 Buffer  restore_sdp_body(tList* ls)
 {
@@ -492,7 +503,7 @@ Buffer  restore_sdp_body(tList* ls)
     if (ls==NULL) return buf;
 
     buf = restore_protocol_header(ls, (char*)"=", OFF, NULL);
-    if (buf.buf!=NULL) {
+    if (buf.buf!=NULL && buf.vldsz>=2 && buf.buf[buf.vldsz-2]==CHAR_CR && buf.buf[buf.vldsz-1]==CHAR_LF) {
         buf.vldsz  = buf.vldsz - 2;
         buf.buf[buf.vldsz] = '\0';
     }
@@ -569,14 +580,19 @@ min〜max でランダムなポート番号を持った RTPとRTCPのソケッ�
 @param  rtcp RTCPのソケット番号が入る．
 
 @return RTPのポート番号（偶数）．RTCPのポート番号は + 1 する．
+@return 0  ソケットを作れなかった．または引数が不正（rtp, rtcp が NULL，使えるポートの範囲が無い）．
 */
 unsigned short  get_valid_rtp_pair_sockets(int min, int max, int* rtp, int* rtcp)
 {
     int  i = 1;
     int  range, sock1, sock2, port;
 
+    if (rtp==NULL || rtcp==NULL) return 0;
+    *rtp = *rtcp = 0;
+
     max = max - 1;
     min = min + 1;
+    if (min<1 || max>65534 || min>max) return 0;
 
     range = max - min + 1;
     port  = ((rand()%range + min)/2)*2;

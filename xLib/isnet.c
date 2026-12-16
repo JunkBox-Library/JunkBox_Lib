@@ -90,6 +90,8 @@ Buffer  get_comment(Buffer msg)
     char*  buf;
     Buffer com;
 
+    if (msg.buf==NULL) return make_Buffer(1);
+
     buf = (char*)msg.buf;
     for(i=0, j=0; j<2; j++) {
         while (buf[i]!='\0' && buf[i]!=' ') i++;

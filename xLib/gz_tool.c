@@ -75,7 +75,9 @@ zlibの関数群は deflateを自動判別するようなので，zlibの関数�
 従ってこの headerと tailerを付加したファイルは gunzuipコマンドでは解凍できない．zcat はエラーを出すが，解凍自体は可能．@n
 headerと tailerを付加しても，zlibの関数群では使用可能@n
 
-@param[out] def 変換する deflateのデータが保存された Buffer変数へのポインタ．
+@param[in,out] def 変換する deflateのデータが保存された Buffer変数へのポインタ．
+                   変換に成功した場合は gzipのデータに置き換わる．deflateのデータでない場合や，
+                   メモリ不足で変換できなかった場合は変更しない．
 @sa http://www.ietf.org/rfc/rfc1952.txt
 */
 void  deflate2gzip(Buffer* def)
@@ -88,9 +90,13 @@ void  deflate2gzip(Buffer* def)
     if (def==NULL || def->buf==NULL || def->vldsz<2 || def->vldsz>INT_MAX-18) return;
     if (def->buf[0]==GZIP_DEFLATE_ID1 && def->buf[1]==GZIP_DEFLATE_ID2) {
         gzp = make_Buffer(def->vldsz+16);
-        cat_b2Buffer(gzip_header, &gzp, 10);
-        cat_b2Buffer(def->buf+2, &gzp, def->vldsz-2);       
-        cat_b2Buffer(gzip_tailer, &gzp, 8);
+        if (gzp.buf==NULL) return;
+        if (cat_b2Buffer(gzip_header, &gzp, 10)<0 ||
+            cat_b2Buffer(def->buf+2, &gzp, def->vldsz-2)<0 ||
+            cat_b2Buffer(gzip_tailer, &gzp, 8)<0) {
+            free_Buffer(&gzp);              // 元のデータは残す
+            return;
+        }
         free_Buffer(def);
         *def = gzp;
     }
@@ -192,22 +198,27 @@ gzip ファイル gfを解凍して ファイル fpへ保存する． gzread()�
 @param  gf 読み込み用の gzipファイルへのポインタ．
 @param  fp 書き込み用の通常ファイルへのポインタ．
 @return 書き込んだファイルのサイズ．
+@retval JBXL_ARGS_ERROR        引数が NULL
+@retval JBXL_FILE_READ_ERROR   gzread() に失敗した（gzipデータが壊れている場合を含む）．
+@retval JBXL_FILE_WRITE_ERROR  fwrite() に失敗した．
+@retval JBXL_TOOLS_BUFSZ_ERROR サイズが int の範囲を超えた．
 */
 int  gz_decode_gzfp(gzFile* gf, FILE* fp)
 {
     int  cc, sz;
     unsigned char buf[RECVBUFSZ];
 
-    if (*gf==NULL) return JBXL_ARGS_ERROR;
+    if (gf==NULL || *gf==NULL || fp==NULL) return JBXL_ARGS_ERROR;
 
-    memset(buf, 0, RECVBUFSZ);
-    sz = cc = gzread(*gf, (voidp)buf, RECVBUFSZ);
+    sz = 0;
+    cc = gzread(*gf, (voidp)buf, RECVBUFSZ);
     while(cc>0) {
-        fwrite(buf, cc, 1, fp);
-        memset(buf, 0, cc);
-        cc = gzread(*gf, (voidp)buf, RECVBUFSZ);
+        if (cc>INT_MAX-sz) return JBXL_TOOLS_BUFSZ_ERROR;
+        if (fwrite(buf, cc, 1, fp)!=1) return JBXL_FILE_WRITE_ERROR;
         sz += cc;
+        cc = gzread(*gf, (voidp)buf, RECVBUFSZ);
     }
+    if (cc<0) return JBXL_FILE_READ_ERROR;
 
     return sz;
 }

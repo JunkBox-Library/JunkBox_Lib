@@ -351,6 +351,24 @@ typedef struct _parameter64 {
 } Parameter64;
 
 
+/**
+JBXL_THREAD_LOCAL
+
+関数内の静的変数をスレッドごとに持たせるための記憶域指定子．対応していない処理系では空になる（従来どおりの静的変数）．
+*/
+#ifndef JBXL_THREAD_LOCAL
+    #if defined(_MSC_VER)
+        #define JBXL_THREAD_LOCAL  __declspec(thread)
+    #elif defined(__GNUC__) || defined(__clang__)
+        #define JBXL_THREAD_LOCAL  __thread
+    #elif defined(__STDC_VERSION__) && __STDC_VERSION__>=201112L && !defined(__STDC_NO_THREADS__)
+        #define JBXL_THREAD_LOCAL  _Thread_local
+    #else
+        #define JBXL_THREAD_LOCAL
+    #endif
+#endif
+
+
 
 #endif  // __JBXL_COMMON_HEADER_
 

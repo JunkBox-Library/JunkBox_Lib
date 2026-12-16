@@ -653,33 +653,39 @@ tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
                 //
                 if (num>0) {
                     Buffer channel = make_Buffer(13);    // strlen("PXPYPZRXRYRZ") + 1
+                    int    added   = channel.buf!=NULL ? 0 : -1;
 
-                    for (i=0; i<num && lt->next!=NULL; i++) {
+                    for (i=0; i<num && lt->next!=NULL && added>=0; i++) {
                         if (lt->next->ldat.key.buf!=NULL) {
                             lt = lt->next;
                             if      (!strcasecmp((char*)lt->ldat.key.buf, BVH_STR_PX)) {
-                                cat_s2Buffer("PX", &channel);
+                                added = cat_s2Buffer("PX", &channel);
                             }
                             else if (!strcasecmp((char*)lt->ldat.key.buf, BVH_STR_PY)) {
-                                cat_s2Buffer("PY", &channel);
+                                added = cat_s2Buffer("PY", &channel);
                             }
                             else if (!strcasecmp((char*)lt->ldat.key.buf, BVH_STR_PZ)) {
-                                cat_s2Buffer("PZ", &channel);
+                                added = cat_s2Buffer("PZ", &channel);
                             }
                             else if (!strcasecmp((char*)lt->ldat.key.buf, BVH_STR_RX)) {
-                                cat_s2Buffer("RX", &channel);
+                                added = cat_s2Buffer("RX", &channel);
                             }
                             else if (!strcasecmp((char*)lt->ldat.key.buf, BVH_STR_RY)) {
-                                cat_s2Buffer("RY", &channel);
+                                added = cat_s2Buffer("RY", &channel);
                             }
                             else if (!strcasecmp((char*)lt->ldat.key.buf, BVH_STR_RZ)) {
-                                cat_s2Buffer("RZ", &channel);
+                                added = cat_s2Buffer("RZ", &channel);
                             }
                         }
                     }
                 
-                    tree->ldat.lv = channel.vldsz/2;
-                    tree->ldat.val = channel;
+                    if (added<0) {                  // メモリ不足．チャンネル無しとして扱う（チャンネル数と値を一致させる）
+                        free_Buffer(&channel);
+                    }
+                    else {
+                        tree->ldat.lv = channel.vldsz/2;
+                        tree->ldat.val = channel;
+                    }
                 }
             }
     

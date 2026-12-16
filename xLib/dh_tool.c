@@ -539,7 +539,8 @@ p_dhkey に DHの鍵パラメータが返る．
 
 @param  ks      鍵長(Bit)．512/1024/2048 を指定．
 @param  p_dhkey DHの鍵パラメータが返る．要 JBXL_DH_free().
-@return DER形式の公開鍵情報．
+                鍵の生成に失敗した場合は *p_dhkey==NULL になる．
+@return DER形式の公開鍵情報．失敗した場合は buf==NULL
 */
 Buffer  gen_DHspki(int ks, JBXL_DH** p_dhkey)
 {
@@ -557,13 +558,20 @@ Buffer  gen_DHspki(int ks, JBXL_DH** p_dhkey)
     //DEBUG_MODE PRINT_MESG("Generate parameters.\n");
     do {
         if (*p_dhkey!=NULL) JBXL_DH_free(*p_dhkey);
-        *p_dhkey = DH_new();
 
 #if OPENSSL_VERSION_NUMBER >= 0x10101000L
+        *p_dhkey = DH_new();
+        if (*p_dhkey==NULL) return pk;
         n = DH_generate_parameters_ex(*p_dhkey, ks, DH_GENERATOR_2, NULL);
 #else
         *p_dhkey = DH_generate_parameters(ks, DH_GENERATOR_2, NULL, NULL);
+        n = (*p_dhkey!=NULL) ? 1 : 0;
 #endif
+        if (n!=1) {                                 // パラメータを生成できない場合は，何度試しても同じなので止める
+            if (*p_dhkey!=NULL) JBXL_DH_free(*p_dhkey);
+            *p_dhkey = NULL;
+            return pk;
+        }
         n = DH_check(*p_dhkey, &code);
     } while (n!=1 || code!=0);
 
@@ -656,10 +664,9 @@ Buffer  gen_DHspki_fs(Buffer pki, JBXL_DH** p_dhkey)
     BIGNUM* dhp_bn = BN_bin2bn((const unsigned char*)(pkey.buf), pkey.vldsz, NULL);
     BIGNUM* dhg_bn = BN_bin2bn((const unsigned char*)(gkey.buf), gkey.vldsz, NULL);
     //
-    if (dhp_bn!=NULL && dhg_bn!=NULL) {
-        DH_set0_pqg(*p_dhkey, dhp_bn, NULL, dhg_bn);
-    }
-    else {
+    if (dhp_bn==NULL || dhg_bn==NULL || DH_set0_pqg(*p_dhkey, dhp_bn, NULL, dhg_bn)!=1) {
+        BN_free(dhp_bn);                // 設定できなかった BIGNUM は DHkey に所有されない
+        BN_free(dhg_bn);
         JBXL_DH_free(*p_dhkey);
         *p_dhkey = NULL;
     }
@@ -735,7 +742,8 @@ Diffie-Hellman の公開鍵情報（X.509の SubjectPublicKeyInfo）とプライ
 
 @param  fp      ファイルポインタ 
 @param  p_dhkey DHの鍵パラメータが返る．要 JBXL_DH_free(). OpenSSL3 の場合は EVP_PKEY**
-@return 読み込んだ鍵情報．
+                読み込みや鍵の検査に失敗した場合は *p_dhkey==NULL になる．
+@return 読み込んだ鍵情報．失敗した場合は buf==NULL
 */
 Buffer  read_DHspki_with_private(FILE* fp, JBXL_DH** p_dhkey)
 {
@@ -744,7 +752,7 @@ Buffer  read_DHspki_with_private(FILE* fp, JBXL_DH** p_dhkey)
     Buffer  pp, pv, pk, gk, yk;
 
     pp = init_Buffer();
-    if (fp==NULL) return pp;
+    if (fp==NULL || p_dhkey==NULL) return pp;
 
     md = JBXL_FIO_SPKI | JBXL_FIO_ORIGINAL;
     pp = read_tagged_Buffer(fp, &md);
@@ -767,11 +775,17 @@ Buffer  read_DHspki_with_private(FILE* fp, JBXL_DH** p_dhkey)
     BIGNUM* dhg_bn = BN_bin2bn((const unsigned char*)(gk.buf), gk.vldsz, NULL);
     BIGNUM* dhy_bn = BN_bin2bn((const unsigned char*)(yk.buf), yk.vldsz, NULL);
 
-    if (dhp_bn!=NULL && dhg_bn!=NULL && dhy_bn!=NULL) {
-        DH_set0_pqg(*p_dhkey, dhp_bn, NULL, dhg_bn);
-        DH_set0_key(*p_dhkey, dhy_bn, NULL);
+    if (dhp_bn!=NULL && dhg_bn!=NULL && dhy_bn!=NULL && DH_set0_pqg(*p_dhkey, dhp_bn, NULL, dhg_bn)==1) {
+        if (DH_set0_key(*p_dhkey, dhy_bn, NULL)!=1) {
+            BN_free(dhy_bn);
+            JBXL_DH_free(*p_dhkey);
+            *p_dhkey = NULL;
+        }
     }
     else {
+        BN_free(dhp_bn);                // 設定できなかった BIGNUM は DHkey に所有されない
+        BN_free(dhg_bn);
+        BN_free(dhy_bn);
         JBXL_DH_free(*p_dhkey);
         *p_dhkey = NULL;
     }
@@ -790,6 +804,7 @@ Buffer  read_DHspki_with_private(FILE* fp, JBXL_DH** p_dhkey)
     if (*p_dhkey!=NULL) n = DH_check(*p_dhkey, &code);
     if (n!=1 || code!=0) {
         if (*p_dhkey!=NULL) JBXL_DH_free(*p_dhkey);
+        *p_dhkey = NULL;
         free_Buffer(&pp);
         return pp;
     }
@@ -798,14 +813,22 @@ Buffer  read_DHspki_with_private(FILE* fp, JBXL_DH** p_dhkey)
     md = JBXL_FIO_PRIV_KEY | JBXL_FIO_ORIGINAL;
     pv = read_tagged_Buffer(fp, &md);
     if (pv.buf==NULL) {
-        if (*p_dhkey!=NULL) JBXL_DH_free(*p_dhkey);
+        JBXL_DH_free(*p_dhkey);
+        *p_dhkey = NULL;
         free_Buffer(&pp);
         return pp;
     }
 
 #if OPENSSL_VERSION_NUMBER >= 0x10101000L
     BIGNUM* priv_key = BN_bin2bn((const unsigned char*)(pv.buf), pv.vldsz, NULL);
-    DH_set0_key(*p_dhkey, NULL, priv_key);
+    if (priv_key==NULL || DH_set0_key(*p_dhkey, NULL, priv_key)!=1) {
+        BN_free(priv_key);
+        JBXL_DH_free(*p_dhkey);
+        *p_dhkey = NULL;
+        free_Buffer(&pv);
+        free_Buffer(&pp);
+        return pp;
+    }
 #else
     (*p_dhkey)->priv_key = BN_bin2bn((const unsigned char*)(pv.buf), pv.vldsz, NULL);
 #endif
@@ -1247,6 +1270,7 @@ DHパラメタ(P+G)とDH鍵(Y)のDER形式を結合して,完全な鍵情報のD
 @param  param  DHパラメータ(P,G鍵)．i2d_DHparams()による DER形式．
 @param  key    DH公開鍵(Y鍵)の DER形式．
 @return DER形式の公開鍵情報．[[Algor + [P + G + PKeySize]] + [BIT [Y]]]
+        param が SEQ でない場合，key が空の場合，またはメモリ不足の場合は buf==NULL
 
 
 参考： param のデータ形式は
@@ -1278,50 +1302,58 @@ Buffer  join_DHpubkey(Buffer param, Buffer key)
     int len_dh_algor = 11;
 
     int ls, lp, la, sz;
-    Buffer  px, pp, pm;
+    Buffer  px = init_Buffer();
+    Buffer  pp = init_Buffer();
+    Buffer  pm = init_Buffer();
 
-    // [P鍵 + G鍵] → pp 
-    pp = init_Buffer();
+    if (param.buf==NULL || key.buf==NULL || key.vldsz<=0 || key.vldsz>(INT_MAX-1)/8) return pp;
+
+    // [P鍵 + G鍵] の位置(sz)と長さ(lp)
     sz = skip_DER_node(param, JBXL_ASN1_SEQ_CNSTRCTD, 0, &lp);
-    if (sz<0) return pp;
-
-    pp.buf   = param.buf   + sz;
-    pp.bufsz = param.bufsz - sz;
-    pp.vldsz = param.vldsz - sz;
+    if (sz<0 || lp<0 || sz>param.vldsz || lp>param.vldsz-sz) return pp;
 
     // [鍵サイズ] → pm 
     px = int2bin_DER(key.vldsz*8-1);
+    if (px.buf==NULL) goto failed;
     pm = node2DER(px, JBXL_ASN1_INT);
-    ls = pm.vldsz;
     free_Buffer(&px);
+    if (pm.buf==NULL) goto failed;
+    ls = pm.vldsz;
 
-    // pp[P鍵 + G鍵] + pm[鍵サイズ] → pm 
+    // param[P鍵 + G鍵] + pm[鍵サイズ] → pm 
     px = make_Buffer(lp+ls); 
-    memcpy(px.buf,    pp.buf, lp);
+    if (px.buf==NULL) goto failed;
+    memcpy(px.buf,    param.buf+sz, lp);
     memcpy(px.buf+lp, pm.buf, ls);  
     px.vldsz = lp + ls;
-    free_Buffer(&pm);              // ppを freeしてはいけない 
+    free_Buffer(&pm);
     pm = node2DER(px, JBXL_ASN1_SEQ_CNSTRCTD); 
-    ls = pm.vldsz;
     free_Buffer(&px);
+    if (pm.buf==NULL) goto failed;
+    ls = pm.vldsz;
 
     // dh_algor[アルゴリズム] + pm[P鍵 + G鍵 + 鍵サイズ] → px 
     la = len_dh_algor; 
     pp = make_Buffer(ls+la); 
+    if (pp.buf==NULL) goto failed;
     memcpy(pp.buf,  dh_algor, la);
     memcpy(pp.buf+la, pm.buf, ls);
     pp.vldsz = ls + la;
     free_Buffer(&pm);         
     px = node2DER(pp, JBXL_ASN1_SEQ_CNSTRCTD);
-    ls = px.vldsz;
     free_Buffer(&pp);  
+    if (px.buf==NULL) goto failed;
+    ls = px.vldsz;
 
     // px[アルゴリズム + P鍵 + G鍵 + 鍵サイズ] + pp[Y鍵] → pm 
     pm = node2DER(key, JBXL_ASN1_INT);
+    if (pm.buf==NULL) goto failed;
     pp = node2DER(pm,  JBXL_ASN1_BIT);
-    lp = pp.vldsz;
     free_Buffer(&pm); 
+    if (pp.buf==NULL) goto failed;
+    lp = pp.vldsz;
     pm = make_Buffer(ls+lp);
+    if (pm.buf==NULL) goto failed;
     memcpy(pm.buf,    px.buf, ls);
     memcpy(pm.buf+ls, pp.buf, lp);
     pm.vldsz = ls + lp;
@@ -1331,6 +1363,12 @@ Buffer  join_DHpubkey(Buffer param, Buffer key)
     pp = node2DER(pm, JBXL_ASN1_SEQ_CNSTRCTD);
     free_Buffer(&pm);
     return pp;
+
+failed:
+    free_Buffer(&px);
+    free_Buffer(&pp);
+    free_Buffer(&pm);
+    return init_Buffer();
 }
 
 #endif

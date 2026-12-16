@@ -44,6 +44,28 @@ for use in the OpenSSL Toolkit. (http://www.openssl.org/)
 #include <openssl/ssl.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
+#include <openssl/hmac.h>
+
+// 共通鍵暗号の以前のデータ形式（固定 IV，MAC 無し）を使う．ISNET_LEGACY_KEY を定義した場合も使う．
+// 【安全でない】旧形式は改ざんを検知できず，同じ平文は同じ暗号文になる．さらに ISNET_LEGACY_KEY では
+// クライアントの共有鍵が全ゼロになる（暗号化していないのと同じ）．旧版との相互運用に限り，一時的に使うこと．
+// 通常の配布ビルドや，パスワードなどの認証情報を保護する構成では定義しないこと．
+#if defined(ISNET_LEGACY_KEY) && !defined(SSL_LEGACY_EVP_FORMAT)
+    #define SSL_LEGACY_EVP_FORMAT
+#endif
+#if defined(ISNET_LEGACY_KEY)
+    #if defined(_MSC_VER)
+        #pragma message("ISNET_LEGACY_KEY is defined: isNet uses an all-zero shared key and the legacy cipher format (INSECURE).")
+    #else
+        #warning "ISNET_LEGACY_KEY is defined: isNet uses an all-zero shared key and the legacy cipher format (INSECURE)."
+    #endif
+#elif defined(SSL_LEGACY_EVP_FORMAT)
+    #if defined(_MSC_VER)
+        #pragma message("SSL_LEGACY_EVP_FORMAT is defined: the legacy cipher format without MAC is used (INSECURE).")
+    #else
+        #warning "SSL_LEGACY_EVP_FORMAT is defined: the legacy cipher format without MAC is used (INSECURE)."
+    #endif
+#endif
 
 
 #ifdef  WIN32
@@ -64,6 +86,7 @@ for use in the OpenSSL Toolkit. (http://www.openssl.org/)
 #define SSL_3DES3CBC         10
 
 #define SSL_IV_SIZE          16
+#define SSL_CRYPT_FRAME_MAX  (16*1024*1024)   ///< tcp_send_crypt_Buffer() のフレームの最大長（暗号文の長さ）
 
 //
 int      gen_CRYPT_SharedKey(int keyex, Buffer spki, Buffer* shdkey, void* ptr);

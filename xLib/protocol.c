@@ -102,6 +102,8 @@ failed:
 Buffer  restore_protocol_contents(tList* list)
  
 リスト listに保存されたデータからコンテンツを復元する．
+
+@return 復元したコンテンツ．メモリ確保に失敗した場合は buf==NULL, state==JBXL_MALLOC_ERROR
 */
 Buffer  restore_protocol_contents(tList* list)
 {
@@ -110,10 +112,18 @@ Buffer  restore_protocol_contents(tList* list)
     int nn = 1;
 
     buf = make_Buffer(BUFSZ);
+    if (buf.buf==NULL) {
+        buf.state = JBXL_MALLOC_ERROR;
+        return buf;
+    }
 
     lp = strncmp_tList(list, (char*)HDLIST_CONTENTS_KEY, 0, nn);
     while (lp!=NULL && lp->ldat.val.buf!=NULL) {
-        cat_Buffer(&(lp->ldat.val), &buf);
+        if (cat_Buffer(&(lp->ldat.val), &buf)<0) {
+            free_Buffer(&buf);
+            buf.state = JBXL_MALLOC_ERROR;
+            return buf;
+        }
         lp = strncmp_tList(list, (char*)HDLIST_CONTENTS_KEY, 0, ++nn);
     }
 
@@ -170,6 +180,12 @@ lp!=NULL または fstlineがFALSE の場合は一行目の処理は行わない
 
 @return 一番最後に作成したリストノードへのポインタ．
         リストのトップを得るには find_tList_top(tList* pp) を用いる．
+@return buf.buf が NULL の場合，またはメモリ確保に失敗した場合は，その時点までに作成したノード
+        （何も作成していなければ引数の lp）を返す．lp を NULL にして返すことはない．
+
+@attention 状態はスレッドごとの静的変数（JBXL_THREAD_LOCAL）に保持する．別のスレッドでの解析とは干渉しないが，
+           同じスレッドの中で複数の解析を交互に行うことはできない（lp==NULL で呼ぶと状態がリセットされる）．
+           JBXL_THREAD_LOCAL に対応していない処理系では，従来どおりスレッドセーフではない．
 
 @par 変数
 @b in_contents  コンテンツ内を処理中であることを表す．@n
@@ -177,54 +193,55 @@ lp!=NULL または fstlineがFALSE の場合は一行目の処理は行わない
 */
 tList*  get_protocol_header_list_seq(tList* lp, Buffer buf, char deli, int fstline, int rcntnt)
 {
-    static int crlfCount  = 0;
-    static int inContents = FALSE;
+    static JBXL_THREAD_LOCAL int crlfCount  = 0;     // 状態はスレッドごとに持つ
+    static JBXL_THREAD_LOCAL int inContents = FALSE;
     int i=0, n=0, size;
+    tList* node;
     Buffer key, data;
 
-    if (buf.buf==NULL) return NULL;
-
-    size = buf.vldsz;
-    data = make_Buffer(size+1);
-    key  = make_Buffer(LBUF);
+    if (buf.buf==NULL || buf.vldsz<0) return lp;
 
     if (lp==NULL) {
         crlfCount  = 0;
         inContents = FALSE;
     }
 
+    size = buf.vldsz;
+    data = make_Buffer(size+1);
+    key  = make_Buffer(LBUF);
+    if (data.buf==NULL || key.buf==NULL) goto finish;
+
     // FIRST LINE 
     if (fstline && lp==NULL) {
-        while(buf.buf[i]!=0x0a && buf.buf[i]!='\0' && i<size && n<size) {
+        while(i<size && n<size && buf.buf[i]!=0x0a && buf.buf[i]!='\0') {
             data.buf[n++] = buf.buf[i++];
         }
-        if (data.buf[n-1]==0x0d) {
+        if (n>0 && data.buf[n-1]==0x0d) {
             i--;
             n--;
         }
 
         data.buf[n] = '\0';
         data.vldsz  = n;
-        copy_s2Buffer(HDLIST_FIRST_LINE_KEY, &key);
+        if (copy_s2Buffer(HDLIST_FIRST_LINE_KEY, &key)<0) goto finish;
         lp = add_tList_node_Buffer(NULL, key, data);
+        if (lp==NULL) goto finish;
 
-        if (buf.buf[i]=='\0' || i==size) {
-            free_Buffer(&key);
-            free_Buffer(&data);
-            return lp;
-        }
+        if (i>=size || buf.buf[i]=='\0') goto finish;
         clear_Buffer(&key);
         clear_Buffer(&data);
     }
 
     // HEADER
-    while(buf.buf[i]!='\0' && i<size && !inContents) {
+    while(i<size && buf.buf[i]!='\0' && !inContents) {
         // Check Previous Line's CR & LF
         if (i+1<size && buf.buf[i]==0x0d && buf.buf[i+1]==0x0a) {
             i = i + 2;
             if (crlfCount==1) {         // for previous called function
-                copy_s2Buffer(HDLIST_END_KEY, &key);
-                lp = add_tList_node_Buffer(lp, key, data);
+                if (copy_s2Buffer(HDLIST_END_KEY, &key)<0) goto finish;
+                node = add_tList_node_Buffer(lp, key, data);
+                if (node==NULL) goto finish;
+                lp = node;
                 crlfCount  = 0;
                 inContents = TRUE;
                 break;  
@@ -234,8 +251,10 @@ tList*  get_protocol_header_list_seq(tList* lp, Buffer buf, char deli, int fstli
         else if (buf.buf[i]==0x0a) {
             i = i + 1;
             if (crlfCount==1) {         // for previous called function
-                copy_s2Buffer(HDLIST_END_KEY, &key);
-                lp = add_tList_node_Buffer(lp, key, data);
+                if (copy_s2Buffer(HDLIST_END_KEY, &key)<0) goto finish;
+                node = add_tList_node_Buffer(lp, key, data);
+                if (node==NULL) goto finish;
+                lp = node;
                 crlfCount  = 0;
                 inContents = TRUE;
                 break;  
@@ -247,8 +266,10 @@ tList*  get_protocol_header_list_seq(tList* lp, Buffer buf, char deli, int fstli
         if (i+1<size && buf.buf[i]==0x0d && buf.buf[i+1]==0x0a) {
             i = i + 2;
             if (crlfCount==1) {
-                copy_s2Buffer(HDLIST_END_KEY, &key);
-                lp = add_tList_node_Buffer(lp, key, data);
+                if (copy_s2Buffer(HDLIST_END_KEY, &key)<0) goto finish;
+                node = add_tList_node_Buffer(lp, key, data);
+                if (node==NULL) goto finish;
+                lp = node;
                 crlfCount  = 0;
                 inContents = TRUE;
                 break;  
@@ -257,43 +278,47 @@ tList*  get_protocol_header_list_seq(tList* lp, Buffer buf, char deli, int fstli
         else if (i<size && buf.buf[i]==0x0a) {
             i = i + 1;
             if (crlfCount==1) {
-                copy_s2Buffer(HDLIST_END_KEY, &key);
-                lp = add_tList_node_Buffer(lp, key, data);
+                if (copy_s2Buffer(HDLIST_END_KEY, &key)<0) goto finish;
+                node = add_tList_node_Buffer(lp, key, data);
+                if (node==NULL) goto finish;
+                lp = node;
                 crlfCount  = 0;
                 inContents = TRUE;
                 break;  
             }
         }
 
-        if (buf.buf[i]=='\0' || i==size) break;
+        if (i>=size || buf.buf[i]=='\0') break;
 
         // HEADER KEY
         n = 0;
         if (buf.buf[i]==CHAR_TAB || buf.buf[i]==' ') {
-            copy_s2Buffer(HDLIST_CONTINUE, &key);
+            if (copy_s2Buffer(HDLIST_CONTINUE, &key)<0) goto finish;
         }
         else {
-            while(buf.buf[i]!=deli && buf.buf[i]!='\0' && i<size && n<LBUF) {
+            while(i<size && n<LBUF && buf.buf[i]!=deli && buf.buf[i]!='\0') {
                 key.buf[n++] = buf.buf[i++];
             }
             key.buf[n] = '\0';
             key.vldsz  = n;
         }
-        while ((buf.buf[i]==deli ||buf.buf[i]==' '||buf.buf[i]==CHAR_TAB) && i<size) i++;
+        while (i<size && (buf.buf[i]==deli || buf.buf[i]==' ' || buf.buf[i]==CHAR_TAB)) i++;
 
         // HEADER VALUE
         n = 0;
-        while(buf.buf[i]!=0x0a && buf.buf[i]!='\0' && i<size && n<size) {
+        while(i<size && n<size && buf.buf[i]!=0x0a && buf.buf[i]!='\0') {
             data.buf[n++] = buf.buf[i++];
         }
-        if (data.buf[n-1]==0x0d) {
+        if (n>0 && data.buf[n-1]==0x0d) {
             i--;
             n--;
         }
         data.buf[n] = '\0';
         data.vldsz  = n;
 
-        lp = add_tList_node_Buffer(lp, key, data);
+        node = add_tList_node_Buffer(lp, key, data);
+        if (node==NULL) goto finish;
+        lp = node;
 
         crlfCount = 0;
         clear_Buffer(&key);
@@ -305,7 +330,7 @@ tList*  get_protocol_header_list_seq(tList* lp, Buffer buf, char deli, int fstli
         crlfCount = 0;
         clear_Buffer(&key);
         clear_Buffer(&data);
-        copy_s2Buffer(HDLIST_CONTENTS_KEY, &key);
+        if (copy_s2Buffer(HDLIST_CONTENTS_KEY, &key)<0) goto finish;
 
         n = 0;
         while(i<size && n<size) {
@@ -313,9 +338,11 @@ tList*  get_protocol_header_list_seq(tList* lp, Buffer buf, char deli, int fstli
         }
         data.vldsz = n;
 
-        lp = add_tList_node_Buffer(lp, key, data);
+        node = add_tList_node_Buffer(lp, key, data);
+        if (node!=NULL) lp = node;
     }
     
+finish:
     free_Buffer(&key);
     free_Buffer(&data);
 
@@ -333,7 +360,7 @@ tList*  get_protocol_header_list_file(char* fname, char deli, int fstline, int r
 @param  fstline  一行目を特別扱いにするか？ 一行目が key'境界文字' data の形式でないプロトコル用, ex) HTTP, SIP
 @param  rcntnt   コンテンツも読むか？
 
-@return ヘッダ情報を格納したリストへのポインタ．
+@return ヘッダ情報を格納したリストへのポインタ．ファイルを読めない場合は NULL
 */
 tList*  get_protocol_header_list_file(char* fname, char deli, int fstline, int rcntnt)
 {
@@ -343,7 +370,9 @@ tList*  get_protocol_header_list_file(char* fname, char deli, int fstline, int r
     if (fname==NULL) return NULL;
 
     buf = read_Buffer_file(fname);
+    if (buf.buf==NULL) return NULL;
     lp  = get_protocol_header_list(buf, deli, fstline, rcntnt);
+    free_Buffer(&buf);
 
     return lp;
 }
@@ -566,7 +595,10 @@ set_value_tList() との違いは，追加時の追加の仕方のみ．(in Lib/
 @param  add_mod  この値がON かつ指定したノードが無い場合，ノードリストの最後（ただしコンテンツの前）に追加する．
 
 @retval 0以上    設定されたノードの数．指定されたノードが存在しない場合は（追加された場合も）0
-@retval 負数     エラー．
+@retval 負数     エラー．追加に失敗した場合は JBXL_MALLOC_ERROR
+
+ヘッダの終わり（HDLIST_END_KEY ノード）が無い場合は，コンテンツ（HDLIST_CONTENTS_KEY ノード）の前，
+それも無い場合はリストの最後に追加する（find_protocol_end() を参照）．
 */
 int  set_protocol_header(tList* list, char* key, char* value, int no, int add_mode)
 {
@@ -574,13 +606,9 @@ int  set_protocol_header(tList* list, char* key, char* value, int no, int add_mo
 
     // Not Found
     if (add_mode==ON && cn==0) {
-        tList* pm = strncmp_tList(list, (char*)HDLIST_END_KEY, 0, 1);
-        if (pm!=NULL && pm->prev!=NULL) {
-            add_tList_node_str(pm->prev, key, value);
-        }
-        else {
-            add_tList_node_str(list, key, value);
-        }
+        tList* pm = find_protocol_end(list);
+        if (pm==NULL) pm = list;
+        if (pm!=NULL && add_tList_node_str(pm, key, value)==NULL) return JBXL_MALLOC_ERROR;
     }
 
     return cn;

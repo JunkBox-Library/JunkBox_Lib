@@ -12,6 +12,7 @@
 
 #include "llsd_tool.h"
 #include <math.h>
+#include <stdint.h>
 
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -324,12 +325,12 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             Buffer key = llsd_bin_get_key(&ptr);
             if (key.buf==NULL) goto allocation_failed;
             xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, (char*)key.buf, NULL, NULL, 0);
+            free_Buffer(&key);
             if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
-            free_Buffer(&key);
         }
         //
         else if (*ptr==LLSD_MAKER_STR) {
@@ -340,12 +341,12 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             Buffer str = llsd_bin_get_str(&ptr);
             if (str.buf==NULL) goto allocation_failed;
             xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, (char*)str.buf, NULL, NULL, 0);
+            free_Buffer(&str);
             if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
-            free_Buffer(&str);
         }
         //
         else if (*ptr==LLSD_MAKER_UUID) {
@@ -356,14 +357,15 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             Buffer uuid = llsd_bin_get_uuid(&ptr);
             if (uuid.buf==NULL) goto allocation_failed;
             char* guid = (char*)uuid2guid(uuid.buf);
+            free_Buffer(&uuid);
+            if (guid==NULL) goto allocation_failed;
             xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, guid, NULL, NULL, 0);
+            free(guid);
             if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
-            free(guid);
-            free_Buffer(&uuid);
         }
         //
         else if (*ptr==LLSD_MAKER_URI) {
@@ -374,12 +376,12 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             Buffer str = llsd_bin_get_uri(&ptr);
             if (str.buf==NULL) goto allocation_failed;
             xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, (char*)str.buf, NULL, NULL, 0);
+            free_Buffer(&str);
             if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
-            free_Buffer(&str);
         }
         //
         else if (*ptr==LLSD_MAKER_INT) {
@@ -389,9 +391,10 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             xml = add_tTree_node_bystr(xml, XML_NAME_NODE, 1, "integer", NULL, NULL, 0);
             if (xml==NULL) goto allocation_failed;
             char* str = itostr_ts(val);
+            if (str==NULL) goto allocation_failed;
             xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, str, NULL, NULL, 0);
-            if (xml==NULL) goto allocation_failed;
             freeNull(str);
+            if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
             xml->state = JBXL_XML_NODE_CLOSED;
@@ -405,9 +408,10 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             xml = add_tTree_node_bystr(xml, XML_NAME_NODE, 1, "date", NULL, NULL, 0);
             if (xml==NULL) goto allocation_failed;
             char* str = ulltostr_ts(val);
+            if (str==NULL) goto allocation_failed;
             xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, str, NULL, NULL, 0);
-            if (xml==NULL) goto allocation_failed;
             freeNull(str);
+            if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
             xml->state = JBXL_XML_NODE_CLOSED;
@@ -421,9 +425,10 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             xml = add_tTree_node_bystr(xml, XML_NAME_NODE, 1, "real", NULL, NULL, 0);
             if (xml==NULL) goto allocation_failed;
             char* str = dtostr_ts(val);
+            if (str==NULL) goto allocation_failed;
             xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, str, NULL, NULL, 0);
-            if (xml==NULL) goto allocation_failed;
             freeNull(str);
+            if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
             xml->state = JBXL_XML_NODE_CLOSED;
@@ -438,14 +443,15 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             Buffer bin = llsd_bin_get_bin(&ptr);
             if (bin.buf==NULL) goto allocation_failed;
             Buffer b64 = encode_base64_Buffer(bin);
+            free_Buffer(&bin);
+            if (b64.buf==NULL) goto allocation_failed;
             xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, (char*)b64.buf, NULL, NULL, 0);
+            free_Buffer(&b64);
             if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
-            free_Buffer(&bin);
-            free_Buffer(&b64);
         }
         //
         else if (*ptr==LLSD_MAKER_TRUE) {
@@ -554,15 +560,17 @@ llmesh の LODデータから weight データを抜き出して，uWord の 2�
 @param  vertex_num : 対応する頂点の数．
 
 @retval *joints_num : joint の総数．
-@retval 2Byte の Weightデータ．weight[頂点番号*(*joints_num) + joint番号].
+@retval 2Byte の Weightデータ．weight[頂点番号*(*joints_num) + joint番号]．要 free()
+@retval NULL : 引数が不正（buf==NULL, sz<=0, vertex_num<=0），データの長さと頂点の数が合わない
+               （データが途中で切れている場合を含む），またはメモリ不足．*joints_num は 0 になる．
 */
 uWord*  llsd_bin_get_skin_weight(uByte* buf, int sz, int vertex_num, int* joints_num)
 {
-    if (buf==NULL) return NULL;
+    if (joints_num!=NULL) *joints_num = 0;
+    if (buf==NULL || sz<=0 || vertex_num<=0) return NULL;
 
     int max_joints = 4;     // 一つの頂点が持つ重み情報の数の最大値（対象Jointの最大数）
 
-    if (joints_num!=NULL) *joints_num = 0;
     int jnum   = 0;         // Jointの数
     int vertex = 0;         // 頂点の数
     int invrtx = 0;         // 一個の Jointに対する重みデータの数
@@ -589,18 +597,23 @@ uWord*  llsd_bin_get_skin_weight(uByte* buf, int sz, int vertex_num, int* joints
     }
     jnum = jnum + 1;    // Jointの数
 
+    // 長さが合わない場合（weight データが途中で切れている場合を含む）は，2回目の走査で buf の外を読まないようにここで止める．
     if (pos!=sz || vertex!=vertex_num) {
-        PRINT_MESG("WARNING: llsd_bin_get_skin_weight: missmatch length %d != %d or %d != %d\n", pos, sz, vertex, vertex_num);
+        PRINT_MESG("ERROR: llsd_bin_get_skin_weight: missmatch length %d != %d or %d != %d\n", pos, sz, vertex, vertex_num);
+        return NULL;
     }
     DEBUG_MODE {
         PRINT_MESG("llsd_bin_get_skin_weight: joints_num = %d\n", jnum);
     }
 
-    int len = sizeof(uWord)*jnum*vertex_num;
+    if ((size_t)vertex_num > SIZE_MAX/sizeof(uWord)/(size_t)jnum) {
+        PRINT_MESG("ERROR: llsd_bin_get_skin_weight: too large data (%d x %d)\n", jnum, vertex_num);
+        return NULL;
+    }
+    size_t len = sizeof(uWord)*(size_t)jnum*(size_t)vertex_num;
     uWord* weight = (uWord*)malloc(len);
     if (weight==NULL) {
-        PRINT_MESG("ERROR: llsd_bin_get_skin_weight: no more memory (%d)\n", len);
-        if (joints_num!=NULL) *joints_num = 0;
+        PRINT_MESG("ERROR: llsd_bin_get_skin_weight: no more memory (%lu)\n", (unsigned long)len);
         return NULL;
     }
     memset(weight, 0, len);
@@ -621,7 +634,7 @@ uWord*  llsd_bin_get_skin_weight(uByte* buf, int sz, int vertex_num, int* joints
             invrtx++;
             //int value = (int)*(uWord*)(buf + pos);
             int value = *(uByte*)(buf + pos) + *(uByte*)(buf + pos + 1)*256;
-            weight[vertex*jnum + (int)joint] = value;
+            weight[(size_t)vertex*jnum + (int)joint] = value;
             pos += 2;
             if (invrtx%max_joints==0) {
                 invrtx = 0;

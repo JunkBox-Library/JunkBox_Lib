@@ -12,8 +12,16 @@
 @b USERID:  サーバにユーザID を送る．
 @b NOCHLNG: チャレンジキーを使用しない．
 @b PASSWD:  サーバにパスワードを送る
-@b KEYEX:   暗号化のためのキーをサーバと交換する RSAは未実装(ssl_tool.cの中で実装される)
+@b KEYEX:   暗号化のためのキーをサーバと交換する．DH のみ（RSA は未実装でエラー 162）
 @b CRYPT:   使用する暗号方式をサーバに通知する．現在はまだ，AES128CBC, 3DES3CBC のみサポート
+
+@par サーバのコマンド受信ループ（ライブラリの外で実装する）への要件
+command_*() の戻り値の意味はコマンドごとに異なる（各関数の説明を参照）．全コマンドに共通の規則は無い．
+例えば command_HELLO()，command_BYE() は，成功すると OK の送信バイト数（正の値）を返す．
+次の2点は，暗号状態（共有鍵・暗号方式）を切り替える経路についての要件である．
+- command_KEYEX() の SPKI と command_CRYPT() が JBXL_NET_SEND_ERROR を返した場合は，OK を送れず，
+  クライアントと暗号状態が食い違っている可能性がある．接続を終了すること（暗号状態は切り替えていない）．
+- 暗号化中の受信で get_plain_message()／get_plain_sBuffer() が buf==NULL を返した場合は，不正なメッセージとして接続を終了すること．
 */
 
 #include "password.h"

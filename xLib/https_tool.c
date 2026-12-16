@@ -192,6 +192,11 @@ int  recv_https_header(int sofd, SSL* ssl, tList** pl, int* len, int tm, FILE* f
             if (cc>0) {
                 if (fp!=NULL) fwrite(mbuf.buf, cc, 1, fp);
                 lp = get_protocol_header_list_seq(lp, mbuf, ':', TRUE, TRUE);
+                if (lp==NULL) {                     // メモリ不足
+                    cc = JBXL_MALLOC_ERROR;
+                    connect = FALSE;
+                    break;
+                }
                 sz += cc;
                 /*
                 if (sz==cc) {       // is HTTPS?
@@ -279,7 +284,8 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @param[out]     state  サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
-@retval 0未満   エラー
+@retval 0未満   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足．
+                メモリ不足の場合は，受信したデータを失って通信を続けられないので，*stateを FALSE にする．
 */
 int  recv_https_content(int sofd, SSL* ssl, Buffer* buf, int len, int tm, FILE* fp, int* state)
 {
@@ -287,17 +293,29 @@ int  recv_https_content(int sofd, SSL* ssl, Buffer* buf, int len, int tm, FILE* 
     Buffer rcv;
 
     if (state!=NULL) *state = TRUE;
-    sz = buf->vldsz;
+    if (buf==NULL) {
+        if (state!=NULL) *state = FALSE;
+        return JBXL_ARGS_ERROR;
+    }
+    sz = buf->vldsz>0 ? buf->vldsz : 0;
     if (sz>0 && fp!=NULL) fwrite(buf->buf, sz, 1, fp);
 
     // コンテンツの残りを受信
     rcv = make_Buffer(RECVBUFSZ);
+    if (rcv.buf==NULL) {
+        if (state!=NULL) *state = FALSE;
+        return JBXL_MALLOC_ERROR;
+    }
     while(sz<len) {
         //
         cc = ssl_tcp_recv_Buffer_wait(sofd, ssl, &rcv, tm);
         if (cc>0) {
             if (fp!=NULL) fwrite(rcv.buf, cc, 1, fp);
-            cat_Buffer(&rcv, buf);
+            if (cat_Buffer(&rcv, buf)<0) {
+                if (state!=NULL) *state = FALSE;
+                sz = JBXL_MALLOC_ERROR;
+                break;
+            }
             sz += cc;
         }
         else {
@@ -354,15 +372,18 @@ chunk の残りのデータを読み込む．次の chunkのデータも読み�
 @param          tm      タイムアウト秒数．
 
 @retval 1以上   読み込んだコンテンツのサイズ(Byte)．recv_http_header()で受信したコンテンツ部分を含む．
-@retval 0以下   エラー
+@retval 0以下   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足．
+                既に chnksz 以上のデータがある場合も 0 を返す．
 */
 int  recv_https_chunked_remain(int sofd, SSL* ssl, Buffer* buf, int chnksz, int tm)
 {
     int cc = 0;
-    int sz = buf->vldsz;
+    if (buf==NULL) return JBXL_ARGS_ERROR;
+    int sz = buf->vldsz>0 ? buf->vldsz : 0;
     if (chnksz<=sz) return 0;
 
     Buffer rcv = make_Buffer(RECVBUFSZ);
+    if (rcv.buf==NULL) return JBXL_MALLOC_ERROR;
 
     while (chnksz>sz) {
         //memset(rcv.buf, 0, cc);
@@ -371,7 +392,10 @@ int  recv_https_chunked_remain(int sofd, SSL* ssl, Buffer* buf, int chnksz, int 
             sz = cc;
             break;
         }
-        cat_Buffer(&rcv, buf);
+        if (cat_Buffer(&rcv, buf)<0) {
+            sz = JBXL_MALLOC_ERROR;
+            break;
+        }
         sz += cc;
     }
 
@@ -395,21 +419,29 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @param          fp     受信したコンテンツを保存するファイルディスクリプタ．NULLなら保存しない．
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
-@retval 0未満   エラー
+@retval 0未満   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足，
+                JBXL_NET_RECV_TIMEOUT: タイムアウト．
+
+SSL内部に復号済みのデータが残っている場合は，ソケットを待たずにそれを読む．
 */
 int  recv_https_closed(int sofd, SSL* ssl, Buffer* buf, int tm, FILE* fp)
 {
     int cc, sz, tout;
     Buffer rcv;
 
-    sz = buf->vldsz;
+    if (buf==NULL) return JBXL_ARGS_ERROR;
+    sz = buf->vldsz>0 ? buf->vldsz : 0;
 
     rcv = make_Buffer(RECVBUFSZ);
-    while ((tout=recv_wait(sofd, tm))) {
+    if (rcv.buf==NULL) return JBXL_MALLOC_ERROR;
+    while ((tout=((ssl!=NULL && SSL_pending(ssl)>0) || recv_wait(sofd, tm)))) {
         cc = ssl_tcp_recv_Buffer_wait(sofd, ssl, &rcv, tm);
         if (cc>0) {
             if (fp!=NULL) fwrite(rcv.buf, cc, 1, fp);
-            cat_Buffer(&rcv, buf);
+            if (cat_Buffer(&rcv, buf)<0) {
+                free_Buffer(&rcv);
+                return JBXL_MALLOC_ERROR;
+            }
             sz += cc;
         }
         else {
@@ -444,6 +476,9 @@ bufのバッファ領域は予め確保されていること．
 @retval JBXL_SSL_RECV_ERROR    受信エラー
 @retval JBXL_ARGS_ERROR        buf エラー
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウトした．
+@retval JBXL_MALLOC_ERROR      メモリ不足
+
+HTTPでないデータを受信した場合は，そのデータを bufに入れて，そのサイズを返す．
 */
 int  recv_https_Buffer(int sofd, SSL* ssl, tList** pl, Buffer* buf, int tsecond, int* hdonly, int* state, int nochunk)
 {
@@ -473,12 +508,18 @@ int  recv_https_Buffer(int sofd, SSL* ssl, tList** pl, Buffer* buf, int tsecond,
     if (cnt.buf!=NULL) {
         cc = cnt.vldsz;
         hs = hs - cc;
-        copy_Buffer(&cnt, buf);
+        int ret = copy_Buffer(&cnt, buf);
         free_Buffer(&cnt);
+        if (ret<0) {
+            del_tList(&lp);
+            if (state!=NULL) *state = FALSE;
+            return JBXL_MALLOC_ERROR;
+        }
     }
 
     if (lp!=NULL && lp->ldat.id==HTTP_UNKNOWN_METHOD) {             // not HTTP
-        *pl = lp;
+        if (pl!=NULL) *pl = lp;
+        else del_tList(&lp);
         return cc;
     }
 
@@ -535,6 +576,13 @@ HTTPSメッセージを受信して，コンテンツをファイルに保存す
 @retval 0      正常切断
 @retval JBXL_SSL_RECV_ERROR    受信エラー
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウトした．
+@retval JBXL_MALLOC_ERROR      メモリ不足
+@retval JBXL_FILE_OPEN_ERROR   ファイル fname を作成できない．
+@retval JBXL_FILE_WRITE_ERROR  ファイル fname への書き込みに失敗した．
+@retval その他の負数           gzipの展開（gz_decode_file_replace()）に失敗した．
+
+fname が NULLの場合，コンテンツは保存しない（受信して捨てる）．
+エラーの場合も *pl には受信したヘッダが入っていることがある．
 */
 int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const char* wdir, int tsecond, int* hdonly, int* state)
 {
@@ -561,6 +609,10 @@ int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const ch
 
     // ヘッダ中に紛れ込んだコンテンツの取り出し
     buf = make_Buffer(RECVBUFSZ);
+    if (buf.buf==NULL) {
+        if (state!=NULL) *state = FALSE;
+        return JBXL_MALLOC_ERROR;
+    }
     cnt = search_protocol_header(*pl, (char*)HDLIST_CONTENTS_KEY, 1);
     if (cnt.buf!=NULL) {
         /*DEBUG_MODE {
@@ -573,8 +625,13 @@ int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const ch
         }*/
         cc = cnt.vldsz;
         hs = hs - cc;
-        copy_Buffer(&cnt, &buf);
+        int ret = copy_Buffer(&cnt, &buf);
         free_Buffer(&cnt);
+        if (ret<0) {
+            free_Buffer(&buf);
+            if (state!=NULL) *state = FALSE;
+            return JBXL_MALLOC_ERROR;
+        }
     }
 
     // コンテンツの受信
@@ -594,10 +651,20 @@ int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const ch
 
     if (cc>0) {
         // コンテンツをファイルへ保存
-        if (fname!=NULL) fp = fopen(fname, "wb");
-        if (fp!=NULL) {
-            fwrite(buf.buf, buf.vldsz, 1, fp);
-            fclose(fp);
+        if (fname!=NULL) {
+            fp = fopen(fname, "wb");
+            if (fp==NULL) {
+                free_Buffer(&buf);
+                if (state!=NULL) *state = connect;
+                return JBXL_FILE_OPEN_ERROR;
+            }
+            int werr = (buf.vldsz>0 && fwrite(buf.buf, buf.vldsz, 1, fp)!=1);
+            if (fclose(fp)!=0) werr = TRUE;
+            if (werr) {
+                free_Buffer(&buf);
+                if (state!=NULL) *state = connect;
+                return JBXL_FILE_WRITE_ERROR;
+            }
         }
         free_Buffer(&buf);
 
@@ -615,6 +682,11 @@ int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const ch
                     #else
                         if (wdir==NULL) wdir = tmpd;
                         cc = gz_decode_file_replace(fname, wdir);
+                        if (cc<0) {
+                            free_Buffer(&buf);
+                            if (state!=NULL) *state = connect;
+                            return cc;
+                        }
                         delete_protocol_header(pl, (char*)"Content-Encoding",  0);
 
                         // for chunked
@@ -646,6 +718,7 @@ int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const ch
         }
         cc = cc + hs;
     }
+    else free_Buffer(&buf);
 
     if (state!=NULL) *state = connect;
     return cc;

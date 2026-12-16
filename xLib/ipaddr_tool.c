@@ -78,7 +78,7 @@ FQDNでないドメイン名，文字列は / 以後を無視して文字列の�
 後の is_host_in_list()などを高速に行なうための前処理．
 
 @param  lp  変換前（ファイルなどから読み込んだまま）のデータの入ったリスト
-@return 変換して新しく生成したリスト．
+@return 変換して新しく生成したリスト．メモリ不足の場合は NULL（途中まで作ったリストは解放する）．
 */
 tList*  to_ipaddress_list(tList* lp)
 {
@@ -97,10 +97,16 @@ tList*  to_ipaddress_list(tList* lp)
                 if (num!=NULL) {
                     addr = to_address_char8_ipv4(num);
                     free(num);
-                    if (addr!=NULL) {
-                        ls = add_tList_node_str(ls, addr, NULL);
-                        free(addr);
-                    }   // ここで addr==NULL となる場合はメモリ不足のみ
+                    if (addr==NULL) {           // ここで addr==NULL となる場合はメモリ不足のみ
+                        del_tList(&lt);
+                        return NULL;
+                    }
+                    ls = add_tList_node_str(ls, addr, NULL);
+                    free(addr);
+                    if (ls==NULL) {
+                        del_tList(&lt);
+                        return NULL;
+                    }
                 }
                 else {
                     addr = awk((char*)lp->ldat.key.buf, '/', 1);
@@ -110,6 +116,10 @@ tList*  to_ipaddress_list(tList* lp)
                         addr[i] = '\0';
                         ls = add_tList_node_str(ls, addr, NULL);
                         free(addr);
+                        if (ls==NULL) {
+                            del_tList(&lt);
+                            return NULL;
+                        }
                     }
                 }
                 if (lt==NULL) lt = ls;
@@ -129,7 +139,9 @@ int  is_host_in_list(tList* lp, unsigned char* num, char* hname)
 どうかをチェックする．num と hname はどちらか一方が指定されていれば十分である．
 
 先ず，lpのキー部（FQDN）と hname が比較される．つまり，キー部がドメイン名の一部の場合は 
-hnameと比較する（後方一致）．@n
+hnameと比較する（ラベル単位の後方一致．大文字小文字は区別しない）．@n
+キー部が example.com の場合，example.com と www.example.com は一致するが，badexample.com は一致しない
+（以前は文字単位の後方一致だったので一致していた）．キー部を .example.com と書いた場合は，サブドメイン（www.example.com など）だけに一致する．@n
 次に，lpのキー部がドメイン名でない場合（IPアドレスの場合）は num と比較される．
     
 @param  lp     チェックするIPアドレス（文字列）の格納されているリスト．
@@ -140,6 +152,21 @@ hnameと比較する（後方一致）．@n
 @retval TRUE   リスト中に同じネットワークに属するエントリが存在する．
 @retval FALSE  リスト中に同じネットワークに属するエントリは存在しない．
 */
+/*
+ホスト名 hname がドメイン dom（または dom そのもの）に含まれるか．ラベル単位で比較する．
+*/
+static int  _is_host_in_domain(const char* dom, const char* hname)
+{
+    size_t dl = strlen(dom);
+    size_t hl = strlen(hname);
+
+    if (dl==0 || hl<dl) return FALSE;
+    if (strncasecmp(dom, hname+hl-dl, dl)) return FALSE;
+    if (hl==dl || dom[0]=='.' || hname[hl-dl-1]=='.') return TRUE;
+    return FALSE;
+}
+
+
 int  is_host_in_list(tList* lp, unsigned char* num, char* hname)
 {
     unsigned char* addr;
@@ -152,11 +179,14 @@ int  is_host_in_list(tList* lp, unsigned char* num, char* hname)
         if (lp->ldat.key.buf!=NULL && strlen((const char*)lp->ldat.key.buf)>0) {
             addr = to_address_num8_ipv4((char*)lp->ldat.key.buf, 0);
             if (addr==NULL && hname!=NULL) {
-                if (!strnrvscmp((const char*)lp->ldat.key.buf, hname, (int)strlen((const char*)lp->ldat.key.buf))) return TRUE;
+                if (_is_host_in_domain((const char*)lp->ldat.key.buf, hname)) return TRUE;
             }
             else if(addr!=NULL && num!=NULL) {
-                if (is_same_network_num_ipv4(addr, num, &(addr[4]))) return TRUE;
+                int same = is_same_network_num_ipv4(addr, num, &(addr[4]));
+                free(addr);
+                if (same) return TRUE;
             }
+            else if (addr!=NULL) free(addr);
         }
         lp = lp->next;
     }
@@ -189,7 +219,9 @@ int  is_ipaddr_num_in_list(tList* lp, unsigned char* num)
         if (lp->ldat.key.buf!=NULL && strlen((const char*)lp->ldat.key.buf)>0) {
             addr = to_address_num8_ipv4((char*)lp->ldat.key.buf, 1);
             if (addr!=NULL) {
-                if (is_same_network_num_ipv4(num, addr, &(addr[4]))) return TRUE;
+                int same = is_same_network_num_ipv4(num, addr, &(addr[4]));
+                free(addr);
+                if (same) return TRUE;
             }
         }
         lp = lp->next;
@@ -212,11 +244,14 @@ void  print_address_in_list(FILE* fp, tList* lp)
 {
     unsigned char* addr;
 
+    if (fp==NULL) fp = stderr;
+
     while (lp!=NULL) {
         if (lp->ldat.key.buf!=NULL && strlen((const char*)lp->ldat.key.buf)>0) {
             addr = to_address_num8_ipv4((char*)lp->ldat.key.buf, 1);
             if (addr!=NULL) {   
                 fprintf(fp, "[%d.%d.%d.%d/%d.%d.%d.%d]\n", addr[0],addr[1],addr[2],addr[3],addr[4],addr[5],addr[6],addr[7]);
+                free(addr);
             }
             else {      // 恐らくドメイン名
                 fprintf(fp, "[%s]\n", lp->ldat.key.buf);

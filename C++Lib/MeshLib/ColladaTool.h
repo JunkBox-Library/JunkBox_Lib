@@ -88,7 +88,11 @@ public:
     void    deleteNousedJoints(tXML* delete_tag);
     void    deleteListJoints(tXML* top_tag, tList* joints_name);
 
+    bool    hasXmlError(void) { return xml_error;}   ///< XML の構築（ノードや属性の追加）に失敗したか
+
 private:
+    /// XML 構築関数の戻り値を確認する．NULL（失敗）なら xml_error を立てる．
+    tXML*   checkXml(tXML* xml) { if (xml==NULL) xml_error = true; return xml;}
 
 public:
     tXML*   xml_tag;
@@ -132,6 +136,7 @@ public:
     bool    no_offset;
     bool    phantom_out;
     Buffer  blank_texture;
+    bool    xml_error;          ///< XML の構築に失敗した．outputFile() は出力しない．init(), clear() で false に戻る
 
 // for Unity
 public:
