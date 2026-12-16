@@ -508,7 +508,7 @@ char*  get_tiff_ascii_field(TIFF_ifd* ifd, int offset)
     if (ifd->type!=TIFF_TYPE_ASCII) return NULL;
     if (offset<0) offset = 0;
 
-    unsigned char* ptr = ifd->ex_value;
+    unsigned char* ptr = (unsigned char*)ifd->ex_value;     // C++ (C++Lib/GraphLib/TiffTool.cpp) でもコンパイルできるように明示的に変換
     if (ptr==NULL || (uDWord)offset>=ifd->count) return NULL;
     return (char*)(ptr + offset);
 }
