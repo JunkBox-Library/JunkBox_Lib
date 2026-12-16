@@ -209,35 +209,33 @@ char*  decode_mime_rfc2047(char* mime)
 
     while (ppb[0]!='\0') {
         str = awk(ppb, '?', 1);
-        len = strlen((const char*)str);
-        if (str[len-1]=='=') {  // エンコードの開始地点  =?
+        if (str==NULL) break;
+        len = (int)strlen((const char*)str);
+
+        if (len>0 && str[len-1]=='=' && ppb[len]=='?') {  // エンコードの開始地点  =?
             len--;
-            str[len] = '\0';
             for (i=0, j=0; i<len; i++) {
                 if (str[i]!=CHAR_CR && str[i]!=CHAR_LF) ppd[j++] = str[i];
             }
             ppd += j;
             ppb += len + 2;
-            
             free(str);
+
+            // 文字コード  charset?
             str = awk(ppb, '?', 1);
-            if (str==NULL) {
-                free(dec);
-                free(buf);
-                return NULL;
-            }
-            if (strcasecmp(MIME_ISO2022JP_LINE, str)) {
+            if (str==NULL || strcasecmp(MIME_ISO2022JP_LINE, str) || ppb[strlen(str)]!='?') {
                 free(str);
                 free(dec);
                 free(buf);
                 return NULL;
             }
-            ppb += strlen(MIME_ISO2022JP_LINE) + 1;
-
-            i++;
+            ppb += strlen(str) + 1;
             free(str);
+
+            // エンコード方式  B? or Q?
             str = awk(ppb, '?', 1);
-            if (str==NULL) {
+            if (str==NULL || ppb[strlen(str)]!='?') {
+                free(str);
                 free(dec);
                 free(buf);
                 return NULL;
@@ -250,18 +248,18 @@ char*  decode_mime_rfc2047(char* mime)
                 free(buf);
                 return NULL;
             }
-            ppb += 2;
-
-            i++;
+            ppb += strlen(str) + 1;
             free(str);
+
+            // エンコードされたデータ  data?=
             str = awk(ppb, '?', 1);
             if (str==NULL) {
                 free(dec);
                 free(buf);
                 return NULL;
             }
-            len = strlen((const char*)str);
-            if (ppb[len+1]!='=') {      // エンコード終了地点でない  ?=
+            len = (int)strlen((const char*)str);
+            if (ppb[len]!='?' || ppb[len+1]!='=') {      // エンコード終了地点でない  ?=
                 free(str);
                 free(dec);
                 free(buf);
@@ -270,30 +268,40 @@ char*  decode_mime_rfc2047(char* mime)
             ppb += len + 2;
 
             ret = NULL;
-            if (decf==1)      ret = (char*)decode_base64((unsigned char*)str, &sz);
-            else if (decf==2) ret = (char*)decode_quoted_printable((unsigned char*)str, &sz);
+            if (decf==1) ret = (char*)decode_base64((unsigned char*)str, &sz);
+            else if (decf==2) {
+                // RFC2047 4.2 (2): Q 形式では '_' は空白 (0x20) を表す．'_' そのものは "=5F" で表される．
+                for (i=0; i<len; i++) if (str[i]=='_') str[i] = ' ';
+                ret = (char*)decode_quoted_printable((unsigned char*)str, &sz);
+            }
+            free(str);
             if (ret==NULL) {
-                free(str);
                 free(dec);
                 free(buf);
                 return NULL;
             }
             memcpy(ppd, ret, sz);
             ppd += sz;
-
-            free(str);
             free(ret);
             decf = 0;
         }
         else {
-            if (len==0) break;
+            // エンコードされていない部分．単独の '?' もそのまま出力する．
             for (i=0, j=0; i<len; i++) {
                 if (str[i]!=CHAR_CR && str[i]!=CHAR_LF) ppd[j++] = str[i];
             }
             ppd += j;
             ppb += len;
+            free(str);
+            if (ppb[0]=='?') {
+                *ppd++ = '?';
+                ppb++;
+            }
+            else if (len==0) break;
         }
     }
+
+    free(buf);
     return dec;
 }
 

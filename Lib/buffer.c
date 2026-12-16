@@ -245,6 +245,7 @@ Buffer  rept_Buffer(unsigned char cc, int n)
     
     if (n<=0) n = 1;
     str = make_Buffer(n);
+    if (str.buf==NULL) return str;
     for (i=0; i<n; i++) str.buf[i] = cc;
     str.vldsz = n;
     return  str;
@@ -328,7 +329,11 @@ int  copy_Buffer(Buffer* src, Buffer* dst)
 
     sz = src->vldsz;
     if (sz<0)  sz = (int)strlen((const char*)src->buf);
-    if (sz==0) return 0;
+    if (sz==0) {        // 空のデータのコピー．dst を空にする．
+        if (dst->buf!=NULL) dst->buf[0] = '\0';
+        dst->vldsz = 0;
+        return 0;
+    }
 
     if (dst->bufsz < sz) {
         unsigned char* buf;
@@ -474,7 +479,12 @@ int  copy_b2Buffer(void* src, Buffer* dst, int len)
     if (src==NULL || dst==NULL) return JBXL_NULL_ERROR;
     if (len<0) sz = (int)strlen((const char*)src);
     else       sz = len;
-    if (sz<=0) return 0;
+    if (sz<=0) {        // 空のデータのコピー．dst を空にする．
+        if (dst->buf!=NULL) dst->buf[0] = '\0';
+        dst->vldsz = 0;
+        dst->state = JBXL_NORMAL;
+        return 0;
+    }
 
     if (dst->bufsz < sz) {
         unsigned char* buf;
@@ -920,7 +930,7 @@ Buffer  get_line_Buffer(Buffer str, int n)
 
     if (cnt>=0) {
         ret = make_Buffer(cnt+1);
-        if (ret.buf==NULL) return str;
+        if (ret.buf==NULL) return ret;
 
         for(i=0; i<cnt; i++) ret.buf[i] = buf[pos+i];
         ret.buf[cnt] = '\0';
@@ -1111,7 +1121,7 @@ void kanji_convert_Buffer(Buffer* str)
 
     if (KanjiCode==CODE_SJIS) {
         i = 0;
-        while(str->buf[i]!='\0'){
+        while(str->buf[i]!='\0' && str->buf[i+1]!='\0'){
             c1 = &(str->buf[i]);
             c2 = c1 + 1;
             if(*c1>=0xa1 && *c1<=0xfe){
@@ -1275,6 +1285,7 @@ param   len  インデントの文字数．
 */
 void    add_indent_Buffer(Buffer* buf, char cc, int len)
 {
+    if (buf==NULL || len<=0) return;        // 負の長さで malloc(), memset() に渡さない
     char* indent = (char*)malloc(len + 1);
     if (indent!=NULL) {
         memset(indent, cc, len);
@@ -1322,6 +1333,7 @@ Buffer型変数 bufのバッファ部がテキストかどうか検査する．
 int  isText_Buffer(Buffer buf)
 {
     int i;
+    if (buf.buf==NULL) return FALSE;
     for (i=0; i<buf.vldsz; i++) {
         if (buf.buf[i]<0x20 && buf.buf[i]!=0x0a && buf.buf[i]!=0x0d 
                             && buf.buf[i]!=0x00 && buf.buf[i]!=0x09) return FALSE;
@@ -1329,7 +1341,7 @@ int  isText_Buffer(Buffer buf)
     }
 
     //if (buf.vldsz==(int)strlen((const char*)buf.buf)) return TRUE;
-    return FALSE;
+    return TRUE;
 }
 
 
@@ -1697,12 +1709,16 @@ int   save_Buffer_format_fp(Buffer buf, FILE* fp)
 {
     int   cc, sz;
 
+    if (fp==NULL || buf.vldsz<0 || (buf.vldsz>0 && buf.buf==NULL)) return FALSE;
+
     sz = htonl(buf.vldsz);
     cc = (int)fwrite(&sz, sizeof(sz), 1, fp);
     if (cc!=1) return FALSE;
 
-    cc = (int)fwrite(buf.buf, buf.vldsz, 1, fp);
-    if (cc!=1) return FALSE;
+    if (buf.vldsz>0) {      // 長さ 0 のデータはヘッダのみ
+        cc = (int)fwrite(buf.buf, buf.vldsz, 1, fp);
+        if (cc!=1) return FALSE;
+    }
     
     return TRUE;
 }

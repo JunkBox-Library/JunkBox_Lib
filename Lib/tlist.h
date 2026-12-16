@@ -114,6 +114,7 @@ tList_data  make_tList_data_bystr(int id, int lv, const char*  key, const char* 
 void        clear_tList_data(tList_data* ldat);     ///< ノードデータのバッファ部をクリアする．データ自身は削除しない．
 void        del_tList_data(tList_data** ldat);      ///< ノードデータを削除する．
 tList_data  dup_tList_data(tList_data ldat);        ///< ノードデータの複製を作成する
+int         dup_tList_data_checked(tList_data* dup, tList_data ldat);   ///< ノードデータを深く複製し，結果コードを返す．*dup は未使用か空であること（上書きされる）．失敗時 *dup は空
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -134,7 +134,7 @@ typedef  tTree  tXML;   ///<
 #define new_xml()               new_tTree_node()            ///< new_tTree_node()
 #define new_xml_anchor_node()   new_tTree_anchor_node()     ///< new_tTree_anchor_node()
 #define del_xml_anchor(t)       del_tTree_anchor_node((t))  ///< del_tTree_anchor_node()
-#define del_xml_anchor_nodet()  del_tTree_anchor_node((t))  ///< del_tTree_anchor_node()
+#define del_xml_anchor_node(t)  del_tTree_anchor_node((t))  ///< del_tTree_anchor_node()
 
 
 // Paser

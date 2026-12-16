@@ -782,9 +782,11 @@ void   print_matrix(FILE* fp, matrix a)
 void   print_matrix(FILE* fp, matrix a)
 {
     int  i;
+    if (fp==NULL || a.mx==NULL) return;
+    int cols = (a.n>0 && a.sz!=NULL && a.sz[a.n-1]>0) ? a.sz[a.n-1] : 1;     // スカラー (n==0) 対策
     for (i=0; i<a.r; i++) {
         fprintf(fp, "  %15lf", a.mx[i]);
-        if ((i+1)%a.sz[a.n-1]==0) fprintf(fp, "\n");
+        if ((i+1)%cols==0) fprintf(fp, "\n");
     }
 //    fprintf(stdout,"\n");
 }
@@ -801,11 +803,13 @@ void   print_imatrix(FILE* fp, imatrix a)
 void   print_imatrix(FILE* fp, imatrix a)
 {
     int  i;
+    if (fp==NULL || a.mx==NULL) return;
+    int cols = (a.n>0 && a.sz!=NULL && a.sz[a.n-1]>0) ? a.sz[a.n-1] : 1;     // スカラー (n==0) 対策
     for (i=0; i<a.r; i++) {
         fprintf(fp, "  %6d", a.mx[i]);
-        if ((i+1)%a.sz[a.n-1]==0) fprintf(fp, "\n");
+        if ((i+1)%cols==0) fprintf(fp, "\n");
     }
-    fprintf(stdout,"\n");
+    fprintf(fp, "\n");
 }
 
 
@@ -835,6 +839,7 @@ matrix  decompQR(matrix xx, imatrix col)
     a.mx = NULL;
     if (xx.mx==NULL || col.mx==NULL)      return a;
     if (xx.n!=2 || (xx.sz[1]!=col.sz[0])) return a;
+    if (xx.sz[0]<xx.sz[1]) return a;                // n>=m でなければならない
     
     nsq.mx = isq.mx = x.mx = NULL;
     n = xx.sz[0];
@@ -848,6 +853,7 @@ matrix  decompQR(matrix xx, imatrix col)
         free_matrix(&nsq); 
         free_matrix(&isq); 
         free_matrix(&x); 
+        free_matrix(&a); 
         return a;
     }
 
@@ -942,10 +948,14 @@ matrix minimum2(matrix y, matrix x)
     if (cc.mx==NULL) {free_imatrix(&cl); return cc;}
 
     rx = decompQR(x, cl);
-    rr = invrU_matrix(rx), 
-    rt = mlt_matrix(rr, trans_matrix(rr)); 
-    aa = mlt_matrix(trans_matrix(x), y), 
+    rr = invrU_matrix(rx);
+    matrix tr = trans_matrix(rr);
+    matrix tx = trans_matrix(x);
+    rt = mlt_matrix(rr, tr); 
+    aa = mlt_matrix(tx, y);
     bb = mlt_matrix(rt, aa);
+    free_matrix(&tr);
+    free_matrix(&tx);
 
     if (bb.mx!=NULL) for (i=0; i<m; i++) cc.mx[cl.mx[i]-1] = bb.mx[i];
 

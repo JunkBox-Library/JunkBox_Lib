@@ -181,7 +181,10 @@ int  _udp_server_socket_setopt(int port, int opt, const void* optval, int optlen
     char* str = itostr_ts(port);
     err = getaddrinfo(NULL, str, &hints, sv_addr);
     freeNull(str);
-    if (err!=0) return JBXL_NET_INFO_ERROR;
+    if (err!=0) {
+        *sv_addr = NULL;
+        return JBXL_NET_INFO_ERROR;
+    }
 
     sofd = (int)socket((*sv_addr)->ai_family, (*sv_addr)->ai_socktype, (*sv_addr)->ai_protocol);
     if (sofd<0) {
@@ -1394,13 +1397,14 @@ mesgに格納される時，行中の改行コードは削除され，行末に�
 @retval JBXL_NET_BUF_ERROR      メッセージバッファにデータは存在するはずだが，原因不明の理由により獲得に失敗した．
 @retval JBXL_NET_BUFSZ_ERROR    メッセージバッファ中のデータの長さが，mesgの長さより大きい．はみ出した部分は捨てられた．
 @retval JBXL_NET_RECV_TIMEOUT   タイムアウト．
+@retval JBXL_TOOLS_BUFSZ_ERROR  受信データをストリームバッファに格納できなかった（バッファの空きが足りない）．
 */
 int  tcp_recv_mstream(int sock, char* mesg, int sz, mstream* sb, int tm)
 {
     int  cc;
     unsigned char* pp;
 
-    if (mesg==NULL || sb==NULL) return JBXL_ARGS_ERROR;
+    if (mesg==NULL || sb==NULL || sz<2) return JBXL_ARGS_ERROR;
     //memset(mesg, 0, sz);
 
     if (sb->buf==NULL) {
@@ -1409,23 +1413,27 @@ int  tcp_recv_mstream(int sock, char* mesg, int sz, mstream* sb, int tm)
     }
 
     while (sb->datano==0) {
-        cc = tcp_recv_wait(sock, mesg, sz, tm);
+        cc = tcp_recv_wait(sock, mesg, sz-1, tm);      // '\0' の分を残す
         if (cc<=0) {
             if (cc<0) cc = JBXL_NET_RECV_ERROR;
             return cc;
         }
-        put_mstream(sb, (unsigned char*)mesg);
+        mesg[cc] = '\0';
+        cc = put_mstream(sb, (unsigned char*)mesg);
+        if (cc<0) return cc;        // ストリームに格納できなかった（データは格納されていない）
         //memset(mesg, 0, sz);
     }
 
     pp = get_mstream(sb);
     if (pp==NULL) return JBXL_NET_BUF_ERROR;
-    if (strlen((const char*)pp)>=(unsigned int)sz) {
+    int len = (int)strlen((const char*)pp);
+    if (len>=sz) {
         memcpy(mesg, pp, sz-1);
+        mesg[sz-1] = '\0';
         free(pp);
         return JBXL_NET_BUFSZ_ERROR;
     }
-    memcpy(mesg, pp, strlen((const char*)pp));
+    memcpy(mesg, pp, len+1);                        // '\0' も含めてコピー
 
     free(pp);
     return (int)strlen(mesg);
@@ -1632,7 +1640,7 @@ char*  get_hostname_bynum(unsigned char* num, int family)
     struct sockaddr* sa;
 
     if (num==NULL) return NULL;
-    if (family!=AF_INET6) family = AF_INET6;
+    if (family!=AF_INET6) family = AF_INET;
 
     sa = make_sockaddr_bynum(num, 0, family);
     if (sa==NULL) return NULL;
@@ -1777,7 +1785,10 @@ char*  get_ipaddr_byname(const char* hostname, int family)
     if (family==AF_INET6) len = LEN_IPADDR6;
     else                  len = LEN_IPADDR;
     ip = (char*)malloc(len);
-    if (ip==NULL) return NULL;
+    if (ip==NULL) {
+        free(ipnum);
+        return NULL;
+    }
     memset(ip, 0, len);
         
     inet_ntop(family, ipnum, ip, len);
@@ -1939,7 +1950,7 @@ char*  get_myipaddr(int family)
                     if (strncmp(htemp, "127.0.0.1", 9) && strncmp(htemp, "169.254.", 8)) {
                         struct sockaddr_in* sa = (struct sockaddr_in*)(ifap->ifa_addr);
                         unsigned char check = ((unsigned char*)&(sa->sin_addr))[0] & 0xf0;
-                        if (check != 0xe) { // not multi cast
+                        if (check != 0xe0) { // not multi cast
                             flg = ON;
                             break;
                         }
@@ -1959,14 +1970,17 @@ char*  get_myipaddr(int family)
         freeifaddrs(if_addr);
         return NULL;
     }
-    
-    freeifaddrs(if_addr);
 
     lst = strlen(htemp);
-    if (LNAME-lst-1<=0) return NULL;
+    if (LNAME-lst-1<=0 || ifap->ifa_netmask==NULL) {
+        freeifaddrs(if_addr);
+        return NULL;
+    }
     htemp[lst++] = '/';
 
+    // ifap は if_addr の一部なので，解放する前にネットマスクを取得する
     err = getnameinfo(ifap->ifa_netmask, len, &(htemp[lst]), LNAME-lst, NULL, 0, NI_NUMERICHOST);
+    freeifaddrs(if_addr);
     if (err!=0) return NULL;
 
     len = strlen(htemp) + 1;
@@ -2013,6 +2027,7 @@ unsigned char*  get_myipaddr_num(int family)
     err = inet_pton(family, htemp, haddr);
     if (err!=1) {
         free(haddr);
+        free(htemp);
         return NULL;
     }
 
@@ -2242,10 +2257,10 @@ int  is_same_network(char* addr1, char* addr2, char* mask)
     if (addr1==NULL || addr2==NULL || mask==NULL) return FALSE;
 
     a1 = (unsigned char*)strstr(addr1, ":");
-    a2 = (unsigned char*)strstr(addr1, ":");
+    a2 = (unsigned char*)strstr(addr2, ":");
     mk = (unsigned char*)strstr(mask,  ":");
-    if      (a1!=NULL && a2!=NULL && mask!=NULL)  family = AF_INET6;
-    else if (a1==NULL && a2==NULL && mask==NULL)  family = AF_INET;
+    if      (a1!=NULL && a2!=NULL && mk!=NULL)  family = AF_INET6;
+    else if (a1==NULL && a2==NULL && mk==NULL)  family = AF_INET;
     else return FALSE;
 
     a1 = to_address_num(addr1, 0, 0, family);
@@ -2336,7 +2351,7 @@ unsigned char*  to_address_num(char* addr, int mode, int mask, int family)
     deli = ':';
     len  = 16;
     if (family!=AF_INET6) {
-        deli = ':';
+        deli = '.';
         len  = 4;
         family = AF_INET;
     }
@@ -2577,14 +2592,10 @@ struct sockaddr_in  get_sockaddr_in(char* hostname, unsigned short cport)
     struct hostent *shost;
 
     // Serverの情報を ss_addrに格納
-    shost = gethostbyname(hostname);
-    if (shost==NULL) {
-        ss_addr.sin_family = 0;
-        ss_addr.sin_port   = 0;
-        return ss_addr;
-    }
-
     memset(&ss_addr, 0, sizeof(ss_addr));
+    shost = gethostbyname(hostname);
+    if (shost==NULL) return ss_addr;
+
     ss_addr.sin_family = AF_INET;
     ss_addr.sin_port   = htons(cport);
     memcpy(&(ss_addr.sin_addr), shost->h_addr, shost->h_length);
@@ -2615,6 +2626,7 @@ struct sockaddr_in  get_local_sockaddr_in(unsigned short cport)
     shost = gethostbyname("127.0.0.1");
 
     memset(&ss_addr, 0, sizeof(ss_addr));
+    if (shost==NULL) return ss_addr;
     ss_addr.sin_family = AF_INET;
     ss_addr.sin_port   = htons(cport);
     memcpy(&(ss_addr.sin_addr), shost->h_addr, shost->h_length);

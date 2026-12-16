@@ -382,6 +382,51 @@ int  tcp_recv_Buffer_wait(int sock, Buffer* str, int tm)
 }
 
 
+/*
+tcp_recv_Buffer_tosize() と tcp_recv_Buffer_tosize_wait() の共通処理．waitflg が FALSE なら待ち時間を指定しない．
+*/
+static int  _tcp_recv_Buffer_tosize(int sock, Buffer* str, Buffer* mod, int size, int tm, int waitflg)
+{
+    int cc, sz;
+    int modon = FALSE;
+
+    if (str==NULL || str->buf==NULL || size<0) return JBXL_ARGS_ERROR;
+    if (mod!=NULL && mod->buf!=NULL) modon = TRUE;
+
+    if (modon) memset(mod->buf, 0, mod->bufsz);
+    Buffer buf = make_Buffer(RECVBUFSZ);
+    if (buf.buf==NULL) return JBXL_MALLOC_ERROR;
+
+    // 既存データの長さは cat_Buffer() と同じ規則で求める（vldsz<0 なら文字列として扱う）
+    sz = str->vldsz<0 ? (int)strlen((const char*)str->buf) : str->vldsz;
+    while (sz<size) {
+        if (!waitflg) cc = tcp_recv_Buffer(sock, &buf);
+        else          cc = tcp_recv_Buffer_wait(sock, &buf, tm);
+        if (cc>0) {
+            int ret = cat_Buffer(&buf, str);
+            if (ret<0) {                // 追加に失敗した場合は，受信サイズを進めずにエラーを返す
+                sz = ret;
+                break;
+            }
+            sz = ret;                   // 追加後の実際のデータ長（str->vldsz）
+        }
+        else {
+            if (cc<0) sz = cc;
+            break;
+        }
+    }
+    free_Buffer(&buf);
+
+    if (sz>size && modon) {
+        int ret = copy_b2Buffer((void*)(str->buf+size), mod, sz-size);
+        if (ret<0) return ret;          // 超過分を退避できなかった場合は str を切り詰めない
+        str->vldsz = size;
+        str->buf[size] = '\0';
+    }
+    return sz;
+}
+
+
 /**
 int  tcp_recv_Buffer_tosize(int sock, Buffer* str, Buffer* mod, int size)
 
@@ -394,39 +439,13 @@ TCP経由でデータを現データと合わせて size バイトまで受信�
 
 @retval 1以上  受信したバイト数．
 @retval 0      正常切断．
-@retval JBXL_ARGS_ERROR      引数に NULLのデータがある．
+@retval JBXL_ARGS_ERROR      引数に NULLのデータがある．または size が負．
+@retval JBXL_MALLOC_ERROR    メモリの確保に失敗した．
 @retval JBXL_NET_RECV_ERROR  受信失敗
 */
 int  tcp_recv_Buffer_tosize(int sock, Buffer* str, Buffer* mod, int size)
 {
-    int cc, sz;
-    int modon = FALSE;
-
-    if (str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
-    if (mod!=NULL && mod->buf!=NULL) modon = TRUE;
-
-    if (modon) memset(mod->buf, 0, mod->vldsz);
-    Buffer buf = make_Buffer(RECVBUFSZ);
-
-    sz = str->vldsz;
-    while (sz<size) {
-        cc = tcp_recv_Buffer(sock, &buf);
-        if (cc>0) {
-            cat_Buffer(&buf, str);
-            sz += cc;
-        }
-        else {
-            if (cc<0) sz = cc;
-            break;
-        }
-    }
-    free_Buffer(&buf);
-
-    if (sz>size && modon) {
-        copy_b2Buffer((void*)(str->buf+size), mod, sz-size);
-        str->vldsz = size;
-    }
-    return sz;
+    return _tcp_recv_Buffer_tosize(sock, str, mod, size, 0, FALSE);
 }
 
 
@@ -446,40 +465,14 @@ TCP経由でデータを  現データと合わせて size バイトまで受信
 
 @retval 1以上  受信されたバイト数．
 @retval 0      受信エラー．おそらくは相手側がセッションをクローズした．
-@retval JBXL_ARGS_ERROR       引数に NULLのデータがある．
+@retval JBXL_ARGS_ERROR       引数に NULLのデータがある．または size が負．
+@retval JBXL_MALLOC_ERROR     メモリの確保に失敗した．
 @retval JBXL_NET_RECV_ERROR   受信エラー．
 @retval JBXL_NET_RECV_TIMEOUT タイムアウト．
 */
 int  tcp_recv_Buffer_tosize_wait(int sock, Buffer* str, Buffer* mod, int size, int tm)
 {
-    int cc, sz;
-    int modon = FALSE;
-
-    if (str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
-    if (mod!=NULL && mod->buf!=NULL) modon = TRUE;
-
-    if (modon) memset(mod->buf, 0, mod->vldsz);
-    Buffer buf = make_Buffer(RECVBUFSZ);
-
-    sz = str->vldsz;
-    while (sz<size) {
-        cc = tcp_recv_Buffer_wait(sock, &buf, tm);
-        if (cc>0) {
-            cat_Buffer(&buf, str);
-            sz += cc;
-        }
-        else {
-            if (cc<0) sz = cc;
-            break;
-        }
-    }
-    free_Buffer(&buf);
-
-    if (sz>size && modon) {
-        copy_b2Buffer((void*)(str->buf+size), mod, sz-size);
-        str->vldsz = size;
-    }
-    return sz;
+    return _tcp_recv_Buffer_tosize(sock, str, mod, size, tm, TRUE);
 }
 
 
@@ -827,8 +820,10 @@ int  decomp_url(Buffer url, Buffer* srvurl, Buffer* protocol, Buffer* srvfqdn, u
         item2 = awk_Buffer(url, '/', 3);    // www.tuis.ac.jp:8100
         if (protocol!=NULL) {
             *protocol = dup_Buffer(item1);
-            protocol->buf[protocol->vldsz-1] = '\0';
-            protocol->vldsz--;
+            if (protocol->buf!=NULL && protocol->vldsz>0) {
+                protocol->buf[protocol->vldsz-1] = '\0';     // ':' を削除
+                protocol->vldsz--;
+            }
         }
     }
     else {
@@ -867,7 +862,9 @@ int  decomp_url(Buffer url, Buffer* srvurl, Buffer* protocol, Buffer* srvfqdn, u
     }
      
     if (srvdir!=NULL) {
-        *srvdir = make_Buffer_bystr((char*)(url.buf+strlen((char*)(wrk.buf))));
+        size_t wlen = strlen((char*)wrk.buf);
+        if (wlen<=strlen((char*)url.buf)) *srvdir = make_Buffer_bystr((char*)(url.buf+wlen));
+        else                              *srvdir = make_Buffer_bystr("");
         if ((srvdir->buf)[0]=='\0') copy_s2Buffer("/", srvdir);
     }
 
@@ -1210,7 +1207,7 @@ Buffer  encode_runlength(unsigned char* buf, int len)
 
         if (buf[j]==0x00) {
             k = 0;
-            while (buf[j]==0x00 && j<len) {
+            while (j<len && buf[j]==0x00 && k<255) {    // 1バイトで表せる長さまで
                 k++;
                 j++;
             }
@@ -1294,9 +1291,10 @@ Buffer*  get_Buffer_ringBuffer(ringBuffer* rb, int sz)
 {
     if (rb==NULL) return NULL;
     if (rb->buf==NULL) return NULL;
-    if (sz>rb->datasz) return NULL;
+    if (sz<0 || sz>rb->datasz) return NULL;
 
     Buffer* buf = new_Buffer(sz);
+    if (buf==NULL) return NULL;
 
     if (rb->spoint + sz <= rb->bufsz) {
         copy_b2Buffer(&(rb->buf[rb->spoint]), buf, sz);
@@ -1704,6 +1702,7 @@ int  set_item_tList_node(tList* lp, char deli, int nm, char* value)
     Buffer* bp;
 
     if (lp==NULL || value==NULL) return FALSE;
+    if (nm<=0) nm = 1;
 
     dl[0] = deli;
 
@@ -1807,21 +1806,55 @@ int  replace_item_tList_node(tList* lp, char deli, int nm, char* srcval, char* v
 // File/Directory Tools
 //
 
-/**
-tList*  get_dir_files(const char* dirn)
+/*
+get_dir_files_checked() 用．ディレクトリ名 pth にファイル名 name を連結したノードをリストの最後に追加する．
+*/
+static int  _add_dir_file(tList** top, tList** last, Buffer* pth, const char* name, int fkind)
+{
+    Buffer tmp = dup_Buffer(*pth);
+    if (tmp.buf==NULL) return JBXL_MALLOC_ERROR;
+    if (cat_s2Buffer(name, &tmp)<0) {
+        free_Buffer(&tmp);
+        return JBXL_MALLOC_ERROR;
+    }
+    tList* ln = add_tList_node_str(*last, NULL, (char*)tmp.buf);
+    free_Buffer(&tmp);
+    if (ln==NULL) return JBXL_MALLOC_ERROR;
 
-指定されたディレクトリにあるファイル名の一覧を取得．@n
+    ln->ldat.lv = fkind;
+    if (*top==NULL) *top = ln;
+    *last = ln;
+    return JBXL_NORMAL;
+}
+
+
+/**
+int  get_dir_files_checked(const char* dirn, tList** list)
+
+指定されたディレクトリにあるファイル名の一覧を取得し，結果コードを返す．@n
 Windows の場合は 非 Unicode専用
 
-@param  dirn  ディレクトリ名
-@return ファイル名をバッファ部（ldat.val）に格納したリストへのポインタ．
+@param      dirn  ディレクトリ名
+@param[out] list  ファイル名をバッファ部（ldat.val）に格納したリスト．空のディレクトリなら NULL．失敗した場合も NULL（途中までの一覧は解放する）．
+
+@retval JBXL_NORMAL          成功（*list が NULL なら空のディレクトリ）
+@retval JBXL_ARGS_ERROR      引数が NULL または空文字列
+@retval JBXL_DIR_OPEN_ERROR  ディレクトリを開けない
+@retval JBXL_DIR_READ_ERROR  ディレクトリの列挙の途中でエラーになった（readdir() のエラー，FindNextFileA() の ERROR_NO_MORE_FILES 以外での終了）
+@retval JBXL_MALLOC_ERROR    メモリの確保に失敗した
 
 @attention ldat.lv が 0 ならその他のファイル．1 ならディレクトリ．
+@attention JBXL_NORMAL は，ディレクトリを最後まで列挙できたことを表す．
 */
-tList*  get_dir_files(const char* dirn)
+int  get_dir_files_checked(const char* dirn, tList** list)
 {
-    tList* lp = NULL;
-    tList* ln = NULL;
+    int    ret = JBXL_NORMAL;
+    tList* lp  = NULL;
+    tList* ln  = NULL;
+
+    if (list==NULL) return JBXL_ARGS_ERROR;
+    *list = NULL;
+    if (dirn==NULL || dirn[0]=='\0') return JBXL_ARGS_ERROR;
 
 #ifdef WIN32
 //    WIN32_FIND_DATA  FindFileData;
@@ -1829,29 +1862,34 @@ tList*  get_dir_files(const char* dirn)
     HANDLE hFind;
 
     Buffer pth = make_Buffer_bystr(dirn);
-    if (pth.buf[strlen((char*)pth.buf)-1]!='\\') cat_s2Buffer("\\", &pth);
+    if (pth.buf==NULL) return JBXL_MALLOC_ERROR;
+    if (pth.buf[strlen((char*)pth.buf)-1]!='\\' && cat_s2Buffer("\\", &pth)<0) {
+        free_Buffer(&pth);
+        return JBXL_MALLOC_ERROR;
+    }
     Buffer buf = dup_Buffer(pth);
-    cat_s2Buffer("*", &buf);
+    if (buf.buf==NULL || cat_s2Buffer("*", &buf)<0) {
+        free_Buffer(&buf);
+        free_Buffer(&pth);
+        return JBXL_MALLOC_ERROR;
+    }
 
 //    hFind = FindFirstFile((LPCTSTR)(buf.buf), &FindFileData);
     hFind = FindFirstFileA((LPCSTR)(buf.buf), &FindFileData);
     if (hFind!=INVALID_HANDLE_VALUE) {
-        Buffer tmp;    
         do {
             if (strcmp(".", FindFileData.cFileName) && strcmp("..", FindFileData.cFileName)) { 
                 int fkind = 0;  // other file
                 if (FindFileData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) fkind = 1;    // directory
-                tmp = dup_Buffer(pth);
-                cat_s2Buffer(FindFileData.cFileName, &tmp);
-                ln = add_tList_node_str(ln, NULL, tmp.buf);
-                if (ln!=NULL) ln->ldat.lv = fkind;
-                if (lp==NULL) lp = ln;
-                free_Buffer(&tmp);
+                ret = _add_dir_file(&lp, &ln, &pth, FindFileData.cFileName, fkind);
             }
-        } while (FindNextFileA(hFind, &FindFileData));
+        } while (ret==JBXL_NORMAL && FindNextFileA(hFind, &FindFileData));
+        // FindNextFileA() が FALSE を返した直後に終了理由を確認する．ERROR_NO_MORE_FILES 以外は列挙の途中のエラー
+        if (ret==JBXL_NORMAL && GetLastError()!=ERROR_NO_MORE_FILES) ret = JBXL_DIR_READ_ERROR;
 
         FindClose(hFind);
     }
+    else ret = JBXL_DIR_OPEN_ERROR;
     free_Buffer(&buf);
     free_Buffer(&pth);
 
@@ -1861,31 +1899,44 @@ tList*  get_dir_files(const char* dirn)
     struct dirent *dir;
     
     Buffer pth = make_Buffer_bystr(dirn);
-    if (pth.buf[strlen((char*)pth.buf)-1]!='/') cat_s2Buffer("/", &pth);
+    if (pth.buf==NULL) return JBXL_MALLOC_ERROR;
+    if (pth.buf[strlen((char*)pth.buf)-1]!='/' && cat_s2Buffer("/", &pth)<0) {
+        free_Buffer(&pth);
+        return JBXL_MALLOC_ERROR;
+    }
 
     dp = opendir(dirn);
     if (dp!=NULL ){
-        Buffer tmp;
+        errno = 0;                          // readdir() の NULL が終了かエラーかを errno で区別する
         dir = readdir(dp);
-        while (dir != NULL ){
+        while (dir!=NULL && ret==JBXL_NORMAL) {
             if (strcmp(".", dir->d_name) && strcmp("..", dir->d_name)) { 
                 int fkind = 0;  // other file
                 if (dir->d_type==DT_DIR) fkind = 1; // directory
-                tmp = dup_Buffer(pth);
-                cat_s2Buffer(dir->d_name, &tmp);
-                ln = add_tList_node_str(ln, NULL, (char*)tmp.buf);
-                if (ln!=NULL) ln->ldat.lv = fkind;
-                if (lp==NULL) lp = ln;
-                free_Buffer(&tmp);
+                ret = _add_dir_file(&lp, &ln, &pth, dir->d_name, fkind);
+                if (ret==JBXL_NORMAL && dir->d_type==DT_UNKNOWN) { // d_type をサポートしないファイルシステム
+                    struct stat stbuf;
+                    if (lstat((char*)ln->ldat.val.buf, &stbuf)==0 && S_ISDIR(stbuf.st_mode)) ln->ldat.lv = 1;
+                }
             }
-            dir = readdir(dp);
+            if (ret==JBXL_NORMAL) {
+                errno = 0;
+                dir = readdir(dp);
+            }
         }
+        if (ret==JBXL_NORMAL && errno!=0) ret = JBXL_DIR_READ_ERROR;    // 列挙の途中でエラーになった
 
         closedir(dp);
     }
+    else ret = JBXL_DIR_OPEN_ERROR;
     free_Buffer(&pth);
 
 #endif
+
+    if (ret!=JBXL_NORMAL) {
+        del_tList(&lp);
+        return ret;
+    }
 
     // sort
     ln = lp;
@@ -1900,34 +1951,114 @@ tList*  get_dir_files(const char* dirn)
         ln = ln->next;
     }
 
+    *list = lp;
+    return JBXL_NORMAL;
+}
+
+
+/**
+tList*  get_dir_files(const char* dirn)
+
+指定されたディレクトリにあるファイル名の一覧を取得．@n
+Windows の場合は 非 Unicode専用
+
+@param  dirn  ディレクトリ名
+@return ファイル名をバッファ部（ldat.val）に格納したリストへのポインタ．@n
+        空のディレクトリ，開けないディレクトリ，メモリの確保に失敗した場合は NULL（途中までの一覧は返さない）．@n
+        これらを区別する場合は get_dir_files_checked() を使う．
+
+@attention ldat.lv が 0 ならその他のファイル．1 ならディレクトリ．
+*/
+tList*  get_dir_files(const char* dirn)
+{
+    tList* lp = NULL;
+    get_dir_files_checked(dirn, &lp);
     return lp;
 }
 
 
-tList*  get_dir_files_rcsv(const char* dirn)
-{
-    tList* lp = get_dir_files(dirn);
-    if (lp==NULL) return NULL;
+/**
+int  get_dir_files_rcsv_checked(const char* dirn, tList** list)
 
-    tList* lt = dup_tList(lp);
+指定されたディレクトリにあるファイル名の一覧を再帰的に取得し，結果コードを返す．@n
+一覧は，サブディレクトリの中身がそのディレクトリ自身より前に並ぶ（rm_dir_rcsv() で先頭から削除できる順）．@n
+開けないサブディレクトリ（権限が無いなど）は，そのディレクトリ自身だけを一覧に含め，中身は含めない（従来どおり）．@n
+開いたサブディレクトリの列挙が途中でエラーになった場合は，開けなかった場合と区別して JBXL_DIR_READ_ERROR を返す．
+
+@param      dirn  ディレクトリ名
+@param[out] list  ファイル名をバッファ部（ldat.val）に格納したリスト．失敗した場合は NULL（途中までの一覧は解放する）．
+
+@retval JBXL_NORMAL          成功（*list が NULL なら空のディレクトリ）
+@retval JBXL_ARGS_ERROR      引数が NULL または空文字列
+@retval JBXL_DIR_OPEN_ERROR  dirn を開けない
+@retval JBXL_DIR_READ_ERROR  dirn またはサブディレクトリの列挙の途中でエラーになった
+@retval JBXL_MALLOC_ERROR    メモリの確保に失敗した（サブディレクトリの処理中を含む）
+*/
+int  get_dir_files_rcsv_checked(const char* dirn, tList** list)
+{
+    tList* lp = NULL;
+
+    if (list==NULL) return JBXL_ARGS_ERROR;
+    *list = NULL;
+
+    int ret = get_dir_files_checked(dirn, &lp);
+    if (ret!=JBXL_NORMAL) return ret;
+
+    // lp の元の各ノードを順にたどる．サブディレクトリの一覧は lp の前に追加されるので，lt->next は元のノードのまま．
+    tList* lt = lp;
     while (lt!=NULL) {
         if (lt->ldat.lv==1) {
-            tList* lc = get_dir_files_rcsv((char*)lt->ldat.val.buf);
-            if (lc!=NULL) lp = add_tList_end(lc, lp);
+            tList* lc = NULL;
+            ret = get_dir_files_rcsv_checked((char*)lt->ldat.val.buf, &lc);
+            if (ret==JBXL_NORMAL) {
+                if (lc!=NULL) lp = add_tList_end(lc, lp);
+            }
+            else if (ret!=JBXL_DIR_OPEN_ERROR) {    // 開けないサブディレクトリは従来どおり読み飛ばす．列挙エラー・確保失敗は上位へ返す
+                del_tList(&lp);
+                return ret;
+            }
         }
         lt = lt->next;
     }
-    del_tList(&lt);
 
+    *list = lp;
+    return JBXL_NORMAL;
+}
+
+
+/**
+tList*  get_dir_files_rcsv(const char* dirn)
+
+指定されたディレクトリにあるファイル名の一覧を再帰的に取得．
+
+@return ファイル名を格納したリスト．空のディレクトリ，開けないディレクトリ，失敗した場合は NULL（途中までの一覧は返さない）．@n
+        これらを区別する場合は get_dir_files_rcsv_checked() を使う．
+*/
+tList*  get_dir_files_rcsv(const char* dirn)
+{
+    tList* lp = NULL;
+    get_dir_files_rcsv_checked(dirn, &lp);
     return lp;
 }
 
 
+/**
+void  rm_dir_rcsv(const char* dirn)
+
+ディレクトリ dirn を中身ごと再帰的に削除する．@n
+一覧の取得（get_dir_files_rcsv_checked()）で列挙を最後まで完了できた場合だけ削除を始める．@n
+列挙の途中のエラー（JBXL_DIR_READ_ERROR）やメモリの確保失敗の場合は，何も削除しない．@n
+開けないサブディレクトリの中身は削除されない（そのディレクトリの rmdir() は失敗する）．dirn 自身を開けない場合は rmdir(dirn) だけを行う．
+
+@param  dirn  削除するディレクトリ名
+*/
 void  rm_dir_rcsv(const char* dirn)
 {
     if (dirn==NULL) return;
 
-    tList* lp = get_dir_files_rcsv(dirn);
+    tList* lp = NULL;
+    int ret = get_dir_files_rcsv_checked(dirn, &lp);
+    if (ret!=JBXL_NORMAL && ret!=JBXL_DIR_OPEN_ERROR) return;     // 列挙を完了できなかった．途中までの一覧では削除しない
     tList* lt = lp;
     while (lt!=NULL) {
         if (lt->ldat.lv==1) rmdir((char*)lt->ldat.val.buf);
@@ -1945,6 +2076,7 @@ void  del_file_extension_Buffer(Buffer* path)
 {
     if (path==NULL) return;
 
+    if (path->buf==NULL) return;
     int count = path->vldsz - 1;
     while (count>=0) {
         if (path->buf[count]=='.') {
@@ -1952,6 +2084,7 @@ void  del_file_extension_Buffer(Buffer* path)
             path->vldsz = (int)strlen((char*)path->buf);
             break;
         }
+        else if (path->buf[count]=='/' || path->buf[count]=='\\') break;   // ディレクトリ名の '.' は対象外
         count--;
     }
 }
@@ -2004,8 +2137,15 @@ Buffer  relative_path_Buffer(Buffer src, Buffer dst)
         return rlt;
     }
 
+    if (dst.buf[0]=='\0') {
+        rlt = make_Buffer_str(STR_CRNT_DIR);
+        return rlt;
+    }
+
     Buffer path_a = dup_Buffer(src);
     Buffer path_b = dup_Buffer(dst);
+    path_a.vldsz = (int)strlen((char*)path_a.buf);
+    path_b.vldsz = (int)strlen((char*)path_b.buf);
     //  区切り文字の追加
     if (path_a.buf[path_a.vldsz-1]!=CHAR_DELI_DIR) cat_s2Buffer(STR_DELI_DIR, &path_a);
     if (path_b.buf[path_b.vldsz-1]!=CHAR_DELI_DIR) cat_s2Buffer(STR_DELI_DIR, &path_b);
@@ -2021,8 +2161,8 @@ Buffer  relative_path_Buffer(Buffer src, Buffer dst)
     if (a==CHAR_DELI_DIR && i>0) a = path_a.buf[--i];
     //
     // 手前の区切り文字
-    while (i>=0 && a!=CHAR_DELI_DIR) a = path_a.buf[--i];
-    i++;    // 区切り文字の次
+    while (i>0 && path_a.buf[i]!=CHAR_DELI_DIR) i--;
+    if (path_a.buf[i]==CHAR_DELI_DIR) i++;    // 区切り文字の次
 
     int n = 0, h = i;
     char c = path_a.buf[h];
@@ -2030,10 +2170,11 @@ Buffer  relative_path_Buffer(Buffer src, Buffer dst)
         if (c==CHAR_DELI_DIR) n++;
         c = path_a.buf[++h];
     }
-    if (h!=i) n++;
+    // path_a の末尾には必ず区切り文字があるので，区切り文字の数 = 上がる階層数
 
     if (n==0) {
         rlt = make_Buffer_str(STR_CRNT_DIR);
+        cat_s2Buffer(&path_b.buf[i], &rlt);
     }
     else {
         int j;

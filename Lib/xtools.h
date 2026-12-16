@@ -128,6 +128,8 @@ int     replace_item_tList_node(tList* list, char deli, int nm, char* srcval, ch
 // File, Directory
 tList*  get_dir_files(const char* dirn);                                ///< 指定されたディレクトリにあるファイル名の一覧を取得．
 tList*  get_dir_files_rcsv(const char* dirn);                           ///< 指定されたディレクトリにあるファイル名の一覧を再帰的に取得．
+int     get_dir_files_checked(const char* dirn, tList** list);          ///< get_dir_files() の結果コード版．失敗時 *list は NULL
+int     get_dir_files_rcsv_checked(const char* dirn, tList** list);     ///< get_dir_files_rcsv() の結果コード版．失敗時 *list は NULL
 
 void    rm_dir_rcsv(const char* dirn);                                  ///< 指定されたディレクトリを再帰的に削除する．
 

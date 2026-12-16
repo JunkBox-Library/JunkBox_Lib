@@ -98,9 +98,9 @@ tTree*  free_tTree_node(tTree* node); ///< ツリーノードの解放．解放�
 #define set_tTree_node_bystr(p, i, l, k, v, d, s)    set_tList_node_bystr((p), (i), (l), (k), (v), (d), (s))    ///< set_tList_node_bystr()   
 #define set_tTree_node_byBuffer(p, i, l, k, v, d, s) set_tList_node_byBuffer((p), (i), (l), (k), (v), (d), (s)) ///< set_tList_node_byBuffer()
 
-#define set_tTree_node_int(p, k, d)          set_tList_node_bystr((p), (k), (v), NULL, NULL, NULL, 0)           ///< set_tList_node_bystr()
-#define set_tTree_node_str(p, k, d)          set_tList_node_bystr((p), 0, 0, (char*)(k), (char*)(v), NULL, 0)   ///< set_tList_node_bystr()
-#define set_tTree_node_Buffer(p, k, d)       set_tList_node_byBuffer((p), 0, 0, (k), (v), NULL, 0)              ///< set_tList_node_byBuffer(
+#define set_tTree_node_int(p, k, v)          set_tList_node_bystr((p), (k), (v), NULL, NULL, NULL, 0)           ///< set_tList_node_bystr()
+#define set_tTree_node_str(p, k, v)          set_tList_node_bystr((p), 0, 0, (char*)(k), (char*)(v), NULL, 0)   ///< set_tList_node_bystr()
+#define set_tTree_node_Buffer(p, k, v)       set_tList_node_byBuffer((p), 0, 0, (k), (v), NULL, 0)              ///< set_tList_node_byBuffer(
 
 #define dup_tTree_node(p)                    dup_tList_node(p)                                                  ///< dup_tList_node() 
 
@@ -150,7 +150,7 @@ int     check_match_tTree (tTree* tp, tTree* tr);   ///< tpが trと同じパタ
 tTree*  cmp_sisters_tTree (tTree* tp, tTree* tr);   ///< tpの姉妹ノードが trの姉妹ノードと同じキー値を持っているかどうかを検査する．
 
 int     replace_tTree_node(tTree* pp, tTree* pt);   ///< 同じパターンの枝を検索し，ptのノードの属性で置き換える．
-void    _copy_tTree_byctrl (tTree* pt);             ///< 同じパターンの枝を検索し，ptのノードの属性をコピーする．
+int     _copy_tTree_byctrl (tTree* pt);             ///< 同じパターンの枝を検索し，ptのノードの属性をコピーする．
 void    _clear_tTree_ctrl  (tTree* pp);             ///< ppツリーの ctrlをクリアする．
 
 Buffer  get_value_tTree  (tTree* pp, tTree* pt);    ///< 同じパターンの枝を検索し，一致した枝があれば，その枝の最後のノードの値を返す．

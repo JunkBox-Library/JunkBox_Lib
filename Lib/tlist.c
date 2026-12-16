@@ -157,28 +157,81 @@ void  del_tList_data(tList_data** ldat)
 }
 
 
+static int  _dup_tList(tList* pp, tList** dup);
+
+
+/**
+int  dup_tList_data_checked(tList_data* dup, tList_data ldat)
+
+ノードデータを深く複製し，結果コードを返す．@n
+複製先を空にしてから，キー・値・汎用データ・リストデータの順に複製する．
+どれかの複製に失敗した場合は，複製側で確保した領域だけを解放し，*dup は空（init_tList_data()）になる．@n
+ldat.ptr にデータがあるなら，ldat.sz には正確に ldat.ptr のサイズが設定されている必要がある．
+ptr!=NULL で sz<=0 の場合は内容を複製できないので，複製失敗 (JBXL_ARGS_ERROR) とする．
+
+@param[out] dup   複製したノードデータの格納先．@b 未使用か空（init_tList_data() の状態）であること．
+@param      ldat  複製するノードデータ
+
+@attention *dup は開始時に上書きされ，以前の内容は解放されない．データを所有している変数を渡すと，その領域への参照が失われる．@n
+既存のノードデータを更新する場合は，一時変数に複製し，成功してから古いデータを clear_tList_data() で解放して置き換えること．
+
+@retval JBXL_NORMAL        成功
+@retval JBXL_ARGS_ERROR    dup が NULL，または ptr!=NULL で sz<=0（リストデータ内のノードを含む）
+@retval JBXL_MALLOC_ERROR  メモリの確保に失敗した
+*/
+int  dup_tList_data_checked(tList_data* dup, tList_data ldat)
+{
+    int ret = JBXL_NORMAL;
+
+    if (dup==NULL) return JBXL_ARGS_ERROR;
+    *dup = init_tList_data();
+    if (ldat.ptr!=NULL && ldat.sz<=0) return JBXL_ARGS_ERROR;
+
+    dup->id = ldat.id;
+    dup->lv = ldat.lv;
+
+    if (ldat.key.buf!=NULL) {
+        dup->key = dup_Buffer(ldat.key);
+        if (dup->key.buf==NULL) { ret = JBXL_MALLOC_ERROR; goto error; }
+    }
+    if (ldat.val.buf!=NULL) {
+        dup->val = dup_Buffer(ldat.val);
+        if (dup->val.buf==NULL) { ret = JBXL_MALLOC_ERROR; goto error; }
+    }
+    if (ldat.ptr!=NULL) {
+        dup->ptr = (void*)malloc(ldat.sz);
+        if (dup->ptr==NULL) { ret = JBXL_MALLOC_ERROR; goto error; }
+        memcpy(dup->ptr, ldat.ptr, ldat.sz);
+    }
+    dup->sz = ldat.sz;
+    if (ldat.lst!=NULL) {
+        ret = _dup_tList(ldat.lst, &(dup->lst));
+        if (ret!=JBXL_NORMAL) goto error;
+    }
+    return JBXL_NORMAL;
+
+error:
+    clear_tList_data(dup);      // 複製側で確保した領域だけを解放する
+    *dup = init_tList_data();
+    return ret;
+}
+
+
 /**
 tList_data  dup_tList_data(tList_data ldat)
 
 ノードデータの複製を作成する．@n
-ldat.ptr にデータがあるなら，ldat.sz には正確にldat.ptrのサイズが設定されている必要がある．
+ldat.ptr にデータがあるなら，ldat.sz には正確にldat.ptrのサイズが設定されている必要がある．@n
+複製に失敗した場合（ptr!=NULL で sz<=0 の場合を含む）は空のノードデータ（init_tList_data()）を返す．
+失敗を判別する必要がある場合は dup_tList_data_checked() を使う．
 
 @param  ldat  複製するノードデータ
-@return 複製したノードデータへのポインタ．
+@return 複製したノードデータ．
 */
 tList_data  dup_tList_data(tList_data ldat)
 {
-    tList_data dup;    
-
-    memcpy(&dup, &ldat, sizeof(tList_data));
-    dup.key = dup_Buffer(ldat.key);
-    dup.val = dup_Buffer(ldat.val);
-    if (ldat.ptr!=NULL && ldat.sz>0) {
-        dup.ptr = (void*)malloc(ldat.sz);
-        if (dup.ptr!=NULL) memcpy(dup.ptr, ldat.ptr, ldat.sz);
-    }
-    dup.lst = dup_tList(ldat.lst);
-    
+    tList_data dup;
+    if (dup_tList_data_checked(&dup, ldat)!=JBXL_NORMAL) return init_tList_data();
     return dup;
 }
 
@@ -279,31 +332,46 @@ tList*  del_tList_node(tList** node)
 }    
 
 
+/*
+ノードを複製する．失敗した場合は複製側で確保した領域を解放して，結果コードを返す．
+ノード間のポインタは複製しない．子へのリンクを持たないので num は 0 から始める．
+*/
+static int  _dup_tList_node(tList* node, tList** dup)
+{
+    *dup = NULL;
+    if (node==NULL) return JBXL_ARGS_ERROR;
+
+    tList* pp = (tList*)malloc(sizeof(tList));
+    if (pp==NULL) return JBXL_MALLOC_ERROR;
+    memset(pp, 0, sizeof(tList));
+
+    int ret = dup_tList_data_checked(&(pp->ldat), node->ldat);
+    if (ret!=JBXL_NORMAL) {
+        free(pp);
+        return ret;
+    }
+    pp->depth    = node->depth;
+    pp->num      = 0;
+    pp->ctrl     = node->ctrl;
+    pp->ctrl_alt = node->ctrl_alt;
+    pp->state    = node->state;
+
+    *dup = pp;
+    return JBXL_NORMAL;
+}
+
+
 /**
 tList*  dup_tList_node(tList* node)
 
-ノードデータを複製する (new)．ノードのポインタは複製しない．
+ノードデータを複製する (new)．ノードのポインタは複製しない（子ノードの数 num は 0 になる）．
+
+@return 複製したノードへのポインタ．複製に失敗した場合（ptr!=NULL で sz<=0 の場合を含む）は NULL
 */             
 tList*  dup_tList_node(tList* node)
 {
-    tList* pp;
-    int  sz;
-
-    if (node==NULL) return NULL;
-
-    sz = sizeof(tList);
-    pp = (tList*)malloc(sz);
-    if (pp==NULL) return NULL;
-
-    memcpy(pp, node, sz);
-    pp->ldat = dup_tList_data(node->ldat);
-    pp->next = NULL;
-    pp->prev = NULL;
-    pp->altp = NULL;
-    pp->yngr = NULL;
-    pp->esis = NULL;
-    pp->ysis = NULL;
-
+    tList* pp = NULL;
+    _dup_tList_node(node, &pp);
     return pp;
 }
 
@@ -533,6 +601,48 @@ void  set_tList_node_bydata(tList* node, tList_data dat)
 }
 
 
+/*
+set_tList_node_bystr() / set_tList_node_byBuffer() の共通処理．
+
+nkey, nval は複製済みの新しいキーと値（所有権はこの関数に移る．NULL なら変更しない）．
+ptr は sz>0 の場合だけ複製し，ptr と sz を組で設定する（ptr==NULL または sz<=0 なら変更しない）．
+
+新しいデータの確保をすべて済ませてから古いデータを解放するので，
+新しい値が古いキーなど，ノード自身の別のフィールドを参照していても良い．
+確保に失敗した場合は，ノードを一切変更しない（id, lv も含む）．
+*/
+static void  _set_tList_node_data(tList* pp, int id, int lv, Buffer* nkey, Buffer* nval, void* ptr, int sz)
+{
+    void* nptr = NULL;
+
+    if (ptr!=NULL && sz>0) {
+        nptr = (void*)malloc(sz);
+        if (nptr==NULL) {
+            if (nkey!=NULL) free_Buffer(nkey);
+            if (nval!=NULL) free_Buffer(nval);
+            return;
+        }
+        memcpy(nptr, ptr, sz);
+    }
+
+    pp->ldat.id = id;
+    pp->ldat.lv = lv;
+    if (nkey!=NULL) {
+        free_Buffer(&(pp->ldat.key));
+        pp->ldat.key = *nkey;
+    }
+    if (nval!=NULL) {
+        free_Buffer(&(pp->ldat.val));
+        pp->ldat.val = *nval;
+    }
+    if (nptr!=NULL) {
+        if (pp->ldat.ptr!=NULL) free(pp->ldat.ptr);
+        pp->ldat.ptr = nptr;
+        pp->ldat.sz  = sz;
+    }
+}
+
+
 /**
 void  set_tList_node_bystr(tList* pp, int id, int lv, const char* key, const char* val, void* ptr, int sz)
 
@@ -551,24 +661,22 @@ void  set_tList_node_bystr(tList* pp, int id, int lv, const char* key, const cha
 {
     if (pp==NULL) return;
 
-    pp->ldat.id = id;
-    pp->ldat.lv = lv;
-    pp->ldat.sz = sz;
-
+    // 新しいデータをすべて複製してから置き換える．key, val, ptr がノード自身のデータを指していても良い．
+    Buffer nkey = init_Buffer();
+    Buffer nval = init_Buffer();
     if (key!=NULL) {
-        free_Buffer(&(pp->ldat.key));
-        pp->ldat.key = make_Buffer_bystr(key);
+        nkey = make_Buffer_bystr(key);
+        if (nkey.buf==NULL) return;
     }
     if (val!=NULL) {
-        free_Buffer(&(pp->ldat.val));
-        pp->ldat.val = make_Buffer_bystr(val);
+        nval = make_Buffer_bystr(val);
+        if (nval.buf==NULL) {
+            free_Buffer(&nkey);
+            return;
+        }
     }
 
-    if (sz>0 && ptr!=NULL) {
-        if (pp->ldat.ptr!=NULL) free(pp->ldat.ptr);
-        pp->ldat.ptr = (void*)malloc(sz);
-        if (pp->ldat.ptr!=NULL) memcpy(pp->ldat.ptr, ptr, sz);
-    }
+    _set_tList_node_data(pp, id, lv, key!=NULL ? &nkey : NULL, val!=NULL ? &nval : NULL, ptr, sz);
 }
 
 
@@ -590,24 +698,22 @@ void  set_tList_node_byBuffer(tList* pp, int id, int lv, Buffer key, Buffer val,
 {
     if (pp==NULL) return;
 
-    pp->ldat.id = id;
-    pp->ldat.lv = lv;
-
-    if (pp->ldat.key.buf!=NULL) {
-        free_Buffer(&(pp->ldat.key));
-        pp->ldat.key = dup_Buffer(key);
+    // 新しいデータをすべて複製してから置き換える．key, val, ptr がノード自身のデータを指していても良い．
+    Buffer nkey = init_Buffer();
+    Buffer nval = init_Buffer();
+    if (key.buf!=NULL) {
+        nkey = dup_Buffer(key);
+        if (nkey.buf==NULL) return;
+    }
+    if (val.buf!=NULL) {
+        nval = dup_Buffer(val);
+        if (nval.buf==NULL) {
+            free_Buffer(&nkey);
+            return;
+        }
     }
 
-    if (pp->ldat.val.buf!=NULL) {
-        free_Buffer(&(pp->ldat.val));
-        pp->ldat.val = dup_Buffer(val);
-    }
-
-    if (sz>0 && ptr!=NULL) {
-        if (pp->ldat.ptr!=NULL) free(pp->ldat.ptr);
-        pp->ldat.ptr = (void*)malloc(sz);
-        if (pp->ldat.ptr!=NULL) memcpy(pp->ldat.ptr, ptr, sz);
-    }
+    _set_tList_node_data(pp, id, lv, key.buf!=NULL ? &nkey : NULL, val.buf!=NULL ? &nval : NULL, ptr, sz);
 }
 
 
@@ -625,9 +731,9 @@ tList*  update_tList_node(tList* pp, tList* pt)
     tList* pm;
     tList_data ldat;
 
-    if (pt==NULL) return pp;
-    
-    ldat = pp->ldat;
+    if (pp==NULL || pt==NULL) return pp;
+
+    ldat = pt->ldat;
     pm = update_tList_node_byBuffer(pp, ldat.id, ldat.lv, ldat.key, ldat.val, ldat.ptr, ldat.sz);
     
     return pm;
@@ -846,32 +952,49 @@ int  del_tList_key(tList** pl, const char* key, int no)
 }
 
 
+/*
+リストを先頭から順に複製する．失敗した場合は途中まで複製したリストを解放して，結果コードを返す．
+*/
+static int  _dup_tList(tList* pp, tList** dup)
+{
+    tList* top  = NULL;
+    tList* last = NULL;
+
+    *dup = NULL;
+    while (pp!=NULL) {
+        tList* node = NULL;
+        int ret = _dup_tList_node(pp, &node);
+        if (ret!=JBXL_NORMAL) {
+            del_all_tList(&top);
+            return ret;
+        }
+        if (top==NULL) top = node;
+        else {
+            last->next = node;
+            node->prev = last;
+        }
+        last = node;
+        pp = pp->next;
+    }
+
+    *dup = top;
+    return JBXL_NORMAL;
+}
+
+
 /**
 tList*  dup_tList(tList* pp)
 
 リストを複製する．
 
 @param  pp  複製元のリストへのポインタ．
-@return 複製されたリストへのポインタ．
+@return 複製されたリストへのポインタ．複製に失敗した場合は，途中まで複製した部分を解放して NULL を返す．
 */             
 tList*  dup_tList(tList* pp)
 {
-    tList* pt;
-    tList* pl;
-    tList* tt;
-
-    if (pp==NULL) return NULL;
-
-    pt = pl = dup_tList_node(pp);
-    pp = pp->next;
-
-    while(pp!=NULL) {
-        tt = dup_tList_node(pp);
-        pl = insert_tList(pl, tt);
-        pp = pp->next;
-    }
-
-    return pt;
+    tList* dup = NULL;
+    _dup_tList(pp, &dup);
+    return dup;
 }
 
 
@@ -1225,7 +1348,10 @@ tList*  strstr_tList(tList* pl, const char* key, int len, int no)
     if (no<=0) no = 1;
 
     while (pl!=NULL) {
-        if (len>=0) {
+        if (pl->ldat.key.buf==NULL) {
+            // キーが無いノードは対象外
+        }
+        else if (len>=0) {
             if (strstr((char*)(pl->ldat).key.buf, key)!=NULL) {
                 nn++;
                 if (no==nn) return pl;
@@ -1472,7 +1598,10 @@ tList*  strstr_back_tList(tList* pl, const char* key, int len, int no)
     pl = find_tList_end(pl);
 
     while (pl!=NULL) {
-        if (len>=0) {
+        if (pl->ldat.key.buf==NULL) {
+            // キーが無いノードは対象外
+        }
+        else if (len>=0) {
             if (strstr((char*)(pl->ldat).key.buf, key)!=NULL) {
                 nn++;
                 if (no==nn) return pl;
@@ -2178,8 +2307,7 @@ tList*  read_tList_fp(FILE* fp, int mode)
 
     if (fp==NULL) return NULL;
 
-    str = fgets(val, LBUF, fp);     // str is unused
-    while (!feof(fp)) {
+    while (fgets(val, LBUF, fp)!=NULL) {
         if (mode>0) {
             if (mode>1) {
                 int i;
@@ -2197,7 +2325,7 @@ tList*  read_tList_fp(FILE* fp, int mode)
             str = (char*)malloc(LBUF+1);
             if (str!=NULL) {
                 memset(str, 0, LBUF+1);
-                strncpy(val, str, LBUF);
+                strncpy(str, val, LBUF);
             }
         }
 
@@ -2210,7 +2338,6 @@ tList*  read_tList_fp(FILE* fp, int mode)
             }
             free(str);
         }
-        str = fgets(val, LBUF, fp);     // str is unused
     }
     
     return lp;
@@ -2270,7 +2397,12 @@ tList*  read_index_tList_fp(FILE* fp, char deli)
         fst = awk_Buffer(pp->ldat.key, deli, 1);
         //snd = awk_Buffer(pp->ldat.key, deli, 2);
         //snd = make_Buffer_bystr((char*)&(pp->ldat.key.buf[fst.vldsz]));
-        snd = make_Buffer_bystr((char*)&(pp->ldat.key.buf[fst.vldsz]) + 1);
+        if (fst.vldsz>=0 && pp->ldat.key.buf[fst.vldsz]!='\0') {
+            snd = make_Buffer_bystr((char*)&(pp->ldat.key.buf[fst.vldsz]) + 1);
+        }
+        else {
+            snd = make_Buffer_bystr("");    // 区切り文字が無い
+        }
         key = pack_Buffer(fst, ' ');
         val = pack_Buffer(snd, ' ');
         if (lt==NULL) lt = add_tList_node_byBuffer(NULL, 0, 0, key, val, NULL, 0);

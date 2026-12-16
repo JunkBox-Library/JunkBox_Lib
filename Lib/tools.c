@@ -1282,42 +1282,44 @@ bufには十分な領域がなければならない．frmは bufとメモリ領�
 */
 char*  replace_str(char* buf, int len, const char* frm, const char* tos)
 {
-    char* wrk = NULL;
-    int i, j, k, slen, flen, tlen;
+    char*  wrk = NULL;
+    size_t i, j, slen, flen, tlen, size;
 
     if (buf==NULL || frm==NULL || tos==NULL) return NULL;
-    if (len<=0) len = (int)strlen(buf) + 1;
+    slen = strlen(buf);
+    if (len>0) size = (size_t)len;
+    else       size = slen + 1;
+    if (size==0) return NULL;           // slen+1 が桁あふれした
 
-    wrk = (char*)malloc(len);
+    wrk = (char*)malloc(size);
     if (wrk==NULL) return NULL;
-    memset(wrk, 0, len);
 
-    slen = (int)strlen(buf);
-    flen = (int)strlen(frm);
-    tlen = (int)strlen(tos);
+    flen = strlen(frm);
+    tlen = strlen(tos);
 
+    // j<size を常に保ち，size-1-j（終端 '\0' を除いた残り容量）と比較することで桁あふれを避ける
     i = j = 0;
-    while (i<slen && j<len) {
-        if (!strncmp((const char*)(buf+i), frm, flen)){
-            for (k=0; k<tlen; k++) {
-                wrk[j+k] = tos[k];
+    while (i<slen) {
+        if (flen>0 && !strncmp((const char*)(buf+i), frm, flen)){
+            if (tlen>size-1-j) {        // 領域が足りない
+                free(wrk);
+                return NULL;
             }
+            memcpy(wrk+j, tos, tlen);
             i += flen;
             j += tlen;
         }
         else {
+            if (j>=size-1) {            // 終端の 1Byte を確保できない
+                free(wrk);
+                return NULL;
+            }
             wrk[j++] = buf[i++];
         }
     }
 
-    //
-    if (j>=len) {
-        free(wrk);
-        return NULL;
-    }
-
     wrk[j] = '\0';
-    for (k=0; k<=j; k++) buf[k] = wrk[k];
+    memcpy(buf, wrk, j+1);
     free(wrk);
 
     return buf;
@@ -2104,6 +2106,7 @@ char* del_file_name(const char* str)
 
     char* path = (char*)str;
     int len = (int)strlen(str);
+    if (len==0) return NULL;
     if (len==1) {
         if (path[0]==cc) return path;
         else return NULL;
@@ -2491,17 +2494,17 @@ unsigned long int  write_file(const char* fname, unsigned char* buf, long unsign
 @param   fname ファイル名．
 @param   buf  書き込むデータへのポインタ．
 @param   size 書き込むデータのサイズ．
-@return  実際に書き込んだデータサイズ
+@return  実際に書き込んだデータサイズ．fclose() 失敗時は 0 を返す．
 */
 long unsigned int  write_file(const char* fname, unsigned char* buf, long unsigned int size)
 {
-    if (size==0) return 0;
+    if (fname==NULL || buf==NULL || size==0) return 0;
 
     FILE* fp = fopen(fname, "wb");
     if (fp==NULL) return 0;
 
-    size = (long unsigned int)fwrite(buf, size, 1, fp);
-    fclose(fp);
+    size = (long unsigned int)fwrite(buf, 1, size, fp);
+    if (fclose(fp)!=0) return 0;            // バッファの書き出しに失敗した
 
     return size;
 }
@@ -2509,52 +2512,38 @@ long unsigned int  write_file(const char* fname, unsigned char* buf, long unsign
 
 int  mkdirp(const char* path, mode_t mode)
 {
-    if (path==NULL) return JBXL_ARGS_ERROR;
+    if (path==NULL || path[0]=='\0') return JBXL_ARGS_ERROR;
 
-    long unsigned int lpath  = (long unsigned int)strlen(path);
-    char* file_name = (char*)malloc(lpath + 1);
-    if (file_name==NULL) return JBXL_MALLOC_ERROR;
-    memcpy(file_name, path, lpath);
-    file_name[lpath] = '\0';
-    //
-    long unsigned int size = 0;
-    int  mark = 1;
+    size_t lpath = strlen(path);
+    char* wrk = (char*)malloc(lpath + 1);
+    if (wrk==NULL) return JBXL_MALLOC_ERROR;
+    memcpy(wrk, path, lpath + 1);
+    while (lpath>1 && wrk[lpath-1]=='/') wrk[--lpath] = '\0';     // 末尾の '/' を削除
+
+    size_t start = 1;               // 先頭の '/'（絶対パス）は区切りとして扱わない
 #ifdef WIN32
-    if (lpath>=2 && file_name[1]==':') mark = 2;    // ex.) "D:/abc/xyz"
+    if (lpath>=2 && wrk[1]==':') start = 3;    // ex.) "D:/abc/xyz"
 #endif
 
-    char* wrk = (char*)malloc(lpath + 1);
-    if (wrk==NULL) {
-        free(file_name);
-        return JBXL_MALLOC_ERROR;
-    }
     int result = JBXL_NORMAL;
-    while (size < lpath && result==JBXL_NORMAL) {
-        memcpy(wrk, file_name, lpath + 1);
-        int dirs = 0;
-        long unsigned int ptr = 0;
-        for (ptr=0; ptr<=lpath; ptr++) {
-            if (wrk[ptr]=='/')  dirs++;
-            if (mark==dirs) {
-                wrk[ptr] = '\0';
-                struct stat stbuf;
-                int ret = stat(wrk, &stbuf);
-                if (ret>=0) {
-                    if (!(stbuf.st_mode & S_IFDIR)) {
-                        result = JBXL_FILE_EXIST_ERROR;
-                    }
-                    break;
-                }
-                ret = mkdir(wrk, mode);
-                if (ret<0) result = JBXL_DIR_MAKE_ERROR;
-                break;
-            }
-            size = ptr;
+    size_t ptr;
+    for (ptr=start; ptr<=lpath && result==JBXL_NORMAL; ptr++) {
+        if (wrk[ptr]!='/' && wrk[ptr]!='\0') continue;
+        if (wrk[ptr-1]=='/') continue;          // 連続する '/'
+
+        char save = wrk[ptr];
+        wrk[ptr] = '\0';
+        struct stat stbuf;
+        if (stat(wrk, &stbuf)==0) {
+            if ((stbuf.st_mode & S_IFMT)!=S_IFDIR) result = JBXL_FILE_EXIST_ERROR;
         }
-        mark++;
+        else if (mkdir(wrk, mode)<0 && errno!=EEXIST) {
+            result = JBXL_DIR_MAKE_ERROR;
+        }
+        wrk[ptr] = save;
     }
+
     free(wrk);
-    free(file_name);
     return result;
 }
 
@@ -2954,6 +2943,7 @@ unsigned char*  decode_urlenc(unsigned char* buf, int* sz)
     int i, j, len;
     unsigned char* dec;
 
+    if (sz!=NULL) *sz = 0;
     if (buf==NULL) return NULL;
 
     len = (int)strlen((const char*)buf) + 1;
@@ -2964,8 +2954,7 @@ unsigned char*  decode_urlenc(unsigned char* buf, int* sz)
     i = j = 0;
     while (buf[i]!='\0') {
         if (buf[i]=='%') {
-            if (buf[i+1]=='\0') return dec;
-            if (buf[i+2]=='\0') return dec;
+            if (buf[i+1]=='\0' || buf[i+2]=='\0') break;     // 不完全なエンコード
             dec[j++] = decode_hex(buf[i+1], buf[i+2]);
             i += 2;
         }
@@ -2976,7 +2965,7 @@ unsigned char*  decode_urlenc(unsigned char* buf, int* sz)
         i++;
     }
 
-    *sz = j;
+    if (sz!=NULL) *sz = j;
     return dec;
 }
                 
@@ -3051,6 +3040,9 @@ unsigned char*  decode_quoted_printable(unsigned char* buf, int* sz)
     int    i, j, len;
     unsigned char*  dec;
 
+    if (sz!=NULL) *sz = 0;
+    if (buf==NULL) return NULL;
+
     len = (int)strlen((const char*)buf) + 1;
     dec = (unsigned char*)malloc(len);
     if (dec==NULL) return NULL;
@@ -3059,8 +3051,15 @@ unsigned char*  decode_quoted_printable(unsigned char* buf, int* sz)
     i = j = 0;
     while (buf[i]!='\0') {
         if (buf[i]=='=') {
-            if (buf[i+1]=='\0') return dec;
-            if (buf[i+2]=='\0') return dec;
+            if (buf[i+1]==CHAR_LF) {                        // ソフト改行 =LF
+                i += 2;
+                continue;
+            }
+            if (buf[i+1]=='\0' || buf[i+2]=='\0') break;     // 不完全なエンコード
+            if (buf[i+1]==CHAR_CR && buf[i+2]==CHAR_LF) {   // ソフト改行 =CRLF
+                i += 3;
+                continue;
+            }
             dec[j++] = decode_hex(buf[i+1], buf[i+2]);
             i += 2;
         }
@@ -3071,7 +3070,7 @@ unsigned char*  decode_quoted_printable(unsigned char* buf, int* sz)
         i++;
     }
 
-    *sz = j;
+    if (sz!=NULL) *sz = j;
     return dec;
 }
 
@@ -3199,8 +3198,8 @@ unsigned char  decode_hex(unsigned char pp1, unsigned char pp2)
 
     if (pp2>=0x30 && pp2<=0x39)      pp2 -= 0x30;    // 0-9
     else if (pp2>=0x41 && pp2<=0x46) pp2 -= 0x37;    // A-F
-    else if (pp2>=0x41 && pp2<=0x46) pp2 -= 0x57;    // a-f
-    else                             pp1 =  0x00;
+    else if (pp2>=0x61 && pp2<=0x66) pp2 -= 0x57;    // a-f
+    else                             pp2 =  0x00;
 
     ret = (pp1<<4) + pp2;
     return ret;
@@ -3363,7 +3362,7 @@ int  put_ringBuffer(ringBuffer* rb, unsigned char* pp, int sz)
     if (rb==NULL) return JBXL_ARGS_ERROR;
     rb->state = JBXL_NORMAL;
 
-    if (pp==NULL)      return JBXL_ARGS_ERROR;
+    if (pp==NULL || sz<0) return JBXL_ARGS_ERROR;
     if (rb->buf==NULL) return JBXL_TOOLS_BUF_ERROR;
     if (rb->datasz+sz>rb->bufsz) {
         rb->state = JBXL_ERROR;
@@ -3405,7 +3404,7 @@ unsigned char*  get_ringBuffer(ringBuffer* rb, int sz)
 
     if (rb==NULL) return NULL;
     if (rb->buf==NULL) return NULL;
-    if (sz>rb->datasz) return NULL;
+    if (sz<0 || sz>rb->datasz) return NULL;
 
     pp = (unsigned char*)malloc(sz+1);
     if (pp==NULL)  return NULL;
@@ -3517,9 +3516,9 @@ int  put_mstream(mstream* sb, unsigned char* mesg)
     if (sb->buf==NULL) return JBXL_TOOLS_BUF_ERROR;
 
     len = (int)strlen((const char*)mesg);
-    for (i=0, n=0, m=0; i<len; i++) {
+    for (i=0, n=0, m=-1; i<len; i++) {
         if (mesg[i]==CHAR_LF || (mesg[i]==CHAR_CR && mesg[i+1]!=CHAR_LF)) {
-            if (m==0) m = i;
+            if (m<0) m = i;
             n++;
         }
     }

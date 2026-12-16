@@ -157,6 +157,10 @@ tXML*  xml_parse_seq(tXML* xml, char* pp)
     xml = find_xml_top(xml);
     xml->altp = node;
 
+    if (node->state<0) {                // エラー（属性の解析失敗を含む）はツリーの途中で止まっていても先頭に伝える
+        xml->state = node->state;
+        return xml;
+    }
     if (xml!=node) return xml;
 
     if (node->state==JBXL_NORMAL) xml->state = JBXL_XML_PARSED;
@@ -191,6 +195,8 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
 @return 最後に処理したノードノードへのポインタ．ppがNULLの場合は xml, xmlが NULLの場合は NULLが返る．
 @retval 負数 @b state エラーの場合は stateに 負数の値が入る．
 */
+static int  _xml_parse_attr(const char* pp, tList** list);
+
 tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
 {
     int   n, node_end;
@@ -265,8 +271,12 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
             else if (*(pp+1)=='?') {
                 n = xml_parse_processing_node(pp, &node_name, &node_attr);
                 if (n>0) {
-                    if (!strncasecmp("xml", node_name, 3)) {
-                        attrs = xml_parse_attr(node_attr);
+                    if (!strcasecmp("xml", node_name)) {        // XML 宣言はターゲット名 xml の完全一致．xml-stylesheet などは一般の処理命令
+                        int ret = _xml_parse_attr(node_attr, &attrs);
+                        if (ret!=JBXL_NORMAL) {                 // 属性の解析に失敗．ノードを追加せずに停止する
+                            n = ret;
+                            goto node_failed;
+                        }
                         added = add_tTree_node_bystr(xml, XML_DOC_NODE, 0, node_name, NULL, NULL, 0);
                         if (added==NULL) goto allocation_failed;
                         xml = added;
@@ -289,7 +299,11 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
                 n = xml_parse_start_node(pp, &node_name, &node_attr, &node_end);
 
                 if (n>0) {
-                    attrs = xml_parse_attr(node_attr);
+                    int ret = _xml_parse_attr(node_attr, &attrs);
+                    if (ret!=JBXL_NORMAL) {                     // 属性の解析に失敗．ノードを追加せずに停止する
+                        n = ret;
+                        goto node_failed;
+                    }
                     added = add_tTree_node_bystr(xml, XML_NAME_NODE, 0, node_name, NULL, NULL, 0);
                     if (added==NULL) goto allocation_failed;
                     xml = added;
@@ -325,6 +339,7 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
                 }
             }
 
+node_failed:
             freeNull(node_name);
             freeNull(node_attr);
             freeNull(value);
@@ -524,6 +539,7 @@ int  xml_parse_end_node(char* pp, char** node_name)
     work[mm] = '\0';
     *node_name = pack_head_tail_char(work, ' ');
     free(work);
+    if (*node_name==NULL) return JBXL_MALLOC_ERROR;     // NULL は確保失敗のときだけ返る
     //PRINT_MESG("END   --> %s  %d\n", *node_name, (int)strlen(*node_name));
 
     return nn + 1;
@@ -573,106 +589,120 @@ int  xml_parse_content(char* pp, char** content)
 
     *content = pack_head_tail_char(work, ' ');
     free(work);
+    if (*content==NULL) return JBXL_MALLOC_ERROR;       // NULL は確保失敗のときだけ返る．「値なし」と区別する
     //PRINT_MESG("VALUE --> %s  %d\n", *content, (int)strlen(*content));
 
     return nn;
 }
 
 
+#define  _IS_XML_SPACE(c)  ((c)==' ' || (c)==CHAR_TAB || (c)==CHAR_LF || (c)==CHAR_CR)
+
+/*
+int  _xml_parse_attr(const char* pp, tList** list)
+
+xml_parse_attr() の本体．結果コードと属性リストを別々に返す．解釈する形式は  AAA="GGG" xxxx='1234' @n
+属性の区切りには空白・タブ・改行を使用でき，'=' の前後に空白があっても良い．
+
+@param      pp     テキストで保存されている属性へのポインタ．NULL は属性なしとみなす．
+@param[out] *list  生成したリストの先頭．属性が無い場合，またはエラーの場合は NULL．
+
+@retval JBXL_NORMAL           正常終了（属性なしを含む）．先頭ノードの state は JBXL_XML_NODE_CLOSED．
+@retval JBXL_XML_PARSE_ERROR  構文エラー．途中まで作ったリストは解放される．
+@retval JBXL_MALLOC_ERROR     メモリの確保に失敗した．途中まで作ったリストは解放される．
+@retval JBXL_ARGS_ERROR       list が NULL．
+*/
+static int  _xml_parse_attr(const char* pp, tList** list)
+{
+    int    ret  = JBXL_NORMAL;
+    char*  work = NULL;
+    tList* top  = NULL;
+    tList* last = NULL;
+
+    if (list==NULL) return JBXL_ARGS_ERROR;
+    *list = NULL;
+    if (pp==NULL) return JBXL_NORMAL;
+
+    // 名前と値（引用符を含む）の作業領域．どちらも pp の長さ + 引用符2個 + '\0' を超えない
+    size_t len = strlen(pp);
+    work = (char*)malloc(len + 3);
+    if (work==NULL) return JBXL_MALLOC_ERROR;
+    char* nm = NULL;
+    char* vl = NULL;
+
+    const char* pt = pp;
+    while (ret==JBXL_NORMAL) {
+        while (_IS_XML_SPACE(*pt)) pt++;
+        if (*pt=='\0') break;
+
+        // 属性名
+        const char* ns = pt;
+        while (*pt!='\0' && *pt!='=' && !_IS_XML_SPACE(*pt)) pt++;
+        size_t nlen = (size_t)(pt - ns);
+        while (_IS_XML_SPACE(*pt)) pt++;
+        if (nlen==0 || *pt!='=') { ret = JBXL_XML_PARSE_ERROR; break; }
+        pt++;
+        while (_IS_XML_SPACE(*pt)) pt++;
+
+        // 属性値
+        char qt = *pt;
+        if (qt!='"' && qt!='\'') { ret = JBXL_XML_PARSE_ERROR; break; }
+        const char* vs = ++pt;
+        while (*pt!=qt && *pt!='\0') pt++;
+        if (*pt=='\0') { ret = JBXL_XML_PARSE_ERROR; break; }
+        size_t vlen = (size_t)(pt - vs);
+        pt++;
+        if (*pt!='\0' && !_IS_XML_SPACE(*pt)) { ret = JBXL_XML_PARSE_ERROR; break; }
+
+        // 名前と値（前後に引用符を付ける）を作業領域に作る
+        nm = work;
+        memcpy(nm, ns, nlen);
+        nm[nlen] = '\0';
+        tList* node = add_tList_node_str(last, nm, "");     // 値は下で設定する
+        if (node==NULL) { ret = JBXL_MALLOC_ERROR; break; }
+        if (top==NULL) top = node;
+        last = node;
+
+        vl = work;
+        vl[0] = qt;
+        memcpy(vl+1, vs, vlen);
+        vl[vlen+1] = qt;
+        vl[vlen+2] = '\0';
+        Buffer val = make_Buffer_bystr(vl);
+        if (val.buf==NULL) { ret = JBXL_MALLOC_ERROR; break; }
+        free_Buffer(&(node->ldat.val));
+        node->ldat.val = val;
+    }
+    free(work);
+
+    if (ret!=JBXL_NORMAL) {
+        del_all_tList(&top);
+        return ret;
+    }
+    if (top!=NULL) top->state = JBXL_XML_NODE_CLOSED;
+    *list = top;
+    return JBXL_NORMAL;
+}
+
+
 /**
 tList*  xml_parse_attr(char* pp)
 
-XMLのノード属性を解釈して，リスト(tList)にする． 解釈する形式は  AAA="GGG" xxxx="1234"
+XMLのノード属性を解釈して，リスト(tList)にする． 解釈する形式は  AAA="GGG" xxxx="1234" @n
+属性の区切りには空白・タブ・改行を使用でき，'=' の前後に空白があっても良い．
 
 @param  pp  テキストで保存されている属性へのポインタ．
 
-@return 生成したリストの先頭へのポインタ．
-@retval JBXL_XML_PARSE_ERR  @b state パースエラーの場合は state に JBXL_XML_PARSE_ERROR が設定される．
-@retval JBXL_XML_NODE_CLOSED  @b state 正常に終了した場合は JBXL_XML_NODE_CLOSED が設定される．
+@return 生成したリストの先頭へのポインタ．先頭ノードの state には JBXL_XML_NODE_CLOSED が設定される．
+@retval NULL  属性が無い，構文エラー，またはメモリの確保に失敗した．@n
+              これらを区別する必要がある場合は内部関数 _xml_parse_attr() を使う．
+              （以前は構文エラーでも途中までのリストを返していたが，現在は NULL を返す）
 */
 tList*  xml_parse_attr(char* pp)
 {
-    int    sz;
-    char*  nm;
-    char*  vl;
-    char*  pt;
-    char   qt;
     tList* lp = NULL;
-    tList* lt = NULL;
-
-    // 作業メモリの確保
-    if (pp==NULL) return NULL;
-    sz = (int)strlen((const char*)pp) + 1;
-    nm = (char*)malloc(sz);
-    if (nm==NULL) return NULL;
-    memset(nm, 0, sz);
-
-    vl = (char*)malloc(sz);
-    if (vl==NULL) {
-        free(nm);
-        return NULL;
-    }
-    memset(vl, 0, sz);
-
-    // Parse for AAA="BBB" CCC="DDDD"
-    while (*pp==' ' && *pp!='\0') pp++;
-    while (*pp!='\0') {
-        pt = pp;
-        while (*pt!='=' && *pt!='\0') pt++;
-        if (*pt=='\0') {
-            if (lt!=NULL) lt->state = JBXL_XML_PARSE_ERROR;
-            break;
-        }
-
-        sz = (int)(pt - pp);
-        memcpy(nm, pp, (size_t)sz);
-        nm[sz] = '\0';
-
-        pt++;
-        if (*pt!='"' && *pt!='\'') {
-            if (lt!=NULL) lt->state = JBXL_XML_PARSE_ERROR;
-            break;
-        }
-        else qt = *pt;
-
-        pt++;
-        pp = pt;
-        while(*pt!=qt && *pt!='\0') pt++;
-        if (*pt=='\0') {
-            if (lt!=NULL) lt->state = JBXL_XML_PARSE_ERROR;
-            break;
-        }
-
-        sz = (int)(pt - pp);
-        memcpy(vl+1, pp, (size_t)sz);
-        vl[0]     = qt;
-        vl[sz+1] = qt;
-        vl[sz+2] = '\0';
-
-        tList* node = add_tList_node_str(lp, nm, vl);
-        if (lt==NULL) lt = node;
-        if (node==NULL) {
-            del_tList(&lt);
-            break;
-        }
-        lp = node;
-        pp = pt + 1;
-
-        if (*pp!=' ' && *pp!='\0') {
-            lt->state = JBXL_XML_PARSE_ERROR;
-            break;
-        }
-        while (*pp==' ' && *pp!='\0') pp++;
-    }
-
-    //
-    free(nm);
-    free(vl);
-
-    if (lt!=NULL) {
-        if (lt->state!=JBXL_XML_PARSE_ERROR) lt->state = JBXL_XML_NODE_CLOSED;
-    }
-    return lt;
+    if (_xml_parse_attr(pp, &lp)!=JBXL_NORMAL) return NULL;
+    return lp;
 }
 
 
@@ -680,7 +710,9 @@ tList*  xml_parse_attr(char* pp)
 int  xml_parse_processing_node(char* pp, char** node_name, char** node_attr)
 
 XMLのプロセッシングノードを処理する．処理できるノードの型は <?processing?>@n
-プロセッシング部分は解釈せずに，そのまま node_name, node_attrに格納される．
+プロセッシング部分は解釈せずに，そのまま node_name, node_attrに格納される．@n
+ターゲット名が xml（大文字小文字は区別しない）と完全に一致する場合だけ，xml_parse() は XML 宣言（XML_DOC_NODE）として node_attr を属性として解析する．@n
+それ以外の処理命令（XML_PROCESS_NODE）では，node_attr はそのまま ldat.val に保存され，逆パース時にもそれを出力する．
 
 @param      pp           ノードへのポインタ．'<' を指すポインタ．
 @param[out] *node_name    プロセッシングの名前部分が格納される．要free
@@ -702,7 +734,7 @@ int  xml_parse_processing_node(char* pp, char** node_name, char** node_attr)
     if (strncmp(pp, "<?", 2)) return JBXL_XML_PARSE_ERROR;
 
     pt = pp = pp + 2;
-    pt = skip_chars(pt, " ?");
+    pt = skip_chars(pt, " \t\r\n?");        // ターゲット名の後には空白・タブ・改行を置ける
     if (pt==NULL) return JBXL_XML_PARSE_ERROR;
 
     nn = mm = (int)(pt - pp);
@@ -720,7 +752,7 @@ int  xml_parse_processing_node(char* pp, char** node_name, char** node_attr)
     }
 
     // for attribute
-    if (*pt==' ') {
+    if (_IS_XML_SPACE(*pt)) {
         pp = pt = pt + 1;
         while (*pt==' ' || *pt==CHAR_TAB || *pt==CHAR_LF || *pt==CHAR_CR) pt++;
         nn += (int)(pt - pp) + 1;
@@ -908,6 +940,42 @@ void   close_xml(tXML* pp)
 // Inverse Parse
 //
 
+/*
+逆パース（xml_inverse_parse() など）用のバッファ追加関数．
+追加に失敗した場合は buf->state にエラーコード（負数）を設定する．buf->state が負数の場合は何もしない．
+src が NULL（データなし）の場合は何も追加しない（エラーではない）．
+*/
+static void  _xml_cat_s2Buffer(const char* str, Buffer* buf)
+{
+    if (buf==NULL || buf->state<0 || str==NULL) return;
+    int ret = cat_s2Buffer(str, buf);
+    if (ret<0) buf->state = ret;
+}
+
+
+static void  _xml_cat_Buffer(Buffer* src, Buffer* buf)
+{
+    if (buf==NULL || buf->state<0 || src==NULL || src->buf==NULL) return;
+    int ret = cat_Buffer(src, buf);
+    if (ret<0) buf->state = ret;
+}
+
+
+static void  _xml_add_indent(Buffer* buf, char cc, int len)
+{
+    if (buf==NULL || buf->state<0 || len<=0) return;
+    char* indent = (char*)malloc((size_t)len + 1);
+    if (indent==NULL) {
+        buf->state = JBXL_MALLOC_ERROR;
+        return;
+    }
+    memset(indent, cc, (size_t)len);
+    indent[len] = '\0';
+    _xml_cat_s2Buffer(indent, buf);
+    free(indent);
+}
+
+
 /**
 Buffer  xml_inverse_parse(tXML* pp, int mode)
 
@@ -923,6 +991,7 @@ ppに格納された XMLデータを元の書式に戻して Bufferに格納す�
 @param  mode    @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 
 @return 変換したXMLデータを格納した Buffer変数．
+@return 出力中にメモリの確保に失敗した場合は，出力途中の Buffer を解放して空の Buffer（buf==NULL）を返す．
 */
 Buffer  xml_inverse_parse(tXML* pp, int mode)
 {
@@ -940,6 +1009,10 @@ Buffer  xml_inverse_parse(tXML* pp, int mode)
 
     while (pp->esis!=NULL) pp = pp->esis;
     _xml_to_Buffer(pp, &buf, mode, pp->depth);
+    if (buf.state<0) {                  // 出力中にバッファへの追加に失敗した．不完全な出力は返さない
+        free_Buffer(&buf);
+        return init_Buffer();
+    }
 
     return buf;
 }
@@ -969,6 +1042,7 @@ void  _xml_to_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
             _xml_to_Buffer(pp->next, buf, mode, indent);
             xml_close_node_Buffer(pp, buf, mode, indent);
         }
+        if (buf->state<0) return;       // 追加に失敗した．以降は出力しない
         
         pp = pp->ysis;
     } while(pp!=NULL);
@@ -990,173 +1064,171 @@ void  xml_open_node_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
 @param  mode    @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @param  mode    @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @param  indent  インデントを付け始める深さ．modeが XML_TAB_FORMAT, XML_SPACE_FORMAT, ML_SPACE4_FORMAT のときのみ有効．
+@attention バッファへの追加に失敗した場合は buf->state にエラーコード（負数）が設定され，以降の追加は行われない．
 */
 void  xml_open_node_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
 {
-    int i;
-
     // Name TAG
     if (pp->ldat.id==XML_NAME_NODE) {
         if (mode!=XML_ONELINE_FORMAT) {
-            if (buf->vldsz>0 && buf->buf[buf->vldsz-1]!='\n') cat_s2Buffer(CRLF, buf);
+            if (buf->vldsz>0 && buf->buf[buf->vldsz-1]!='\n') _xml_cat_s2Buffer(CRLF, buf);
         }
         //
         if (mode==XML_TAB_FORMAT) {
-            add_indent_Buffer(buf, '\t', pp->depth - indent);
+            _xml_add_indent(buf, '\t', pp->depth - indent);
         }
         else if (mode==XML_SPACE_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*2 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*2 - indent);
         }
         else if (mode==XML_SPACE4_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*4 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*4 - indent);
         }
 
-        cat_s2Buffer("<", buf);
-        cat_Buffer(&(pp->ldat.key), buf);
+        _xml_cat_s2Buffer("<", buf);
+        _xml_cat_Buffer(&(pp->ldat.key), buf);
         if (pp->ldat.lst!=NULL) {
             xml_attr_to_Buffer(pp->ldat.lst, buf);
         }
         if (pp->next==NULL) {
             if (pp->state==JBXL_XML_NODE_EMPTY) {
-                cat_s2Buffer(" />", buf);
+                _xml_cat_s2Buffer(" />", buf);
             }
             else {
-                cat_s2Buffer("></", buf);
-                cat_Buffer(&(pp->ldat.key), buf);
-                cat_s2Buffer(">", buf);
+                _xml_cat_s2Buffer("></", buf);
+                _xml_cat_Buffer(&(pp->ldat.key), buf);
+                _xml_cat_s2Buffer(">", buf);
             }
             if (mode!=XML_ONELINE_FORMAT) {
-                cat_s2Buffer(CRLF, buf);
+                _xml_cat_s2Buffer(CRLF, buf);
             }
         }
         else {
-            cat_s2Buffer(">", buf);
+            _xml_cat_s2Buffer(">", buf);
         }
     }
     
     // Content
     else if (pp->ldat.id==XML_CONTENT_NODE) {
-        if (buf->buf[buf->vldsz-1]=='\n') {
+        if (buf->vldsz>=2 && buf->buf[buf->vldsz-1]=='\n') {
             buf->buf[buf->vldsz-2] = '\0';
             buf->vldsz -= 2;
         }
         //
         if (pp->esis!=NULL || pp->ysis!=NULL) {
-            cat_s2Buffer(CRLF, buf);
-            char* tabs = (char*)malloc(pp->depth-indent+1);
-            if (tabs!=NULL) {
-                for (i=indent; i<pp->depth; i++) tabs[i-indent] = '\t';
-                tabs[pp->depth-indent] = '\0';
-                cat_s2Buffer(tabs, buf);
-                free(tabs);
-            }
+            _xml_cat_s2Buffer(CRLF, buf);
+            _xml_add_indent(buf, '\t', pp->depth - indent);
         }
         //
-        cat_Buffer(&(pp->ldat.key), buf);
+        _xml_cat_Buffer(&(pp->ldat.key), buf);
         //
-        if (pp->esis!=NULL) cat_s2Buffer(CRLF, buf);
+        if (pp->esis!=NULL) _xml_cat_s2Buffer(CRLF, buf);
     }
 
     // xml TAG
     else if (pp->ldat.id==XML_DOC_NODE) {
         if (mode==XML_TAB_FORMAT) {
-            add_indent_Buffer(buf, '\t', pp->depth - indent);
+            _xml_add_indent(buf, '\t', pp->depth - indent);
         }
         else if (mode==XML_SPACE_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*2 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*2 - indent);
         }
         else if (mode==XML_SPACE4_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*4 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*4 - indent);
         }
 
-        cat_s2Buffer("<?", buf);
+        _xml_cat_s2Buffer("<?", buf);
         if (pp->ldat.key.buf!=NULL) {
-            cat_Buffer(&(pp->ldat.key), buf);
+            _xml_cat_Buffer(&(pp->ldat.key), buf);
         }
         if (pp->ldat.lst!=NULL) {
             xml_attr_to_Buffer(pp->ldat.lst, buf);
         }
-        cat_s2Buffer("?>", buf);
+        _xml_cat_s2Buffer("?>", buf);
 
-        if (mode!=XML_ONELINE_FORMAT) cat_s2Buffer(CRLF, buf);
+        if (mode!=XML_ONELINE_FORMAT) _xml_cat_s2Buffer(CRLF, buf);
     }
 
     // Comment TAG
     else if (pp->ldat.id==XML_COMMENT_NODE) {
         if (mode!=XML_ONELINE_FORMAT) {
-            if (buf->buf[buf->vldsz-1]!='\n') cat_s2Buffer(CRLF, buf);
+            if (buf->vldsz>0 && buf->buf[buf->vldsz-1]!='\n') _xml_cat_s2Buffer(CRLF, buf);
         }
 
         if (mode==XML_TAB_FORMAT) {
-            add_indent_Buffer(buf, '\t', pp->depth - indent);
+            _xml_add_indent(buf, '\t', pp->depth - indent);
         }
         else if (mode==XML_SPACE_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*2 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*2 - indent);
         }
         else if (mode==XML_SPACE4_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*4 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*4 - indent);
         }
 
-        cat_s2Buffer("<!--", buf);
+        _xml_cat_s2Buffer("<!--", buf);
         if (pp->ldat.val.buf!=NULL) {
-            cat_Buffer(&(pp->ldat.val), buf);
+            _xml_cat_Buffer(&(pp->ldat.val), buf);
         }
-        cat_s2Buffer("-->", buf);
+        _xml_cat_s2Buffer("-->", buf);
 
-        if (mode!=XML_ONELINE_FORMAT) cat_s2Buffer(CRLF, buf);
+        if (mode!=XML_ONELINE_FORMAT) _xml_cat_s2Buffer(CRLF, buf);
     }
 
     // Data TAG
     else if (pp->ldat.id==XML_DATA_NODE) {
         if (mode!=XML_ONELINE_FORMAT) {
-            if (buf->buf[buf->vldsz-1]!='\n') cat_s2Buffer(CRLF, buf);
+            if (buf->vldsz>0 && buf->buf[buf->vldsz-1]!='\n') _xml_cat_s2Buffer(CRLF, buf);
         }
         //
         if (mode==XML_TAB_FORMAT) {
-            add_indent_Buffer(buf, '\t', pp->depth - indent);
+            _xml_add_indent(buf, '\t', pp->depth - indent);
         }
         else if (mode==XML_SPACE_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*2 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*2 - indent);
         }
         else if (mode==XML_SPACE4_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*4 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*4 - indent);
         }
 
-        cat_s2Buffer("<!", buf);
+        _xml_cat_s2Buffer("<!", buf);
         if (pp->ldat.val.buf!=NULL) {
-            cat_Buffer(&(pp->ldat.val), buf);
+            _xml_cat_Buffer(&(pp->ldat.val), buf);
         }
-        cat_s2Buffer(">", buf);
+        _xml_cat_s2Buffer(">", buf);
 
-        if (mode!=XML_ONELINE_FORMAT) cat_s2Buffer(CRLF, buf);
+        if (mode!=XML_ONELINE_FORMAT) _xml_cat_s2Buffer(CRLF, buf);
     }
 
     // Processing TAG
     else if (pp->ldat.id==XML_PROCESS_NODE) {
         if (mode!=XML_ONELINE_FORMAT) {
-            if (buf->buf[buf->vldsz-1]!='\n') cat_s2Buffer(CRLF, buf);
+            if (buf->vldsz>0 && buf->buf[buf->vldsz-1]!='\n') _xml_cat_s2Buffer(CRLF, buf);
         }
         //
         if (mode==XML_TAB_FORMAT) {
-            add_indent_Buffer(buf, '\t', pp->depth - indent);
+            _xml_add_indent(buf, '\t', pp->depth - indent);
         }
         else if (mode==XML_SPACE_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*2 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*2 - indent);
         }
         else if (mode==XML_SPACE4_FORMAT) {
-            add_indent_Buffer(buf, ' ', pp->depth*4 - indent);
+            _xml_add_indent(buf, ' ', pp->depth*4 - indent);
         }
 
-        cat_s2Buffer("<?", buf);
+        _xml_cat_s2Buffer("<?", buf);
         if (pp->ldat.key.buf!=NULL) {
-            cat_Buffer(&(pp->ldat.key), buf);
+            _xml_cat_Buffer(&(pp->ldat.key), buf);
         }
-        if (pp->ldat.lst!=NULL) {
+        if (pp->ldat.val.buf!=NULL && pp->ldat.val.buf[0]!='\0') {     // 解析時に ldat.val に保存した内容
+            _xml_cat_s2Buffer(" ", buf);
+            _xml_cat_Buffer(&(pp->ldat.val), buf);
+        }
+        if (pp->ldat.lst!=NULL) {           // 呼び出し側が属性リストを設定した場合（互換のため）
             xml_attr_to_Buffer(pp->ldat.lst, buf);
         }
-        cat_s2Buffer(" ?>", buf);
+        if (pp->ldat.val.buf!=NULL && pp->ldat.val.buf[0]!='\0') _xml_cat_s2Buffer("?>", buf);
+        else _xml_cat_s2Buffer(" ?>", buf);
 
-        if (mode!=XML_ONELINE_FORMAT) cat_s2Buffer(CRLF, buf);
+        if (mode!=XML_ONELINE_FORMAT) _xml_cat_s2Buffer(CRLF, buf);
     }
     return;
 }
@@ -1176,6 +1248,7 @@ void  xml_close_node_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
 @param  mode    @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @param  mode    @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @param  indent  インデントを付け始める深さ．modeが XML_INDENT_MODE のときのみ有効．
+@attention バッファへの追加に失敗した場合は buf->state にエラーコード（負数）が設定され，以降の追加は行われない．
 */
 void  xml_close_node_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
 {
@@ -1183,20 +1256,20 @@ void  xml_close_node_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
         if (pp->next!=NULL) {
             if (pp->next->ldat.id!=XML_CONTENT_NODE || pp->next->ysis!=NULL) {
                 if (mode==XML_TAB_FORMAT) {
-                    add_indent_Buffer(buf, '\t', pp->depth - indent);
+                    _xml_add_indent(buf, '\t', pp->depth - indent);
                 }
                 else if (mode==XML_SPACE_FORMAT) {
-                    add_indent_Buffer(buf, ' ', pp->depth*2 - indent);
+                    _xml_add_indent(buf, ' ', pp->depth*2 - indent);
                 }
                 else if (mode==XML_SPACE4_FORMAT) {
-                    add_indent_Buffer(buf, ' ', pp->depth*4 - indent);
+                    _xml_add_indent(buf, ' ', pp->depth*4 - indent);
                 }
             }
-            cat_s2Buffer("</", buf);
-            cat_Buffer(&(pp->ldat.key), buf);
-            cat_s2Buffer(">", buf);
+            _xml_cat_s2Buffer("</", buf);
+            _xml_cat_Buffer(&(pp->ldat.key), buf);
+            _xml_cat_s2Buffer(">", buf);
 
-            if (mode!=XML_ONELINE_FORMAT) cat_s2Buffer(CRLF, buf);
+            if (mode!=XML_ONELINE_FORMAT) _xml_cat_s2Buffer(CRLF, buf);
         }
     }
     return;
@@ -1210,16 +1283,17 @@ void  xml_attr_to_Buffer(tList* pp, Buffer* buf)
 
 @param  pp   属性データが格納されたリストへのポインタ．
 @param  buf  変換した属性データを格納する Buffer変数．
+@attention バッファへの追加に失敗した場合は buf->state にエラーコード（負数）が設定され，以降の追加は行われない．
 */
 void  xml_attr_to_Buffer(tList* pp, Buffer* buf)
 {
     while (pp!=NULL) {
-        cat_s2Buffer(" ", buf);
-        cat_Buffer(&(pp->ldat.key), buf);
+        _xml_cat_s2Buffer(" ", buf);
+        _xml_cat_Buffer(&(pp->ldat.key), buf);
 
         if (pp->ldat.val.buf!=NULL) {
-            cat_s2Buffer("=", buf);
-            cat_Buffer(&(pp->ldat.val), buf);
+            _xml_cat_s2Buffer("=", buf);
+            _xml_cat_Buffer(&(pp->ldat.val), buf);
         }
         pp = pp->next;
     }
@@ -1259,6 +1333,7 @@ tXML*  add_xml_node(tXML* xml, const char* name)
     if (name==NULL) return NULL;
 
     pp = add_tTree_node_bystr(xml, XML_NAME_NODE, 0, name, NULL, NULL, 0);
+    if (pp==NULL) return NULL;
     pp->state = JBXL_XML_NODE_EMPTY;
     if (pp->prev!=NULL) pp->prev->ldat.lv++;
 
@@ -1282,6 +1357,7 @@ tXML*  insert_xml_node(tXML* xml, const char* name)
     if (xml==NULL || name==NULL) return NULL;
 
     pp = insert_tTree_node_bystr(xml, XML_NAME_NODE, 0, name, NULL, NULL, 0);
+    if (pp==NULL) return NULL;
     pp->state = JBXL_XML_NODE_EMPTY;
     if (pp->prev!=NULL) pp->prev->ldat.lv++;
 
@@ -1328,6 +1404,7 @@ tXML*  add_xml_content_node(tXML* xml, const char* content)
     if (xml->ldat.id!=XML_NAME_NODE) return NULL;
 
     pp = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, content, NULL, NULL, 0);
+    if (pp==NULL) return NULL;
     pp->state = JBXL_XML_NODE_CLOSED;
     if (pp->prev!=NULL) pp->prev->ldat.lv++;
   
@@ -1432,14 +1509,19 @@ int  add_xml_content_area(tXML* xml, int len)
 /**
 tXML*  add_xml_attr(tXML* xml, const char* attr)
 
-xml に属性ノード（attr）を追加する．
+xml に属性ノード（attr）を追加する．@n
+新しい属性の解析がすべて成功してから既存の属性リストに追加する．失敗した場合，xml は変更されない．
+
+@return xml．引数が不正，属性の構文エラー，メモリの確保に失敗した場合は NULL
 */
 tXML*  add_xml_attr(tXML* xml, const char* attr)
 {
     if (xml==NULL || attr==NULL) return NULL;
     if (xml->ldat.id!=XML_NAME_NODE) return NULL;
 
-    tList* lp = xml_parse_attr((char*)attr);
+    tList* lp = NULL;
+    if (_xml_parse_attr(attr, &lp)!=JBXL_NORMAL) return NULL;
+    if (lp==NULL) return xml;                   // 追加する属性が無い
 
     if (xml->ldat.lst==NULL) xml->ldat.lst = lp;
     else add_tList_end(xml->ldat.lst, lp);
@@ -1458,10 +1540,11 @@ tXML*  add_xml_attr_str(tXML* xml, const char* name, const char* value)
     if (xml==NULL || name==NULL) return NULL;
 
     Buffer attr = make_xml_attr_str(name, value);
-    add_xml_attr(xml, (char*)attr.buf);
+    tXML* ret = NULL;
+    if (attr.buf!=NULL) ret = add_xml_attr(xml, (char*)attr.buf);    // 失敗した場合は NULL
     free_Buffer(&attr);
 
-    return xml;
+    return ret;
 }
 
 
@@ -1475,10 +1558,11 @@ tXML*  add_xml_attr_int(tXML* xml, const char* name, int value)
     if (xml==NULL || name==NULL) return NULL;
     //
     Buffer attr = make_xml_attr_int(name, value);
-    add_xml_attr(xml, (char*)attr.buf);
+    tXML* ret = NULL;
+    if (attr.buf!=NULL) ret = add_xml_attr(xml, (char*)attr.buf);    // 失敗した場合は NULL
     free_Buffer(&attr);
 
-    return xml;
+    return ret;
 }
 
 
@@ -1492,10 +1576,11 @@ tXML*  add_xml_attr_float(tXML* xml, const char* name, float value)
     if (xml==NULL || name==NULL) return NULL;
     //
     Buffer attr = make_xml_attr_float(name, value);
-    add_xml_attr(xml, (char*)attr.buf);
+    tXML* ret = NULL;
+    if (attr.buf!=NULL) ret = add_xml_attr(xml, (char*)attr.buf);    // 失敗した場合は NULL
     free_Buffer(&attr);
 
-    return xml;
+    return ret;
 }
 
 
@@ -1509,10 +1594,11 @@ tXML*  add_xml_attr_double(tXML* xml, const char* name, double value)
     if (xml==NULL || name==NULL) return NULL;
     //
     Buffer attr = make_xml_attr_double(name, value);
-    add_xml_attr(xml, (char*)attr.buf);
+    tXML* ret = NULL;
+    if (attr.buf!=NULL) ret = add_xml_attr(xml, (char*)attr.buf);    // 失敗した場合は NULL
     free_Buffer(&attr);
 
-    return xml;
+    return ret;
 }
 
 
@@ -1641,12 +1727,12 @@ char* xml_get_node_attr(tXML* node, const char* attr)
 */
 char* xml_get_node_attr(tXML* node, const char* attr)
 {
-    if (node==NULL) return NULL;
+    if (node==NULL || attr==NULL) return NULL;
 
     if (node->ldat.id==XML_NAME_NODE) {
         tList* lt = node->ldat.lst;
         while (lt!=NULL) {
-            if (!strcmp((const char*)lt->ldat.key.buf, attr)) return (char*)(lt->ldat.val.buf);
+            if (lt->ldat.key.buf!=NULL && !strcmp((const char*)lt->ldat.key.buf, attr)) return (char*)(lt->ldat.val.buf);
             lt = lt->next;
         }
     }
@@ -1664,6 +1750,7 @@ XMLツリー ppの直下に（Yunger Sister として）XMLツリー tpを複製
 
 @return 複製された XMLツリーへのポインタ．
 @return pp がNULLでない場合は pp．pp がNULLの場合は，tpを複製したツリーのトップ．
+@retval NULL  複製に失敗した．pp は変更されない（dup_merge_tTree() を参照）．
 */
 tXML*  dup_merge_xml(tXML* pp, tXML* tp)
 {
@@ -1980,14 +2067,14 @@ pp の姉妹ツリーも検索する．@n
 pt の中で ctrl が @b TREE_NOCMP_NODE または @b TREE_NOCMP_COPY_NODE となっているノードは比較されない．@n
 これらのノードは必ず一致する．コピーを行うのは ptの最後のノードのみである．
 
-コピーする属性は @b ldat.id, @b ldat.lv, @b ldat.sz, @b ldat.key, l@b dat.val, @b ldat.ptr, @b ldat.lst @n
-@b ldat.val, @b ldat.ptr, @b ldat.lst については，ptで値が設定されていなければ，置き換えを行わない．
+コピーする属性は @b ldat.id, @b ldat.lv, @b ldat.sz, @b ldat.key, @b ldat.val, @b ldat.ptr, @b ldat.lst @n
+@b ldat.key, @b ldat.val, @b ldat.ptr, @b ldat.lst については，ptで値が設定されていなければ，置き換えを行わない．@b ldat.sz は @b ldat.ptr と同時に置き換える．
     
 @param  pp  検索対象のXMLツリー．姉妹ツリーも検索する．
 @param  pt  検索パターン
 
-@retval TRUE  設定する枝を見つけた．正常に設定れたかどうかは不明．
-@retval FALSE 設定する枝を見つけられなかった．
+@retval TRUE  設定する枝を見つけ，設定した．
+@retval FALSE 設定する枝を見つけられなかった．または設定するデータの複製に失敗した（このとき ppは変更されない）．
 */
 int set_xml_end_node(tXML* pp, tXML* pt)
 {
@@ -2015,8 +2102,8 @@ int set_xml_end_node(tXML* pp, tXML* pt)
     while(pp->esis!=NULL) pp = pp->esis;
     ret = find_match_xml(pp, pt);
     if (ret) {
-        _copy_tTree_byctrl(pt);
-        adjust_tTree_depth(pp);
+        if (_copy_tTree_byctrl(pt)) adjust_tTree_depth(pp);
+        else ret = FALSE;                   // 設定に失敗した．pp は変更されていない
     }
 
     _clear_tTree_ctrl(pm);
@@ -2118,6 +2205,7 @@ tXML*  get_xml_content(tXML* pp, tXML* pt)
 
     tt = find_xml_end(pt);
     if (tt==NULL) return NULL;
+    tXML* te = tt;
     dm = add_xml_content_node(tt, (char*)"DUMMY");
     if (dm==NULL) return NULL;
     dm->ctrl = TREE_NOCMP_NODE;
@@ -2129,6 +2217,7 @@ tXML*  get_xml_content(tXML* pp, tXML* pt)
     else     tt = NULL;
 
     del_xml(&dm);
+    te->ldat.lv--;                  // add_xml_content_node() で増えたコンテント数を戻す
     _clear_tTree_ctrl(pm);
 
     return tt;
@@ -2286,7 +2375,9 @@ int  get_xml_int_attr(tXML* pp, tXML* pt, const char* attr)
         if (val!=NULL) {
             Buffer buf = make_Buffer_bystr(val);
             char* ptr  = (char*)buf.buf;
-            if (ptr[strlen(ptr)-1]=='"') ptr[strlen(ptr)-1] = '\0';
+            if (ptr==NULL) return ret;
+            size_t vlen = strlen(ptr);
+            if (vlen>0 && ptr[vlen-1]=='"') ptr[vlen-1] = '\0';
             if (ptr[0]=='"') ptr++;
             ret = atoi(ptr);
             free_Buffer(&buf);
@@ -2313,7 +2404,9 @@ double  get_xml_double_attr(tXML* pp, tXML* pt, const char* attr)
         if (val!=NULL) {
             Buffer buf = make_Buffer_bystr(val);
             char* ptr  = (char*)buf.buf;
-            if (ptr[strlen(ptr)-1]=='"') ptr[strlen(ptr)-1] = '\0';
+            if (ptr==NULL) return ret;
+            size_t vlen = strlen(ptr);
+            if (vlen>0 && ptr[vlen-1]=='"') ptr[vlen-1] = '\0';
             if (ptr[0]=='"') ptr++;
             ret = atof(ptr);
             free_Buffer(&buf);
@@ -2337,8 +2430,8 @@ pt の中で ctrl が TREE_NOCMP_NODE または TREE_NOCMP_COPY_NODE となっ�
 @param  pt    検索パターン
 @param  at    設定する属性の格納されたリスト．ldat.key に属性名，ldat.val に属性値("",''付き)
 
-@retval TRUE  設定する枝を見つけた．正常に設置されたかどうかは不明．
-@retval FALSE 設定する枝を見つけられなかった．
+@retval TRUE  属性を設定した．
+@retval FALSE 設定する枝を見つけられなかった．または atの複製に失敗した（このとき元の属性はそのまま残る）．
 */
 int  set_xml_attr(tXML* pp, tXML* pt, tList* at)
 {
@@ -2347,11 +2440,13 @@ int  set_xml_attr(tXML* pp, tXML* pt, tList* at)
     if (pp==NULL || pt==NULL || at==NULL) return FALSE;
 
     tt  = get_xml_node(pp, pt);
-    if (tt!=NULL) {
-        del_all_tList(&(tt->ldat.lst));
-        tt->ldat.lst = dup_tList(at);
-    }
-    else return FALSE;
+    if (tt==NULL) return FALSE;
+
+    tList* lst = dup_tList(at);             // 先に複製し，成功してから古い属性を解放する
+    if (lst==NULL) return FALSE;
+    del_all_tList(&(tt->ldat.lst));
+    tt->ldat.lst = lst;
+
     return TRUE;
 }
 
@@ -2595,7 +2690,9 @@ int  get_xml_int_attr_bystr(tXML* pp, const char* str, const char* attr)
         if (val!=NULL) {
             Buffer buf = make_Buffer_bystr(val);
             char* ptr  = (char*)buf.buf;
-            if (ptr[strlen(ptr)-1]=='"') ptr[strlen(ptr)-1] = '\0';
+            if (ptr==NULL) return ret;
+            size_t vlen = strlen(ptr);
+            if (vlen>0 && ptr[vlen-1]=='"') ptr[vlen-1] = '\0';
             if (ptr[0]=='"') ptr++;
             ret = atoi(ptr);
             free_Buffer(&buf);
@@ -2623,7 +2720,9 @@ double  get_xml_double_attr_bystr(tXML* pp, const char* str, const char* attr)
         if (val!=NULL) {
             Buffer buf = make_Buffer_bystr(val);
             char* ptr  = (char*)buf.buf;
-            if (ptr[strlen(ptr)-1]=='"') ptr[strlen(ptr)-1] = '\0';
+            if (ptr==NULL) return ret;
+            size_t vlen = strlen(ptr);
+            if (vlen>0 && ptr[vlen-1]=='"') ptr[vlen-1] = '\0';
             if (ptr[0]=='"') ptr++;
             ret = atof(ptr);
             free_Buffer(&buf);
@@ -2662,7 +2761,7 @@ int  replace_xml_content_bystr(tXML*pp, const char* str, const char* src, const 
     tXML* tx;
     int   rt;
 
-    if (pp==NULL || src==NULL || src==NULL || dst==NULL) return FALSE;
+    if (pp==NULL || str==NULL || src==NULL || dst==NULL) return FALSE;
 
     tx = xml_parse((char*)str);
     rt = replace_xml_content(pp, tx, src, dst);
@@ -2740,14 +2839,15 @@ tList*  get_xml_content_list(tXML* pp, tXML* pt)
         else return NULL;
     }
 
-    dm = find_xml_end(pt);
-    if (dm==NULL) return NULL;
-    dm = add_xml_content_node(dm, (char*)"DUMMY");
+    tXML* te = find_xml_end(pt);
+    if (te==NULL) return NULL;
+    dm = add_xml_content_node(te, (char*)"DUMMY");
     if (dm==NULL) return NULL;
     dm->ctrl = TREE_NOCMP_NODE;
 
     lp = find_match_xml_endlist(pp, pt);
     del_xml(&dm);
+    te->ldat.lv--;                  // add_xml_content_node() で増えたコンテント数を戻す
 
     return lp;
 }
@@ -3378,6 +3478,113 @@ int  _replace_all_node_byid_rcsv(tXML* pp, const char* src, const char* dst, int
 /////////////////////////////////////////////////////////////////////////////////////////////
 // XML-RPC
 
+/*
+xml_rpc_request_pack() 用の厳密な複製処理．
+
+dup_tList_data() / dup_merge_tTree() は，ptr が設定されていて sz<=0 の場合に元のポインタを共有したり，
+確保の失敗を呼び出し側に伝えなかったりする．作業用ツリーは最後に解放するので，ここでは
+「複製側が所有権を確立できた領域だけを持つ」「どこかで確保に失敗したら全体を失敗とする」複製を行う．
+*/
+
+static tList*  _xml_rpc_dup_list(tList* lp);
+
+// ノードデータ src を dst に複製する．失敗した場合は dst 側で確保した領域を解放して FALSE を返す．
+// ptr は sz>0 で大きさが分かる場合だけ複製する．sz<=0 の ptr は所有権を確立できないので複製しない．
+static int  _xml_rpc_dup_ldat(tList_data* dst, tList_data* src)
+{
+    *dst = init_tList_data();
+    dst->id = src->id;
+    dst->lv = src->lv;
+
+    if (src->key.buf!=NULL) {
+        dst->key = dup_Buffer(src->key);
+        if (dst->key.buf==NULL) goto error;
+    }
+    if (src->val.buf!=NULL) {
+        dst->val = dup_Buffer(src->val);
+        if (dst->val.buf==NULL) goto error;
+    }
+    if (src->ptr!=NULL && src->sz>0) {
+        dst->ptr = (void*)malloc(src->sz);
+        if (dst->ptr==NULL) goto error;
+        memcpy(dst->ptr, src->ptr, src->sz);
+        dst->sz = src->sz;
+    }
+    if (src->lst!=NULL) {
+        dst->lst = _xml_rpc_dup_list(src->lst);
+        if (dst->lst==NULL) goto error;
+    }
+    return TRUE;
+
+error:
+    clear_tList_data(dst);
+    return FALSE;
+}
+
+
+// リスト（属性リストなど）を先頭から順に複製する．失敗した場合は途中まで複製したリストを削除して NULL を返す．
+static tList*  _xml_rpc_dup_list(tList* lp)
+{
+    tList* top  = NULL;
+    tList* last = NULL;
+
+    while (lp!=NULL) {
+        tList* pp = new_tList_node();
+        if (pp==NULL) {
+            del_all_tList(&top);
+            return NULL;
+        }
+        pp->depth    = lp->depth;
+        pp->ctrl     = lp->ctrl;
+        pp->ctrl_alt = lp->ctrl_alt;
+        pp->state    = lp->state;
+        if (!_xml_rpc_dup_ldat(&(pp->ldat), &(lp->ldat))) {
+            free(pp);
+            del_all_tList(&top);
+            return NULL;
+        }
+        if (top==NULL) top = pp;
+        else {
+            last->next = pp;
+            pp->prev = last;
+        }
+        last = pp;
+        lp = lp->next;
+    }
+    return top;
+}
+
+
+// ノード node とその子孫を複製する（node の姉妹は複製しない）．
+// 失敗した場合は途中まで複製した部分木を削除して NULL を返す．
+static tXML*  _xml_rpc_dup_tree(tXML* node)
+{
+    tXML* pp = new_tTree_node();
+    if (pp==NULL) return NULL;
+
+    pp->depth    = node->depth;
+    pp->ctrl     = node->ctrl;
+    pp->ctrl_alt = node->ctrl_alt;
+    pp->state    = node->state;
+    if (!_xml_rpc_dup_ldat(&(pp->ldat), &(node->ldat))) {
+        free(pp);
+        return NULL;
+    }
+
+    tXML* child = node->next;
+    while (child!=NULL) {
+        tXML* dup = _xml_rpc_dup_tree(child);
+        if (dup==NULL) {
+            del_xml(&pp);
+            return NULL;
+        }
+        add_tTree_node(pp, dup);        // num と depth は add_tTree_node() が設定する
+        child = child->ysis;
+    }
+    return pp;
+}
+
+
 /**
 XML-RPC用のデータを生成する．@n
 
@@ -3412,14 +3619,43 @@ XML-RPC用のデータを生成する．@n
 Buffer  xml_rpc_request_pack(const char* name, tXML* xml)
 {
     tXML* ptr = init_xml_doc();
-    tXML* top = add_xml_node(ptr, "methodCall");
-    tXML* mnm = add_xml_node(top, "methodName");
-    tXML* prs = add_xml_node(top, "params");
-    tXML* prm = add_xml_node(prs, "param");
-    add_xml_content_node(mnm, name);
+    if (ptr==NULL) return init_Buffer();
+    // XML宣言の解析（属性を含む）に失敗した場合，xml_parse() は負の state を返す．
+    if (ptr->state<0 || ptr->next==NULL) {
+        del_all_xml(&ptr);
+        return init_Buffer();
+    }
+    // 骨組みの作成．親が NULL のまま次のノードを作らないように，1段ずつ確認する．
+    tXML* top = NULL;
+    tXML* mnm = NULL;
+    tXML* prs = NULL;
+    tXML* prm = NULL;
+    int   ok  = (top = add_xml_node(ptr, "methodCall"))!=NULL &&
+                (mnm = add_xml_node(top, "methodName"))!=NULL &&
+                (prs = add_xml_node(top, "params"))!=NULL &&
+                (prm = add_xml_node(prs, "param"))!=NULL &&
+                (name==NULL || add_xml_content_node(mnm, name)!=NULL);
+    if (!ok) {
+        del_all_xml(&ptr);
+        return init_Buffer();
+    }
 
-    join_xml(prm, xml);
+    // xml は呼び出し側のデータなので，ノード xml（とその子孫）を複製して作業用のツリーに追加する．
+    // 以前の join_xml() と同様に，アンカーなら次のノードを使い，xml の姉妹ノードは追加しない．
+    // 子孫や属性の複製に1つでも失敗したら，不完全な要求は返さずに空の Buffer を返す．
+    tXML* node = xml;
+    if (node!=NULL && node->ldat.id==XML_ANCHOR_NODE) node = node->next;
+    if (node!=NULL) {
+        tXML* dup = _xml_rpc_dup_tree(node);
+        if (dup==NULL) {
+            del_all_xml(&ptr);
+            return init_Buffer();
+        }
+        add_tTree_node(prm, dup);
+    }
+
     Buffer buf = xml_inverse_parse(ptr, XML_ONELINE_FORMAT);
+    del_all_xml(&ptr);              // 作業用のツリーを削除する．呼び出し側の xml は変更されない．
 
     return buf;
 }

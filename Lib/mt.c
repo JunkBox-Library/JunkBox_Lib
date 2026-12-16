@@ -108,7 +108,7 @@ int    newton_method(PTR_DFFUNC func, PTR_DFFUNC dfunc, double* t0, double eps)
         n++;
     }
 
-    if (n==MAX_ITRTN_NEWTON_METHOD) return 0;
+    if (Xabs(ff)>eps) return 0;                 // 収束しなかった
     *t0 = tt;
     return n;
 }

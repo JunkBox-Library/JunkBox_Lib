@@ -583,13 +583,12 @@ void    _del_delete_node_tTree(tTree** pp)
 
     while(tp!=NULL) {
         if (tp->next) _del_delete_node_tTree(&(tp->next));
+        tTree* nx = tp->ysis;       // 削除前に次の姉妹を保存する
         // delete own
         if (tp->ctrl==TREE_DELETE_NODE || tp->ctrl_alt==TREE_DELETE_NODE) {
-            tTree* tt = tp;
             del_tTree_node(&tp);
-            tp = tt;
         }
-        tp = tp->ysis;
+        tp = nx;
     }
     return;
 }
@@ -629,13 +628,12 @@ void    _del_non_keep_node_tTree(tTree** pp)
 
     while(tp!=NULL) {
         if (tp->next) _del_non_keep_node_tTree(&(tp->next));
+        tTree* nx = tp->ysis;       // 削除前に次の姉妹を保存する
         // delete own
         if (tp->ctrl!=TREE_KEEP_NODE && tp->ctrl_alt!=TREE_KEEP_NODE) {
-            tTree* tt = tp;
             del_tTree_node(&tp);
-            tp = tt;
         }
-        tp = tp->ysis;
+        tp = nx;
     }
     return;
 }
@@ -860,40 +858,68 @@ tTree*  div_tTree(tTree* tt)
 }
 
 
+/*
+ツリー tp（とその姉妹．tp->ctrl が TREE_NOSIS_NODE の場合は tp のみ）とその子孫を複製し，
+parent の子として追加する．parent は作業用の一時ツリーのノード．
+失敗した場合は FALSE を返す．途中まで複製した部分は parent に繋がったままなので，呼び出し側で一時ツリーごと解放する．
+*/
+static int  _dup_tTree_into(tTree* parent, tTree* tp)
+{
+    if (tp->ctrl!=TREE_NOSIS_NODE) while(tp->esis!=NULL) tp = tp->esis;
+    while(tp!=NULL) {
+        tTree* pt = dup_tList_node(tp);         // num は 0 から始まる
+        if (pt==NULL) return FALSE;
+        add_tTree(parent, pt);                  // prev, depth, parent の num を設定する
+        if (tp->next!=NULL) {
+            if (!_dup_tTree_into(pt, tp->next)) return FALSE;
+        }
+        if (tp->ctrl!=TREE_NOSIS_NODE) tp = tp->ysis;
+        else                           tp = NULL;
+    }
+    return TRUE;
+}
+
+
 /**
 tTree*  dup_merge_tTree(tTree* pp, tTree* tp)
 
 ツリー ppの直下に（Yunger Sisterとして）ツリー tpを複製する．@n
-pp がNULLの場合は，ツリーの深さは調整されない
+複製はまず一時ツリー上で完成させてから pp に追加する．途中で失敗した場合は一時ツリー全体を解放し，
+pp を変更せずに NULL を返す．複製したノードの num は子を追加するときに数え直し，depth は pp に合わせて設定する．@n
+pp がNULLの場合は，深さ 0 の新しいツリーとして返す．
 
 @param  pp  複製されたツリーのトップとなるノード
 @param  tp  複製するツリー
 
 @return 複製されたツリーへのポインタ．pp がNULLでない場合は pp 
 @return pp がNULLの場合は，新しく複製したツリーのトップ．
+@retval NULL  複製に失敗した（ptr!=NULL で sz<=0 のノードがある場合を含む）．pp は変更されない．
 */             
 tTree*  dup_merge_tTree(tTree* pp, tTree* tp)
 {
     if (tp==NULL) return pp;
 
-    if (pp!=NULL) {
-        if (tp->ctrl!=TREE_NOSIS_NODE) while(tp->esis!=NULL) tp = tp->esis;
-        while(tp!=NULL) {
-            tTree* pt = dup_tList_node(tp);
-            pt->next = pt->prev = pt->yngr = pt->ysis = pt->esis = NULL;
-            add_tTree(pp, pt);
-            if (tp->next!=NULL) dup_merge_tTree(pt, tp->next);
-            if (tp->ctrl!=TREE_NOSIS_NODE) tp = tp->ysis;
-            else                           tp = NULL;
-        }        
-    }
-    else {
-        pp = new_tTree_anchor_node();
-        dup_merge_tTree(pp, tp);
-        pp = del_tTree_anchor_node(pp); 
+    tTree* tmp = new_tTree_anchor_node();       // 一時ツリー（深さ -1）
+    if (tmp==NULL) return NULL;
+
+    if (!_dup_tTree_into(tmp, tp)) {
+        del_tTree(&tmp);                        // 一時ツリー全体を解放する
+        return NULL;
     }
 
-    return pp;
+    // 一時ツリーから複製した姉妹列を取り外す
+    tTree* top = tmp->next;
+    tmp->next = tmp->yngr = NULL;
+    clear_tList_data(&(tmp->ldat));
+    free(tmp);
+
+    if (pp!=NULL) {
+        add_tTree(pp, top);                     // prev, depth, num を pp に合わせて設定する
+        return pp;
+    }
+
+    for (tTree* pt=top; pt!=NULL; pt=pt->ysis) pt->prev = NULL;     // 深さ 0 のツリーとして返す
+    return top;
 }
 
 
@@ -1512,7 +1538,7 @@ tList*  _find_match_tTree_endlist_rcsv(tTree* pp, tTree* pt, tTree* te)
 
 
 /**
-void  replace_tTree_node(tTree* pp, tTree* pt)
+int  replace_tTree_node(tTree* pp, tTree* pt)
 
 ツリー pp内で ツリー ptと同じパターン（キー値を比較）の枝を検索し，ppに一致したパターンの枝があれば，@n
 その枝の各ノードに対して，対応するそれぞれの（pt->ctrl が TREE_COPY_NODE または TREE_NOCMP_COPY_NODE である）@n
@@ -1521,13 +1547,14 @@ ptのノードの属性で置き換える．@n
 
 置き換える属性は ldat.id, ldat.lv, ldat.sz, ldat.key, ldat.val, ldat.ptr, ldat.lst @n
 置き換えを行うのは pt->ctrl が @b TREE_COPY_NODE または @b TREE_NOCMP_COPY_NODE の場合のみである．(重要) @n
-ldat.val, ldat.ptr, ldat.lst については，ptで値が設定されていなければ，置き換えを行わない．
+ldat.key, ldat.val, ldat.ptr, ldat.lst については，ptで値が設定されていなければ，置き換えを行わない．ldat.sz は ldat.ptr と同時に置き換える．@n
+置き換えるデータは先にすべて複製し，すべて成功してから置き換える（_copy_tTree_byctrl()）．
     
 @param  pp    置き換え対象のツリー
 @param  pt    置き換えるツリー
 
-@retval TRUE  置換する枝を見つけた．正常に置換されたかどうかは不明．
-@retval FALSE 置換する枝を見つけられなかった．
+@retval TRUE  置換する枝を見つけ，置換した．
+@retval FALSE 置換する枝を見つけられなかった．または置換するデータの複製に失敗した（このとき ppは変更されない）．
 */
 int replace_tTree_node(tTree* pp, tTree* pt)
 {
@@ -1538,59 +1565,169 @@ int replace_tTree_node(tTree* pp, tTree* pt)
     
     ret = find_match_tTree(pp, pt);
     if (ret) {
-        _copy_tTree_byctrl(pt);
-        adjust_tTree_depth(pp);
+        if (_copy_tTree_byctrl(pt)) adjust_tTree_depth(pp);
+        else ret = FALSE;                   // 置き換えに失敗した．pp は変更されていない
     }
 
     return ret;
 }
 
 
+/*
+_copy_tTree_byctrl() 用の作業データ．コピー先ノードと，置き換える前に確保したコピー．
+*/
+typedef struct {
+    tTree*  dst;
+    int     flags;
+    int     id;
+    int     lv;
+    Buffer  key;
+    Buffer  val;
+    void*   ptr;
+    int     sz;
+    tList*  lst;
+} _tTree_ctrl_copy;
+
+#define  _CTRL_COPY_KEY  0x01
+#define  _CTRL_COPY_VAL  0x02
+#define  _CTRL_COPY_PTR  0x04
+#define  _CTRL_COPY_LST  0x08
+
+
+static int  _is_tTree_ctrl_copy(tTree* pt)
+{
+    return pt->altp!=NULL && (pt->ctrl==TREE_COPY_NODE || pt->ctrl==TREE_NOCMP_COPY_NODE);
+}
+
+
+static int  _count_tTree_ctrl_copy(tTree* pt)
+{
+    int cnt = 0;
+    while (pt!=NULL) {
+        if (_is_tTree_ctrl_copy(pt)) cnt++;
+        if (pt->next!=NULL) cnt += _count_tTree_ctrl_copy(pt->next);
+        pt = pt->ysis;
+    }
+    return cnt;
+}
+
+
+static void  _free_tTree_ctrl_copy(_tTree_ctrl_copy* cp)
+{
+    free_Buffer(&(cp->key));
+    free_Buffer(&(cp->val));
+    if (cp->ptr!=NULL) free(cp->ptr);
+    cp->ptr = NULL;
+    del_all_tList(&(cp->lst));
+}
+
+
+// コピーするデータをすべて確保する．コピー先はまだ変更しない．
+static int  _prepare_tTree_ctrl_copy(tTree* pt, _tTree_ctrl_copy* cps, int* idx)
+{
+    while (pt!=NULL) {
+        if (_is_tTree_ctrl_copy(pt)) {
+            _tTree_ctrl_copy* cp = &cps[(*idx)++];
+            cp->dst = pt->altp;
+            cp->id  = pt->ldat.id;
+            cp->lv  = pt->ldat.lv;
+
+            if (pt->ldat.key.buf!=NULL) {
+                cp->key = dup_Buffer(pt->ldat.key);
+                if (cp->key.buf==NULL) return JBXL_MALLOC_ERROR;
+                cp->flags |= _CTRL_COPY_KEY;
+            }
+            if (pt->ldat.val.buf!=NULL) {
+                cp->val = dup_Buffer(pt->ldat.val);
+                if (cp->val.buf==NULL) return JBXL_MALLOC_ERROR;
+                cp->flags |= _CTRL_COPY_VAL;
+            }
+            if (pt->ldat.ptr!=NULL) {
+                if (pt->ldat.sz<=0) return JBXL_ARGS_ERROR;     // 内容を複製できない
+                cp->ptr = (void*)malloc(pt->ldat.sz);
+                if (cp->ptr==NULL) return JBXL_MALLOC_ERROR;
+                memcpy(cp->ptr, pt->ldat.ptr, pt->ldat.sz);
+                cp->sz = pt->ldat.sz;
+                cp->flags |= _CTRL_COPY_PTR;
+            }
+            if (pt->ldat.lst!=NULL) {
+                cp->lst = dup_tList(pt->ldat.lst);
+                if (cp->lst==NULL) return JBXL_MALLOC_ERROR;
+                cp->flags |= _CTRL_COPY_LST;
+            }
+        }
+
+        if (pt->next!=NULL) {
+            int ret = _prepare_tTree_ctrl_copy(pt->next, cps, idx);
+            if (ret!=JBXL_NORMAL) return ret;
+        }
+        pt = pt->ysis;
+    }
+    return JBXL_NORMAL;
+}
+
+
 /**
-void  _copy_tTree_byctrl(tTree* pt)
+int  _copy_tTree_byctrl(tTree* pt)
 
 replace_tTree_node() の補助関数．
 
 ツリー ptにおいて，pt->ctrl が TREE_COPY_NODE または TREE_NOCMP_COPY_NODE の場合，
 pt->altp のノードへ ptの属性をコピーする．@n
-pt->ldat.sz には正確に pt->ldat.ptrのサイズが設定されている必要がある．
+ldat.id, ldat.lv は常にコピーする．ldat.key, ldat.val, ldat.ptr, ldat.lst は ptで値が設定されている場合だけコピーする．@n
+ldat.ptr と ldat.sz は同時に置き換える（ptで ldat.ptr が NULL なら，コピー先の ldat.ptr, ldat.sz はそのまま）．@n
+pt->ldat.sz には正確に pt->ldat.ptrのサイズが設定されている必要がある．ptr!=NULL で sz<=0 の場合は失敗とする．
+
+コピーするデータを先にすべて確保し，すべて成功してからコピー先を置き換える．
+途中で失敗した場合は，確保したデータを解放し，どのコピー先も変更しない．
+
+@retval TRUE   成功（コピーするノードが無い場合も含む）
+@retval FALSE  メモリの確保に失敗した，または ptr!=NULL で sz<=0 のノードがあった．ツリーは変更されない．
 */
-void  _copy_tTree_byctrl(tTree* pt)
+int  _copy_tTree_byctrl(tTree* pt)
 {
-    while(pt!=NULL) {
-        if (pt->altp!=NULL) {
-            if (pt->ctrl==TREE_COPY_NODE || pt->ctrl==TREE_NOCMP_COPY_NODE) {
-                pt->altp->ldat.id = pt->ldat.id;        
-                pt->altp->ldat.lv = pt->ldat.lv;
-                pt->altp->ldat.sz = pt->ldat.sz;
+    int i, cnt, idx = 0;
 
-                if (pt->ldat.key.buf!=NULL) {
-                    free_Buffer(&(pt->altp->ldat.key));
-                    pt->altp->ldat.key = dup_Buffer(pt->ldat.key);
-                }
-                if (pt->ldat.val.buf!=NULL) {
-                    free_Buffer(&(pt->altp->ldat.val));
-                    pt->altp->ldat.val = dup_Buffer(pt->ldat.val);
-                }
+    cnt = _count_tTree_ctrl_copy(pt);
+    if (cnt==0) return TRUE;
 
-                if (pt->ldat.ptr!=NULL && pt->ldat.sz>0) {
-                    if (pt->altp->ldat.ptr!=NULL) free(pt->altp->ldat.ptr);
-                    pt->altp->ldat.ptr = (void*)malloc(pt->ldat.sz);
-                    if (pt->altp->ldat.ptr!=NULL) memcpy(pt->altp->ldat.ptr, pt->ldat.ptr, pt->ldat.sz);
-                }
+    _tTree_ctrl_copy* cps = (_tTree_ctrl_copy*)malloc(sizeof(_tTree_ctrl_copy)*cnt);
+    if (cps==NULL) return FALSE;
+    memset(cps, 0, sizeof(_tTree_ctrl_copy)*cnt);
 
-                if (pt->ldat.lst!=NULL) {
-                    del_all_tList(&(pt->altp->ldat.lst));
-                    pt->altp->ldat.lst = dup_tList(pt->ldat.lst);
-                }
-            }
-        }
-
-        if (pt->next!=NULL) _copy_tTree_byctrl(pt->next);
-        pt = pt->ysis;
+    if (_prepare_tTree_ctrl_copy(pt, cps, &idx)!=JBXL_NORMAL) {
+        for (i=0; i<cnt; i++) _free_tTree_ctrl_copy(&cps[i]);
+        free(cps);
+        return FALSE;
     }
 
-    return;
+    // 置き換え（ここから先は失敗しない）
+    for (i=0; i<cnt; i++) {
+        _tTree_ctrl_copy* cp = &cps[i];
+        tList_data* dst = &(cp->dst->ldat);
+        dst->id = cp->id;
+        dst->lv = cp->lv;
+        if (cp->flags & _CTRL_COPY_KEY) {
+            free_Buffer(&(dst->key));
+            dst->key = cp->key;
+        }
+        if (cp->flags & _CTRL_COPY_VAL) {
+            free_Buffer(&(dst->val));
+            dst->val = cp->val;
+        }
+        if (cp->flags & _CTRL_COPY_PTR) {
+            if (dst->ptr!=NULL) free(dst->ptr);
+            dst->ptr = cp->ptr;
+            dst->sz  = cp->sz;
+        }
+        if (cp->flags & _CTRL_COPY_LST) {
+            del_all_tList(&(dst->lst));
+            dst->lst = cp->lst;
+        }
+    }
+    free(cps);
+
+    return TRUE;
 }
 
 

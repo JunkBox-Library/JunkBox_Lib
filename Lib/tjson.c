@@ -998,7 +998,8 @@ void  json_set_str_val(tJson* json, const char* val)
     else {
         buf = make_Buffer_bystr(val);
     }
-    if (buf.buf[buf.vldsz-1]!='"') {
+    if (buf.buf==NULL) return;
+    if (buf.vldsz<2 || buf.buf[buf.vldsz-1]!='"') {
         cat_s2Buffer("\"", &buf);
     }
 
@@ -1183,9 +1184,10 @@ tJson*  json_append_obj_key(tJson* json, const char* key)
     if (json==NULL) return NULL;
     
     Buffer buf = make_Buffer_str("{");
-    if (key[0]!='"') cat_s2Buffer("\"", &buf);
+    size_t klen = strlen(key);
+    if (klen==0 || key[0]!='"') cat_s2Buffer("\"", &buf);
     cat_s2Buffer(key, &buf);
-    if (key[strlen(key)-1]!='"') cat_s2Buffer("\"", &buf);
+    if (klen<2 || key[klen-1]!='"') cat_s2Buffer("\"", &buf);
     cat_s2Buffer(":{}}", &buf);
 
     tJson* jcld = json_parse((char*)buf.buf, 1);
@@ -1197,9 +1199,7 @@ tJson*  json_append_obj_key(tJson* json, const char* key)
     if (jcld!=NULL) {
         jcld = json_insert_child(json, jcld);
     }
-    else {
-        return NULL;
-    }
+    if (jcld==NULL) return NULL;
     if (jcld->ldat.id==JSON_BRACKET_NODE) jcld = jcld->next;
 
     return jcld;
@@ -1220,9 +1220,10 @@ tJson*  json_append_array_key(tJson* json, const char* key)
     if (json==NULL) return NULL;
 
     Buffer buf = make_Buffer_str("{");
-    if (key[0]!='"') cat_s2Buffer("\"", &buf);
+    size_t klen = strlen(key);
+    if (klen==0 || key[0]!='"') cat_s2Buffer("\"", &buf);
     cat_s2Buffer(key, &buf);
-    if (key[strlen(key)-1]!='"') cat_s2Buffer("\"", &buf);
+    if (klen<2 || key[klen-1]!='"') cat_s2Buffer("\"", &buf);
     cat_s2Buffer(":[]}", &buf);
 
     tJson* jcld = json_parse((char*)buf.buf, 1);
@@ -1234,9 +1235,7 @@ tJson*  json_append_array_key(tJson* json, const char* key)
     if (jcld!=NULL) {
         jcld = json_insert_child(json, jcld);
     }
-    else {
-        return NULL;
-    }
+    if (jcld==NULL) return NULL;
     if (jcld->ldat.id==JSON_BRACKET_NODE) jcld = jcld->next;
 
     return jcld;
@@ -1253,16 +1252,16 @@ void  json_append_obj_str_val(tJson* json, const char* key, const char* val)
     if (json==NULL) return;
     if (json->ldat.id!=JSON_BRACKET_NODE && json->ldat.lv!=JSON_VALUE_OBJ) {
         json = json->next;
-        if (json!=NULL) return;
+        if (json==NULL) return;
         if (json->ldat.id!=JSON_BRACKET_NODE && json->ldat.lv!=JSON_VALUE_OBJ) return;
     }
 
     if (val!=NULL) {
         int len = (int)strlen(val);
         Buffer val_buf = make_Buffer(len + 4);  // \" + \" + \0 + 予備
-        if (val[0]!='"') cat_s2Buffer("\"", &val_buf);
+        if (len==0 || val[0]!='"') cat_s2Buffer("\"", &val_buf);
         cat_s2Buffer(val, &val_buf);
-        if (val[len-1]!='"') cat_s2Buffer("\"", &val_buf);
+        if (len<2 || val[len-1]!='"') cat_s2Buffer("\"", &val_buf);
         //
         add_tTree_node_bystr(json, JSON_DATA_NODE, JSON_VALUE_STR, key, (char*)val_buf.buf, NULL, 0);
         free_Buffer(&val_buf);
@@ -1284,7 +1283,7 @@ void  json_append_obj_int_val(tJson* json, const char* key, int val)
     if (json==NULL) return;
     if (json->ldat.id!=JSON_BRACKET_NODE && json->ldat.lv!=JSON_VALUE_OBJ) {
         json = json->next;
-        if (json!=NULL) return;
+        if (json==NULL) return;
         if (json->ldat.id!=JSON_BRACKET_NODE && json->ldat.lv!=JSON_VALUE_OBJ) return;
     }
 
@@ -1307,7 +1306,7 @@ void  json_append_obj_real_val(tJson* json, const char* key, float val)
     if (json==NULL) return;
     if (json->ldat.id!=JSON_BRACKET_NODE && json->ldat.lv!=JSON_VALUE_OBJ) {
         json = json->next;
-        if (json!=NULL) return;
+        if (json==NULL) return;
         if (json->ldat.id!=JSON_BRACKET_NODE && json->ldat.lv!=JSON_VALUE_OBJ) return;
     }
 
@@ -1337,9 +1336,9 @@ void  json_append_array_str_val(tJson* json, const char* val)
     if (val!=NULL) {
         int len = (int)strlen(val);
         Buffer val_buf = make_Buffer(len + 4);  // \" + \" + \0 + 予備
-        if (val[0]!='"') cat_s2Buffer("\"", &val_buf);
+        if (len==0 || val[0]!='"') cat_s2Buffer("\"", &val_buf);
         cat_s2Buffer(val, &val_buf);
-        if (val[len-1]!='"') cat_s2Buffer("\"", &val_buf);
+        if (len<2 || val[len-1]!='"') cat_s2Buffer("\"", &val_buf);
         add_tTree_node_bystr(json, JSON_ARRAY_VALUE_NODE, JSON_VALUE_STR, "ARRAY_VALUE", (char*)val_buf.buf, NULL, 0);
         free_Buffer(&val_buf);
     }
@@ -1409,7 +1408,7 @@ child の TOPが ANCHORノードまたは JSON_TEMP_NODE の場合，そのノ�
 */
 tJson*   join_json(tJson* parent, tJson** child)
 {
-    if (*child==NULL) return parent;
+    if (child==NULL || *child==NULL) return parent;
     if (parent==NULL) return *child;            // この場合 ANCHOR, TEMP_NODE はそのまま
 
     if ((*child)->ldat.id==JSON_ANCHOR_NODE || (*child)->ldat.id==JSON_TEMP_NODE) {  // 子として繋げる場合，ANCHOR, TEMP_NODE は削除
@@ -1446,6 +1445,7 @@ tJson*  search_top_bracket_json(tJson* pp, int nn)
     if (pp->ldat.id==JSON_ANCHOR_NODE) {
         pp = pp->next;
     }
+    if (pp==NULL) return NULL;
     if (pp->ldat.id==JSON_BRACKET_NODE) {
         while(pp->esis!=NULL) pp = pp->esis;
     }
@@ -1485,6 +1485,7 @@ tJson*  search_key_json(tJson* pp, const char* key, int needval, int nn)
     if (!(pp->ldat.lv==JSON_VALUE_OBJ && needval)){
         nn = _json_check_node_bykey(pp, key, needval, nn);
     }
+    if (nn<=0) return pp;
     // 子ノード
     if (nn>0 && pp->next!=NULL) {
         pp = _search_key_json(pp->next, key, needval, &nn);
@@ -1757,10 +1758,12 @@ tList*   search_all_node_strval_json(tJson* pp, const char* name, const char* va
 */
 tList*   search_all_node_strval_json(tJson* pp, const char* name, const char* val)
 {
+    if (name==NULL || val==NULL) return NULL;
     if (pp!=NULL && pp->ldat.id==JSON_ANCHOR_NODE) pp = pp->next;
     if (pp==NULL) return NULL;
 
     tList* list = new_json_node();
+    if (list==NULL) return NULL;
     _search_all_node_strval_json(list, pp, name, val);
 
     return list;
@@ -1772,8 +1775,8 @@ tList*   _search_all_node_strval_json(tList* list, tJson* pp, const char* name, 
     while (pp->esis!=NULL) pp = pp->esis;
     do {
         if (pp->ldat.id==JSON_DATA_NODE || pp->ldat.id==JSON_ARRAY_VALUE_NODE) {
-            if (!strncasecmp(name, (char*)pp->ldat.key.buf, strlen(name))) {
-                if (pp->ldat.lv==JSON_VALUE_STR) {
+            if (pp->ldat.key.buf!=NULL && !strncasecmp(name, (char*)pp->ldat.key.buf, strlen(name))) {
+                if (pp->ldat.lv==JSON_VALUE_STR && pp->ldat.val.buf!=NULL && pp->ldat.val.vldsz>0) {
                     if (!strncasecmp(val, (char*)(pp->ldat.val.buf+1), strlen(val))) {
                         list->altp = pp;
                         tList* temp = new_tList_node();
@@ -1805,12 +1808,11 @@ Buffer  get_json_val(tJson* json)
 {
     Buffer val = init_Buffer();
 
-    if (json!=NULL) {
+    if (json!=NULL && json->ldat.val.buf!=NULL) {
         char* pp = (char*)json->ldat.val.buf;
-        if ((*pp=='\"') || (*pp=='\'')) {
-            val = set_Buffer(pp+1, (int)strlen(pp)-1);
-            val.buf[val.vldsz-1] = '\0';
-            val.vldsz = (int)strlen((const char*)val.buf);
+        int  len = (int)strlen(pp);
+        if (len>=2 && (*pp=='\"' || *pp=='\'') && pp[len-1]==*pp) {
+            val = set_Buffer(pp+1, len-2);      // 前後の引用符を削除
         }
         else {
             val = set_Buffer(pp, (int)strlen(pp));
