@@ -5,6 +5,10 @@
 
 rewrite configure.ac, doxygen.conf
 working now ..... v1.11.x
+	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
+		bin_seq=false (一括出力) で，逆バインド行列の確保と出力を SHELL 毎のジョイント数で行う (ジョイント数の異なる SHELL で配列外参照)．
+		重みを持つ頂点が無い SHELL はスキン無しで出力する．fillEmptyWeights() はメモリ確保の失敗をエラーとして返す (戻り値を int に変更)．
+		共通するジョイントが無い SHELL は既存のスケルトンに統合しない (別のスケルトンを使う)．2026/12/17
 
 v1.11.1
 	C++Lib/MeshLib/ColladaTool.cpp, GLTFDataTool.cpp, GLTFDataTool.h

@@ -30,6 +30,7 @@ void  GLTFShellNode::init(void)
     this->vu             = NULL;
     this->vj             = NULL;
     this->vw             = NULL;
+    this->num_joints     = 0;
     this->vm             = NULL;
 
     this->next           = NULL;
@@ -55,6 +56,7 @@ void  GLTFShellNode::free(void)
 
     if (this->vm!=NULL) ::free(this->vm);
     this->vm = NULL;
+    this->num_joints = 0;
 
     this->delete_next();
 }
@@ -553,7 +555,21 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
     MeshFacetNode* facet = NULL;
 
     // 重みの無い頂点に，近くの頂点の重みを設定する (glTF ではすべての頂点の重みの合計が 1 である必要がある)
-    if (this->has_joints) this->fillEmptyWeights(shelldata->facet);
+    if (this->has_joints) {
+        int ret = this->fillEmptyWeights(shelldata->facet);
+        if (ret<0) {
+            this->data_error = true;
+            free_Buffer(&this->alt_name);
+            return;
+        }
+        else if (ret>0) {
+            // 重みを持つ頂点が無い SHELL は，スキンを付けずに（ジョイントの無い SHELL として）出力する
+            PRINT_MESG("GLTFData::addShell: WARNING: no vertex in the shell has weights. the shell is output without skin.\n");
+            this->has_joints = false;
+            this->num_joints = 0;
+            skin_joint = NULL;
+        }
+    }
 
     AffineTrans<double>* affine = shelldata->affineTrans;
     if (no_offset && affine!=NULL) {
@@ -645,7 +661,16 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
 }
 
 
-void  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
+/**
+int  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
+
+SHELL の中で重みを持たない（重みの合計が 0 の）頂点に，最も近い（メッシュ座標で）重みを持つ頂点の重みをコピーする．
+
+@retval  0  正常．すべての頂点が重みを持つ．
+@retval  1  SHELL の中に重みを持つ頂点が無い．何もしない．
+@retval -1  作業領域を確保できない．エラーを表示する．facet の weight_value は一部だけ書き換えられている．
+*/
+int  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
 {
     // SHELL の中で重みを持たない（重みの合計が 0 の）頂点に，最も近い（メッシュ座標で）重みを持つ頂点の重みをコピーする．
     // llmesh では，どのジョイントにも結び付いていない頂点が含まれる場合がある（重みデータが 0xff だけ）．
@@ -666,11 +691,8 @@ void  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
             else         empty.push_back(wp);
         }
     }
-    if (empty.empty()) return;
-    if (weighted.empty()) {
-        PRINT_MESG("GLTFData::fillEmptyWeights: WARNING: no vertex in the shell has weights.\n");
-        return;
-    }
+    if (empty.empty()) return 0;
+    if (weighted.empty()) return 1;
 
     // 重みを持つ頂点を格子に登録する
     Vector<double> vmin = weighted[0].facet->vertex_value[weighted[0].index];
@@ -698,6 +720,7 @@ void  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
     }
 
     // 重みの無い頂点毎に，最も近い重みを持つ頂点を探す（格子を内側から外側へ探索する）
+    int ret    = 0;
     int filled = 0;
     for (size_t e=0; e<empty.size(); e++) {
         Vector<double> v = empty[e].facet->vertex_value[empty[e].index];
@@ -726,25 +749,35 @@ void  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
             // 半径 r の殻より外側のセルは，距離が r*cell 以上ある（v が格子の外にある場合も含めて安全側）
             if (best>=0 && sqrt(best_d2)<=r*cell) break;
         }
-        if (best<0) continue;
+        if (best<0) {       // weighted が空でなければ，全セルを調べるので起きない
+            PRINT_MESG("GLTFData::fillEmptyWeights: ERROR: nearest weighted vertex is not found. this is coding miss!\n");
+            ret = -1;
+            break;
+        }
 
         MeshFacetNode* ef = empty[e].facet;
         if (ef->weight_value==NULL) {
             ef->weight_value = newArray<ArrayParam<int> >(ef->num_vertex);
             if (ef->weight_value==NULL) {
                 PRINT_MESG("GLTFData::fillEmptyWeights: ERROR: no more memory.\n");
+                ret = -1;
                 break;
             }
         }
         ArrayParam<int>& src = weighted[best].facet->weight_value[weighted[best].index];
-        if (ef->weight_value[empty[e].index].dup(src, true)) filled++;
+        if (!ef->weight_value[empty[e].index].dup(src, true)) {
+            PRINT_MESG("GLTFData::fillEmptyWeights: ERROR: no more memory.\n");
+            ret = -1;
+            break;
+        }
+        filled++;
     }
     #undef _WGRID_IDX
 
     if (filled>0) {
         PRINT_MESG("GLTFData::fillEmptyWeights: weights of %d vertexes without weights are copied from the nearest vertexes.\n", filled);
     }
-    return;
+    return ret;
 }
 
 
@@ -1023,6 +1056,7 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
     // スケルトンの行列 G(j) と G(j) = X * B_k(j) となる定数行列 X (= M) が，共通するすべてのジョイントで存在すれば，
     // そのスケルトンを使う（無いジョイントは X * B_k(j) として追加する）．この SHELL はバインドポーズで Armature * X * bind_shape の
     // 位置になる（スケルトンを共有する他の SHELL との位置関係が保たれる．装着した状態の配置）．
+    // 共通するジョイントが無いスケルトンは，X を決められない（バインド空間の関係を確認できない）ので使わない．
     // そのようなスケルトンが無ければ，新しいスケルトンを作る．
     //
     // inverse_bind はせん断を含む場合があるので，AffineTrans の成分を経由せずに行列のまま計算する．
@@ -1056,7 +1090,7 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
 
     // 共通するジョイントで G(j) = X * B_k(j) となるスケルトンを探す
     int    skl = -1;
-    bool   identity = true;     // X が単位行列（共通するジョイントが無い場合を含む）
+    bool   identity = true;     // X が単位行列
     double xmtx[4][4];
     for (int s=0; s<(int)this->skeletons.size() && skl<0; s++) {
         GLTFSkeleton& skeleton = this->skeletons[s];
@@ -1068,9 +1102,9 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
             }
             if (ref<0 && shared[j]>=0) ref = j;
         }
+        if (ref<0) continue;        // 共通するジョイントが無い
         double x[4][4];
-        for (int i=0; i<4; i++) for (int m=0; m<4; m++) x[i][m] = (i==m) ? 1.0 : 0.0;
-        if (ref>=0) _mul_matrix4(skeleton.joints[shared[ref]].mtx, shell_joints[ref].inv, x);    // X = G(r) * inverse_bind_k(r)
+        _mul_matrix4(skeleton.joints[shared[ref]].mtx, shell_joints[ref].inv, x);    // X = G(r) * inverse_bind_k(r)
 
         // G(j)^-1 * X * B_k(j) が単位行列か（並進はジョイント空間での誤差）
         bool match = true;
@@ -2121,7 +2155,8 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
     if (this->has_joints) {
         shell_node->vj = newArray<Vector4<short unsigned int> >(shell_vertexes);
         shell_node->vw = newArray<Vector4<float> >(shell_vertexes);
-        shell_node->vm = (float*)malloc((size_t)float_size*16U*this->num_joints);
+        shell_node->num_joints = this->num_joints;      // SHELL 毎にジョイントの数は異なる．BINデータの作成時に使用する
+        shell_node->vm = (float*)malloc((size_t)float_size*16U*shell_node->num_joints);
     }
     //
     if ((shell_indexes>0 && shell_node->vi==NULL) ||
@@ -2307,20 +2342,19 @@ void  GLTFData::createBinDataAoS(void)
 
     unsigned int j_length = shortu_size*4U;
     unsigned int w_length = float_size*4U;
-    unsigned int f_length = float_size*16U*this->num_joints;
 
-    unsigned int solid_indexes  = 0;
-    unsigned int solid_vertexes = 0;
+    // ジョイントの有無と数は SHELL 毎に異なるので，SHELL 毎に計算する
+    unsigned int buffer_len = 0;
     GLTFShellNode*  shell_node = this->shellNode;
     while (shell_node!=NULL) {
-        solid_indexes  += shell_node->shell_indexes;
-        solid_vertexes += shell_node->shell_vertexes;
+        buffer_len += shell_node->shell_indexes*uint_size + shell_node->shell_vertexes*float_size*8U;    // I, V, N, U of the Shell
+        if (shell_node->vj!=NULL && shell_node->vw!=NULL) {
+            buffer_len += shell_node->shell_vertexes*(j_length + w_length);                             //+ J, W of the Shell
+        }
+        if (shell_node->vm!=NULL) {
+            buffer_len += shell_node->num_joints*float_size*16U;                                         //+ M of the Shell
+        }
         shell_node = shell_node->next;
-    }
-
-    unsigned int buffer_len = solid_indexes*uint_size + solid_vertexes*float_size*8U;        // I, V, N, U of the Shell
-    if (this->has_joints) {
-        buffer_len += solid_vertexes*(j_length + w_length) + this->shell_no*f_length;        //+ J, W, M of the Shell
     }
     this->bin_buffer = make_Buffer(buffer_len);
     if (this->bin_buffer.buf==NULL) {
@@ -2366,8 +2400,8 @@ void  GLTFData::createBinDataAoS(void)
         }
 
         if (shell_node->vm!=NULL) {
-            // Inverse Bind Matrix
-            for (unsigned int i=0; i<this->num_joints*16; i++) {
+            // Inverse Bind Matrix (この SHELL のジョイントの数)
+            for (unsigned int i=0; i<shell_node->num_joints*16U; i++) {
                 cat_b2Buffer(&shell_node->vm[(int)i], &(this->bin_buffer), float_size);
             } 
         }
@@ -2394,18 +2428,18 @@ void  GLTFData::createBinDataSoA(void)
     unsigned int j_length = shortu_size*4U;
     unsigned int w_length = float_size*4U;
 
-    unsigned int solid_indexes  = 0;
-    unsigned int solid_vertexes = 0;
+    // ジョイントの有無と数は SHELL 毎に異なるので，SHELL 毎に計算する
+    unsigned int buffer_len = 0;
     GLTFShellNode*  shell_node = this->shellNode;
     while (shell_node!=NULL) {
-        solid_indexes  += shell_node->shell_indexes;
-        solid_vertexes += shell_node->shell_vertexes;
+        buffer_len += shell_node->shell_indexes*uint_size + shell_node->shell_vertexes*float_size*8U;    // I, V, N, U of the Shell
+        if (shell_node->vj!=NULL && shell_node->vw!=NULL) {
+            buffer_len += shell_node->shell_vertexes*(j_length + w_length);                             //+ J, W of the Shell
+        }
+        if (shell_node->vm!=NULL) {
+            buffer_len += shell_node->num_joints*float_size*16U;                                         //+ M of the Shell
+        }
         shell_node = shell_node->next;
-    }
-
-    unsigned int buffer_len = (unsigned int)solid_indexes*uint_size + (unsigned int)solid_vertexes*float_size*8U;           // I, V, N, U of the Shell
-    if (this->has_joints) {
-        buffer_len += (unsigned int)solid_vertexes*(j_length + w_length) + (unsigned int)this->num_joints*float_size*16U;   //+ J, W, M of the Shell
     }
     this->bin_buffer = make_Buffer(buffer_len);
     if (this->bin_buffer.buf==NULL) {
@@ -2461,8 +2495,8 @@ void  GLTFData::createBinDataSoA(void)
         }
 
         if (shell_node->vm!=NULL) {
-            // Inverse Bind Matrix
-            for (unsigned int i=0; i<this->num_joints*16U; i++) {
+            // Inverse Bind Matrix (この SHELL のジョイントの数)
+            for (unsigned int i=0; i<shell_node->num_joints*16U; i++) {
                 cat_b2Buffer(&shell_node->vm[(int)i], &(this->bin_buffer), float_size);
             }
         }

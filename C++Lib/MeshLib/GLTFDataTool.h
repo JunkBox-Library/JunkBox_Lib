@@ -157,6 +157,7 @@ public:
     UVMap<float>*   vu;             // UVマップ     (shell_vertexes 個)
     Vector4<short unsigned>* vj;    // 重み付けされたジョイント (shell_vertexes 個)
     Vector4<float>*          vw;    // ジョイントの重み (shell_vertexes 個)
+    unsigned int    num_joints;     // この SHELL のジョイントの数 (vm の行列の数)．ジョイントを持たない場合は 0
     float*          vm;             // Inverse Bind Matrix (num_joints x 16 個)
 
     GLTFShellNode* next;            // 次の SHELL ノードへのポインタ
@@ -187,7 +188,7 @@ struct  GLTFSkeletonJoint
 /**
  glTF のスケルトン．
  同じ骨格にリグされた SHELL は，ジョイントを名前で統合して同じスケルトンを使う（バインド空間の単位や向きが違っても良い）．
- 共通するジョイントのバインド時の行列が整合しない SHELL は別のスケルトンを使う．詳細は GLTFData::registerSkinJoints() を参照．
+ 共通するジョイントが無い SHELL と，共通するジョイントのバインド時の行列が整合しない SHELL は別のスケルトンを使う．詳細は GLTFData::registerSkinJoints() を参照．
 */
 struct  GLTFSkeleton
 {
@@ -304,7 +305,7 @@ public:
     bool    hasDataError(void) { return data_error;}     ///< 出力を中止するエラーが発生したか
     bool    checkSkinJoints(SkinJointData* skin_joint);
     bool    checkShellSize(MeshFacetNode* facet, int* shell_indexes, int* shell_vertexes);
-    void    fillEmptyWeights(MeshFacetNode* facet);
+    int     fillEmptyWeights(MeshFacetNode* facet);     ///< 0: 正常，1: SHELL に重みを持つ頂点が無い，-1: エラー
 
     void    addScenes(void);
     void    addRootNode(AffineTrans<double>* affine);
