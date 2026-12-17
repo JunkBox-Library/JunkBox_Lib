@@ -304,6 +304,7 @@ public:
     bool    hasDataError(void) { return data_error;}     ///< 出力を中止するエラーが発生したか
     bool    checkSkinJoints(SkinJointData* skin_joint);
     bool    checkShellSize(MeshFacetNode* facet, int* shell_indexes, int* shell_vertexes);
+    void    fillEmptyWeights(MeshFacetNode* facet);
 
     void    addScenes(void);
     void    addRootNode(AffineTrans<double>* affine);
