@@ -1129,11 +1129,12 @@ tJson*  json_insert_child(tJson* parent, tJson* child)
     tJson* ret = NULL;
     //if (parent->ldat.id==JSON_BRACKET_NODE) {
     if (parent->ldat.id==JSON_BRACKET_NODE || parent->ldat.lv==JSON_VALUE_OBJ) {
+        // add_tTree() は cp の姉妹ノードもすべて追加するので，1回だけ呼ぶ．
+        // （姉妹毎に呼ぶと，子が 2個以上の場合に姉妹のリストが循環する）
         tJson* cp = child->next;
-        while (cp!=NULL) {
+        if (cp!=NULL) {
             add_tTree(parent, cp);
-            ret = cp;
-            cp = cp->ysis;
+            ret = parent->yngr;
         }
         clear_tList_data(&child->ldat);
         free(child);

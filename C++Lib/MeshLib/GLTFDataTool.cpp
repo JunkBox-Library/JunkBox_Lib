@@ -2899,11 +2899,13 @@ uDWord  GLTFData::convertJson_gltf2glb(glbTextureInfo* tex_info)
         uDWord length = tex_info->length + tex_info->pad;
         snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS_DATA, 0, this->bin_offset, length);
         json_insert_parse(this->buffviews, buf);
-        // images
+        // images: 画像オブジェクトの uri をその場で bufferView と mimeType に置き換える．
+        // 埋め込まない（ファイルが無い）画像は uri のまま残るので，配列の順番（textures の source）を変えないようにその場で置き換える．
+        tJson* image_obj = tex_info->json->prev;
+        del_json(&(tex_info->json));
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLB_ACCESSORS_PNG_IMAGE, this->view_no);
-        json_insert_parse(this->images, buf);
-        del_json(&(tex_info->json->prev));
+        json_insert_parse(image_obj, buf);
         //
         this->bin_offset += length;
         this->view_no++;
@@ -2942,6 +2944,10 @@ glbTextureInfo*  GLTFData::getGLBTextureInfo(const char* tex_dirn)
         tJson* texture_uri = search_key_json(tjsn, "uri", FALSE, 1);
         if (texture_uri!=NULL) {
             *n_info = (glbTextureInfo*)malloc(sizeof(glbTextureInfo));
+            if (*n_info==NULL) {
+                PRINT_MESG("GLTFData::getGLBTextureInfo: ERROR: no more memory!\n");
+                break;
+            }
             (*n_info)->length = 0;
             (*n_info)->pad    = 0;
             (*n_info)->fname  = new_Buffer((int)strlen(tex_dirn) + texture_uri->ldat.val.vldsz + 2);     // \0 + 1(予備)
@@ -2957,11 +2963,22 @@ glbTextureInfo*  GLTFData::getGLBTextureInfo(const char* tex_dirn)
                 (*n_info)->fname->vldsz--;
             }
             //
-            uDWord len = file_size((char*)(*n_info)->fname->buf);
-            (*n_info)->length = len;
-            (*n_info)->pad    = (4 - len%4)%4;
-            //
-            n_info = &((*n_info)->next);
+            // 存在しない（file_size() は負の値を返す）か，大きさが 0 または 4GB 以上のファイルは glb に埋め込まない（uri のまま残す）．
+            // 長さは uDWord なので，負の値をそのまま使うとヘッダに約 4GB と書き，その長さを出力してしまう．
+            unsigned long int fsz = file_size((char*)(*n_info)->fname->buf);
+            if (fsz==0 || fsz>(unsigned long int)0xfffffff0UL) {
+                PRINT_MESG("GLTFData::getGLBTextureInfo: WARNING: texture file is not found or invalid. not embedded. (%s)\n", (char*)(*n_info)->fname->buf);
+                del_Buffer(&((*n_info)->fname));
+                ::free(*n_info);
+                *n_info = NULL;
+            }
+            else {
+                uDWord len = (uDWord)fsz;
+                (*n_info)->length = len;
+                (*n_info)->pad    = (4 - len%4)%4;
+                //
+                n_info = &((*n_info)->next);
+            }
         }
         tjsn = tjsn->ysis;
     }
@@ -2982,7 +2999,7 @@ void  GLTFData::freeGLBTextureInfo(glbTextureInfo* texture_info)
     glbTextureInfo* tinfo = texture_info;
     while (tinfo!=NULL) {
         glbTextureInfo* next = tinfo->next;
-        free_Buffer(tinfo->fname);
+        del_Buffer(&(tinfo->fname));
         ::free(tinfo);
         tinfo = next;
     }

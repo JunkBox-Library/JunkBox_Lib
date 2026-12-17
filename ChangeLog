@@ -9,6 +9,12 @@ working now ..... v1.11.x
 		bin_seq=false (一括出力) で，逆バインド行列の確保と出力を SHELL 毎のジョイント数で行う (ジョイント数の異なる SHELL で配列外参照)．
 		重みを持つ頂点が無い SHELL はスキン無しで出力する．fillEmptyWeights() はメモリ確保の失敗をエラーとして返す (戻り値を int に変更)．
 		共通するジョイントが無い SHELL は既存のスケルトンに統合しない (別のスケルトンを使う)．2026/12/17
+	C++Lib/MeshLib/GLTFDataTool.cpp
+		convertJson_gltf2glb() で解放済みのノードを参照していたのを修正 (テクスチャ付きの glb 出力)．画像の uri はその場で bufferView に置き換える．
+		glb 出力で，存在しないテクスチャファイルを埋め込まない (uri のまま残す)．file_size() の負の値を長さに使い，約 4GB の 0 を出力していた．
+		freeGLBTextureInfo() でファイル名の Buffer を解放していなかったのを修正．
+	Lib/tjson.c
+		json_insert_child() で，オブジェクトに 2個以上の要素を持つ {} を挿入すると姉妹のリストが循環する (無限ループ) のを修正．2026/12/17
 
 v1.11.1
 	C++Lib/MeshLib/ColladaTool.cpp, GLTFDataTool.cpp, GLTFDataTool.h
