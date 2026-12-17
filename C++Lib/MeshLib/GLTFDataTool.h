@@ -18,6 +18,9 @@
 #include  "MaterialParam.h"
 #include  "MeshObjectData.h"
 
+#include  <vector>
+#include  <string>
+
 
 namespace jbxl {
 
@@ -53,6 +56,7 @@ namespace jbxl {
 
 #define  JBXL_GLTF_NODES_ROOT     "{\"name\":\"Root\"}"
 #define  JBXL_GLTF_NODES_ARMATURE "{\"name\":\"Armature\"}"
+#define  JBXL_GLTF_NODES_ARMATURE_N "{\"name\":\"Armature_%d\"}"
 #define  JBXL_GLTF_NODES_MESH     "{\"name\":\"%s\",\"mesh\":%d}"
 #define  JBXL_GLTF_NODES_SKIN     "{\"skin\":%d}"
 #define  JBXL_GLTF_NODES_SKLTN    "{\"name\":%s}"    // It doesn't have to be \"%s\" 
@@ -62,7 +66,7 @@ namespace jbxl {
 // material を持たないプリミティブ (テクスチャ名が無く material_id が空の場合)
 #define  JBXL_GLTF_MESHES_PRIM_NOMTL    "{\"indices\":%d,\"attributes\":{\"POSITION\":%d,\"NORMAL\":%d,\"TEXCOORD_0\":%d},\"mode\":4}"
 #define  JBXL_GLTF_MESHES_PRIM_JW_NOMTL "{\"indices\":%d,\"attributes\":{\"POSITION\":%d,\"NORMAL\":%d,\"TEXCOORD_0\":%d,\"JOINTS_0\":%d,\"WEIGHTS_0\":%d},\"mode\":4}"
-#define  JBXL_GLTF_SKINS          "{\"inverseBindMatrices\":%d,\"skeleton\":%d}"
+#define  JBXL_GLTF_SKINS          "{\"inverseBindMatrices\":%d}"      // skeleton と joints は closeSolid() で追加する
 //#define  JBXL_GLTF_MTLS           "{\"name\":\"%s\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[%f,%f,%f,%f],\"baseColorTexture\":{\"index\":%d,\"texCoord\":0}}}"
 
 #define  JBXL_GLTF_TEXTURES       "{\"source\":%d}"
@@ -168,6 +172,46 @@ public:
 //////////////////////////////////////////////////////////////////////////////////////////
 //
 /**
+ glTF のスケルトンのジョイント．closeSolid() でノードとして出力する．
+*/
+struct  GLTFSkeletonJoint
+{
+    std::string name;           ///< ジョイントの名前．joints_list と同じく " が付く．例："\"mPelvis\""
+    std::string parent;         ///< テンプレートでの親ジョイントの名前．分からない場合は空
+    double      mtx[4][4];      ///< バインド時のジョイントの行列（Armature 空間）
+    double      inv[4][4];      ///< mtx の逆行列
+    int         node;           ///< ノード番号．closeSolid() で決まる
+};
+
+
+/**
+ glTF のスケルトン．
+ 同じ骨格にリグされた SHELL は，ジョイントを名前で統合して同じスケルトンを使う（バインド空間の単位や向きが違っても良い）．
+ 共通するジョイントのバインド時の行列が整合しない SHELL は別のスケルトンを使う．詳細は GLTFData::registerSkinJoints() を参照．
+*/
+struct  GLTFSkeleton
+{
+    double      armature[4][4];         ///< Armature ノードの行列（Root 空間）
+    double      inv_armature[4][4];     ///< armature の逆行列
+    std::vector<GLTFSkeletonJoint> joints;
+};
+
+
+/**
+ skin とスケルトンの対応
+*/
+struct  GLTFSkinJoints
+{
+    tJson*      skin;           ///< skins の要素
+    int         skeleton;       ///< GLTFData::skeletons のインデックス
+    std::vector<int> joints;    ///< skin の joints の順番 (joints_list の順番) に並べた，スケルトン内のジョイントのインデックス
+};
+
+
+
+//////////////////////////////////////////////////////////////////////////////////////////
+//
+/**
  GLTFデータ
  GLTF のデータを格納するクラス 
 */
@@ -242,7 +286,10 @@ public:
     GLTFShellNode* shellNode;   // 
 
     bool    data_error;         ///< addShell() 等でデータの不整合 (ジョイント数や順序，サイズ) や確保失敗を検出した．outputFile() は出力しない．init() で false に戻る
-    unsigned int skeleton_joints;   ///< スケルトンノードを出力した時のジョイント数
+
+    std::vector<GLTFSkeleton>   skeletons;      ///< スケルトン．closeSolid() でノードを出力する
+    std::vector<GLTFSkinJoints> skin_joints;    ///< 各 skin とスケルトンの対応
+    GLTFSkinJoints              shell_skin;     ///< addShell() 中の SHELL のスケルトンとの対応．addSkins() で skin_joints に追加される
 
 public:
     void    init(void); 
@@ -260,7 +307,8 @@ public:
 
     void    addScenes(void);
     void    addRootNode(AffineTrans<double>* affine);
-    void    addSkeletonNodes(SkinJointData* skin_joint, AffineTrans<double>* affin);
+    bool    registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double>* affine);
+    void    addSkeletonNodes(void);
     void    addNodes(AffineTrans<double>* affine);
 
     void    addTextures(MeshFacetNode* facet);

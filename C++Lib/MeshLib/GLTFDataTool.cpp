@@ -152,7 +152,12 @@ void  GLTFData::init(void)
     this->shellNode         = NULL;
 
     this->data_error        = false;
-    this->skeleton_joints   = 0;
+
+    this->skeletons.clear();
+    this->skin_joints.clear();
+    this->shell_skin.skin     = NULL;
+    this->shell_skin.skeleton = -1;
+    this->shell_skin.joints.clear();
 
     initGLTF();
 }
@@ -176,6 +181,10 @@ void  GLTFData::free(void)
 
     if (this->joints_list!=NULL) del_tList(&this->joints_list);
     this->joints_list = NULL;       // unnecessary. just to be sure
+
+    this->skeletons.clear();
+    this->skin_joints.clear();
+    this->shell_skin.joints.clear();
 
     this->affineRoot.free();
 }
@@ -312,6 +321,8 @@ static int  _get_joint_parent_num(tList* top, tList* jl)
 
 
 #define  JBXL_GLTF_TRS_EPS   1.0e-6
+#define  JBXL_GLTF_SIMILAR_EPS 1.0e-2   // 相似変換とみなす相対誤差
+#define  JBXL_GLTF_JOINT_EPS 1.0e-3     // SHELL 間でジョイントの行列が一致するとみなす誤差 (ジョイント空間)
 
 // アフィン変換行列を translation (3), rotation (quaternion x, y, z, w), scale (3) に分解して trs[10] に格納する．
 // 3x3 部分の列ベクトルが直交していない（せん断がある）場合は false を返す（trs には近似値が入る）．
@@ -365,6 +376,57 @@ static bool  _decompose_matrix4(const double m[4][4], double trs[10])
     trs[3] = qx/qn; trs[4] = qy/qn; trs[5] = qz/qn; trs[6] = qw/qn;
     trs[7] = s[0];  trs[8] = s[1];  trs[9] = s[2];
     return orthogonal;
+}
+
+
+// 3x3 部分の最大の絶対値
+static double  _max_abs_matrix3(const double m[4][4])
+{
+    double mx = 0.0;
+    for (int i=0; i<3; i++) for (int j=0; j<3; j++) mx = Max(mx, fabs(m[i][j]));
+    return mx;
+}
+
+
+// 3x3 部分が相似変換（直交行列 x 等方スケール）か．tol は相対誤差
+static bool  _is_similarity_matrix3(const double m[4][4], double tol)
+{
+    double n[3];
+    for (int k=0; k<3; k++) n[k] = sqrt(m[0][k]*m[0][k] + m[1][k]*m[1][k] + m[2][k]*m[2][k]);
+    double mn = Min(n[0], Min(n[1], n[2]));
+    double mx = Max(n[0], Max(n[1], n[2]));
+    if (mn<JBXL_EPS || mx/mn-1.0>tol) return false;
+    for (int a=0; a<3; a++) {
+        for (int b=a+1; b<3; b++) {
+            double dot = m[0][a]*m[0][b] + m[1][a]*m[1][b] + m[2][a]*m[2][b];
+            if (fabs(dot)/(n[a]*n[b])>tol) return false;
+        }
+    }
+    return true;
+}
+
+
+// 3x3 部分を極分解して直交行列部分を r に返す (r の並進は 0)．R(k+1) = (R(k) + R(k)^-T)/2 の反復
+static bool  _polar_rotation_matrix3(const double m[4][4], double r[4][4])
+{
+    double a[4][4], inv[4][4];
+    memset(a, 0, sizeof(a));
+    for (int i=0; i<3; i++) for (int j=0; j<3; j++) a[i][j] = m[i][j];
+    a[3][3] = 1.0;
+    for (int it=0; it<100; it++) {
+        if (!_inv_matrix4(a, inv)) return false;
+        double diff = 0.0;
+        for (int i=0; i<3; i++) {
+            for (int j=0; j<3; j++) {
+                double v = 0.5*(a[i][j] + inv[j][i]);
+                diff = Max(diff, fabs(v - a[i][j]));
+                a[i][j] = v;
+            }
+        }
+        if (diff<1.0e-14) break;
+    }
+    memcpy(r, a, sizeof(a));
+    return true;
 }
 
 
@@ -505,10 +567,10 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
     if (this->node_no==0) {
         this->addRootNode(affine);
     }
-    if (this->has_joints && !this->has_skeleton_node) {
-        this->addSkeletonNodes(skin_joint, affine);
-        this->has_skeleton_node = true;
-        this->skeleton_joints   = this->num_joints;
+    if (this->has_joints && !this->registerSkinJoints(skin_joint, affine)) {
+        this->data_error = true;
+        free_Buffer(&this->alt_name);
+        return;
     }
     this->addNodes(affine);
 
@@ -590,7 +652,7 @@ bool  GLTFData::checkSkinJoints(SkinJointData* skin_joint)
 - joints_list の各要素の id が 0〜num_joints-1 の範囲にあり，重複しないこと．
 - joints_list の各要素の名前が skin_joint->joint_names[id] と一致すること (順序の確認)．
 - JOINTS_0 は unsigned short で出力するので，num_joints が 65536 以下であること．
-- 既にスケルトンノードを出力している場合は，その時のジョイント数と一致すること．
+- SHELL 毎にジョイントの数や種類が違っても良い．スケルトンは registerSkinJoints() で名前によって統合される．
 
 @retval true   問題なし．
 @retval false  不一致がある．エラーを表示する．
@@ -608,10 +670,6 @@ bool  GLTFData::checkSkinJoints(SkinJointData* skin_joint)
     }
     if (skin_joint->inverse_bind==NULL || skin_joint->alt_inverse_bind==NULL) {
         PRINT_MESG("GLTFData::checkSkinJoints: ERROR: inverse bind matrices are NULL.\n");
-        return false;
-    }
-    if (this->has_skeleton_node && this->skeleton_joints!=(unsigned int)num) {
-        PRINT_MESG("GLTFData::checkSkinJoints: ERROR: number of joints (%d) is different from the skeleton (%u).\n", num, this->skeleton_joints);
         return false;
     }
     if (this->joints_list==NULL) {
@@ -807,128 +865,316 @@ void  GLTFData::addNodes(AffineTrans<double>* affine)
 }
 
 
-void  GLTFData::addSkeletonNodes(SkinJointData* skin_joint, AffineTrans<double>* affine)
+// SL のボーン (mPelvis, mFaceRoot など．名前が m で始まる) か．コリジョンボリューム (PELVIS など) は大文字で始まる
+static bool  _is_sl_bone_name(const std::string& name)
 {
-    char buf[LBUF];
-    memset(buf, 0, LBUF);
+    size_t pos = (!name.empty() && name[0]=='"') ? 1 : 0;
+    return name.size()>pos+1 && name[pos]=='m' && isupper((unsigned char)name[pos+1]);
+}
 
-    this->node_offset++;
-    this->joint_offset = this->node_no - 1;
-    json_append_array_int_val(this->nodes_children, this->node_offset + this->joint_offset - 1);
 
-    tList* jt = this->joints_list;
-    if (jt!=NULL) jt = jt->next;     // top is anchor. 範囲と順序は addShell() の checkSkinJoints() で確認済み
-
-    // Root node of skeletons
-    // テンプレートで親が選ばれていないジョイント（上位のジョイントがメッシュで使われていない場合など）は
-    // すべて Armature の子にする．
-    tJson* skeleton_root = json_insert_parse(this->nodes, JBXL_GLTF_NODES_ARMATURE);
-    tJson* skeleton_children = json_append_array_key(skeleton_root, "children");
-    int lnum = 0;
-    for (tList* jl=jt; jl!=NULL; jl=jl->next) {
-        if (_get_joint_parent_num(jt, jl)<0) json_append_array_int_val(skeleton_children, lnum + this->node_offset + this->joint_offset);
-        lnum++;
+// SL のボーンの inverse_bind (joint.inv) の線形部分 (3x3) で，最も多くのボーンが共有するものを lmat に返す．
+// SL のボーンは既定の姿勢で回転もスケールも持たないので，その inverse_bind の線形部分はバインド空間からジョイント空間への変換になる．
+// コリジョンボリュームは独自の回転とスケールを持つので使わない．ボーンが無い場合は false．
+static bool  _get_common_linear_matrix(std::vector<GLTFSkeletonJoint>& joints, double lmat[4][4])
+{
+    int num = (int)joints.size();
+    int best = -1, best_cnt = 0;
+    for (int a=0; a<num; a++) {
+        if (!_is_sl_bone_name(joints[a].name)) continue;
+        double tol = 1.0e-3*Max(_max_abs_matrix3(joints[a].inv), JBXL_EPS);
+        int cnt = 0;
+        for (int b=0; b<num; b++) {
+            if (!_is_sl_bone_name(joints[b].name)) continue;
+            bool same = true;
+            for (int i=0; i<3 && same; i++) {
+                for (int j=0; j<3; j++) {
+                    if (fabs(joints[a].inv[i][j] - joints[b].inv[i][j])>tol) { same = false; break;}
+                }
+            }
+            if (same) cnt++;
+        }
+        if (cnt>best_cnt) { best = a; best_cnt = cnt;}
     }
-    this->node_no++;
+    if (best<0) return false;
+    memset(lmat, 0, sizeof(double)*16);
+    for (int i=0; i<3; i++) for (int j=0; j<3; j++) lmat[i][j] = joints[best].inv[i][j];
+    lmat[3][3] = 1.0;
+    return true;
+}
 
-    // Armature = trans * bind_shape^-1
-    // ジョイント j のバインド時のワールド行列（スキン空間）を B(j) = inverse_bind[j]^-1 とすると，
-    // Armature * B(j) * IBM(j) = Armature * inverse_bind[j]^-1 * inverse_bind[j] * bind_shape = trans となり，
-    // バインドポーズで静的なメッシュ (OBJ や DAE) と一致する．
-    if (affine!=NULL) {
+
+bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double>* affine)
+{
+    // SHELL のジョイントをスケルトンに登録する．
+    //
+    // ジョイント j のバインド時の行列（SHELL のバインド空間）を B(j) = inverse_bind[j]^-1 とする．
+    // 新しいスケルトンでは Armature = trans * bind_shape^-1 (trans は SHELL の変換，Root 空間) とし，ジョイントの行列を B(j) とする．
+    // Armature * B(j) * IBM(j) = Armature * B(j) * inverse_bind[j] * bind_shape = trans となり，バインドポーズで静的なメッシュと一致する．
+    //
+    // 同じ骨格にリグされた SHELL でも，バインド空間の単位や軸の向きが違う場合がある (cm と m，Y-up と Z-up など)．
+    // その場合 inverse_bind は右から定数行列 M を掛けた関係 (inverse_bind_k = inverse_bind_g * M) になるので，
+    // スケルトンの行列 G(j) と G(j) = X * B_k(j) となる定数行列 X (= M) が，共通するすべてのジョイントで存在すれば，
+    // そのスケルトンを使う（無いジョイントは X * B_k(j) として追加する）．この SHELL はバインドポーズで Armature * X * bind_shape の
+    // 位置になる（スケルトンを共有する他の SHELL との位置関係が保たれる．装着した状態の配置）．
+    // そのようなスケルトンが無ければ，新しいスケルトンを作る．
+    //
+    // inverse_bind はせん断を含む場合があるので，AffineTrans の成分を経由せずに行列のまま計算する．
+    // alt_inverse_bind（ジョイント位置）は親からの相対位置で，テンプレートで間引かれたジョイントの分が含まれないので使用しない．
+    this->shell_skin.skin     = NULL;
+    this->shell_skin.skeleton = -1;
+    this->shell_skin.joints.clear();
+    if (skin_joint==NULL || this->joints_list==NULL) return false;
+
+    // SHELL のジョイント（joints_list の順番）
+    tList* jt = this->joints_list->next;    // top is anchor
+    std::vector<GLTFSkeletonJoint> shell_joints;
+    for (tList* jl=jt; jl!=NULL; jl=jl->next) {
+        GLTFSkeletonJoint joint;
+        joint.name = (const char*)jl->ldat.val.buf;
+        int pnum = _get_joint_parent_num(jt, jl);
+        if (pnum>=0) {
+            tList* pp = jt;
+            for (int k=0; k<pnum; k++) pp = pp->next;
+            joint.parent = (const char*)pp->ldat.val.buf;
+        }
+        joint.node = -1;
+        _get_affine_matrix(skin_joint->inverse_bind[jl->ldat.id], joint.inv);
+        if (!_inv_matrix4(joint.inv, joint.mtx)) {
+            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: inverse bind matrix of joint %s is singular.\n", joint.name.c_str());
+            return false;
+        }
+        shell_joints.push_back(joint);
+    }
+    int nshell = (int)shell_joints.size();
+
+    // 共通するジョイントで G(j) = X * B_k(j) となるスケルトンを探す
+    int    skl = -1;
+    bool   identity = true;     // X が単位行列（共通するジョイントが無い場合を含む）
+    double xmtx[4][4];
+    for (int s=0; s<(int)this->skeletons.size() && skl<0; s++) {
+        GLTFSkeleton& skeleton = this->skeletons[s];
+        std::vector<int> shared(nshell, -1);
+        int ref = -1;
+        for (int j=0; j<nshell; j++) {
+            for (int k=0; k<(int)skeleton.joints.size(); k++) {
+                if (skeleton.joints[k].name==shell_joints[j].name) { shared[j] = k; break;}
+            }
+            if (ref<0 && shared[j]>=0) ref = j;
+        }
+        double x[4][4];
+        for (int i=0; i<4; i++) for (int m=0; m<4; m++) x[i][m] = (i==m) ? 1.0 : 0.0;
+        if (ref>=0) _mul_matrix4(skeleton.joints[shared[ref]].mtx, shell_joints[ref].inv, x);    // X = G(r) * inverse_bind_k(r)
+
+        // G(j)^-1 * X * B_k(j) が単位行列か（並進はジョイント空間での誤差）
+        bool match = true;
+        for (int j=0; j<nshell && match; j++) {
+            if (shared[j]<0) continue;
+            double e[4][4];
+            _mul_matrix4(x, shell_joints[j].mtx, e);
+            _mul_matrix4(skeleton.joints[shared[j]].inv, e, e);
+            for (int i=0; i<3 && match; i++) {
+                for (int m=0; m<4; m++) {
+                    if (fabs(e[i][m] - ((i==m) ? 1.0 : 0.0))>JBXL_GLTF_JOINT_EPS) { match = false; break;}
+                }
+            }
+        }
+        if (match) {
+            skl = s;
+            memcpy(xmtx, x, sizeof(x));
+            for (int i=0; i<4; i++) for (int m=0; m<4; m++) if (x[i][m]!=((i==m) ? 1.0 : 0.0)) identity = false;
+        }
+    }
+
+    bool new_skeleton = false;
+    if (skl<0) {
+        GLTFSkeleton skeleton;
         double bind_shape[4][4], inv_bind_shape[4][4];
         _get_affine_matrix(skin_joint->bind_shape, bind_shape);
         if (!_inv_matrix4(bind_shape, inv_bind_shape)) {
-            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: bind shape matrix is singular.\n");
-            this->data_error = true;
+            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: bind shape matrix is singular.\n");
+            return false;
         }
-        else {
-            AffineTrans<double> trans   = this->getAffineBaseTrans4Engine();
-            AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
-            trans.affineMatrixAfter(*affine);
-            trans.affineMatrixBefore(invroot);
+        // trans は addNodes() のメッシュの変換と同じ
+        AffineTrans<double> trans   = this->getAffineBaseTrans4Engine();
+        AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
+        if (affine!=NULL) trans.affineMatrixAfter(*affine);
+        trans.affineMatrixBefore(invroot);
+        _get_affine_matrix(trans, skeleton.armature);
+        _mul_matrix4(skeleton.armature, inv_bind_shape, skeleton.armature);
+        trans.free();
+        invroot.free();
 
-            double armature[4][4];
-            _get_affine_matrix(trans, armature);
-            _mul_matrix4(armature, inv_bind_shape, armature);
-
-            tJson* skeleton_matrix = json_append_array_key(skeleton_root, "matrix");
-            for (int j=0; j<4; j++) {
-                for (int i=0; i<4; i++) {
-                    json_append_array_real_val(skeleton_matrix, (float)armature[i][j]);
+        // rez された状態で prim が bind_shape と違う比率に変形されている（パーツを箱に詰めた服やボディなど）と，
+        // 静的な変換をそのまま使うとスケルトンとメッシュが歪む．
+        // SL のボーンの多くが共有する inverse_bind の線形部分 L（バインド空間 -> ジョイント空間）に対して，
+        // Armature * L^-1 が相似変換でなければ，Armature の線形部分を「静的な変換の回転 * L」（ジョイント空間で等倍，SL の avatar の
+        // スケール）に置き換える．位置はメッシュの中心 (bind_shape の並進) が静的な位置と一致するようにする．
+        double lmat[4][4];
+        if (_get_common_linear_matrix(shell_joints, lmat)) {
+            double linv[4][4], q[4][4];
+            if (_inv_matrix4(lmat, linv)) {
+                _mul_matrix4(skeleton.armature, linv, q);
+                double rot[4][4];
+                if (!_is_similarity_matrix3(q, JBXL_GLTF_SIMILAR_EPS) && _polar_rotation_matrix3(q, rot)) {
+                    double center[3], before[3], after[3];
+                    for (int i=0; i<3; i++) center[i] = bind_shape[i][3];
+                    for (int i=0; i<3; i++) before[i] = skeleton.armature[i][0]*center[0] + skeleton.armature[i][1]*center[1] + skeleton.armature[i][2]*center[2] + skeleton.armature[i][3];
+                    double arm[4][4];
+                    _mul_matrix4(rot, lmat, arm);
+                    for (int i=0; i<3; i++) {
+                        after[i] = arm[i][0]*center[0] + arm[i][1]*center[1] + arm[i][2]*center[2];
+                        arm[i][3] = before[i] - after[i];
+                    }
+                    arm[3][0] = arm[3][1] = arm[3][2] = 0.0;
+                    arm[3][3] = 1.0;
+                    memcpy(skeleton.armature, arm, sizeof(arm));
+                    PRINT_MESG("GLTFData::registerSkinJoints: shape of the rezzed shell is distorted from the bind shape. the skeleton is placed in avatar scale.\n");
                 }
             }
-            trans.free();
-            invroot.free();
+        }
+        if (!_inv_matrix4(skeleton.armature, skeleton.inv_armature)) {
+            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: armature matrix is singular.\n");
+            return false;
+        }
+        if (!this->skeletons.empty()) {
+            PRINT_MESG("GLTFData::registerSkinJoints: joints of the shell do not match other shells. another skeleton is used.\n");
+        }
+        this->skeletons.push_back(skeleton);
+        skl = (int)this->skeletons.size() - 1;
+        new_skeleton = true;
+    }
+
+    // ジョイントを登録する
+    GLTFSkeleton& skeleton = this->skeletons[skl];
+    for (int j=0; j<nshell; j++) {
+        int idx = -1;
+        for (int k=0; k<(int)skeleton.joints.size(); k++) {
+            if (skeleton.joints[k].name==shell_joints[j].name) { idx = k; break;}
+        }
+        if (idx>=0) {
+            // 親が分からなかったジョイントは，この SHELL で分かれば設定する
+            if (skeleton.joints[idx].parent.empty()) skeleton.joints[idx].parent = shell_joints[j].parent;
+        }
+        else {
+            GLTFSkeletonJoint joint = shell_joints[j];
+            if (!new_skeleton && !identity) {
+                _mul_matrix4(xmtx, shell_joints[j].mtx, joint.mtx);     // G(j) = X * B_k(j)
+                if (!_inv_matrix4(joint.mtx, joint.inv)) {
+                    PRINT_MESG("GLTFData::registerSkinJoints: ERROR: matrix of joint %s is singular.\n", joint.name.c_str());
+                    return false;
+                }
+            }
+            skeleton.joints.push_back(joint);
+            idx = (int)skeleton.joints.size() - 1;
+        }
+        this->shell_skin.joints.push_back(idx);
+    }
+    this->shell_skin.skeleton = skl;
+
+    return true;
+}
+
+
+void  GLTFData::addSkeletonNodes(void)
+{
+    // スケルトン毎に Armature とジョイントのノードを出力し，skins に skeleton と joints を追加する．
+    // ジョイントのローカル行列 = mtx(親)^-1 * mtx(j)．親が無い場合は mtx(j)．これを translation, rotation, scale に分解して出力する．
+    // コリジョンボリューム (PELVIS, BELLY など) は回転とスケールを持つ．
+    // テンプレートで親が選ばれていない（または親がスケルトンに無い）ジョイントは Armature の子にする．
+    char buf[LBUF];
+
+    for (int s=0; s<(int)this->skeletons.size(); s++) {
+        GLTFSkeleton& skeleton = this->skeletons[s];
+        int njnt = (int)skeleton.joints.size();
+
+        // 親のインデックス
+        std::vector<int> parent(njnt, -1);
+        for (int j=0; j<njnt; j++) {
+            if (skeleton.joints[j].parent.empty()) continue;
+            for (int k=0; k<njnt; k++) {
+                if (k!=j && skeleton.joints[k].name==skeleton.joints[j].parent) { parent[j] = k; break;}
+            }
+        }
+        // 親を辿って循環していないか確認する（テンプレートの木構造から作るので通常は起きない）
+        for (int j=0; j<njnt; j++) {
+            int p = parent[j];
+            int cnt = 0;
+            while (p>=0 && cnt<=njnt) { p = parent[p]; cnt++;}
+            if (cnt>njnt) parent[j] = -1;
+        }
+
+        // Armature
+        int armature_node = (int)this->node_no;
+        for (int j=0; j<njnt; j++) skeleton.joints[j].node = armature_node + 1 + j;
+
+        memset(buf, 0, LBUF);
+        if (s==0) snprintf(buf, LBUF-1, JBXL_GLTF_NODES_ARMATURE);
+        else      snprintf(buf, LBUF-1, JBXL_GLTF_NODES_ARMATURE_N, s+1);
+        tJson* skeleton_root = json_insert_parse(this->nodes, buf);
+        tJson* skeleton_children = json_append_array_key(skeleton_root, "children");
+        for (int j=0; j<njnt; j++) {
+            if (parent[j]<0) json_append_array_int_val(skeleton_children, skeleton.joints[j].node);
+        }
+        tJson* skeleton_matrix = json_append_array_key(skeleton_root, "matrix");
+        for (int j=0; j<4; j++) {
+            for (int i=0; i<4; i++) {
+                json_append_array_real_val(skeleton_matrix, (float)skeleton.armature[i][j]);
+            }
+        }
+        json_append_array_int_val(this->nodes_children, armature_node);
+        this->node_no++;
+
+        // Joints
+        for (int j=0; j<njnt; j++) {
+            GLTFSkeletonJoint& joint = skeleton.joints[j];
+            memset(buf, 0, LBUF);
+            snprintf(buf, LBUF-1, JBXL_GLTF_NODES_SKLTN, joint.name.c_str());
+            tJson* skltn = json_insert_parse(this->nodes, buf);
+
+            int count = 0;
+            tJson* children = json_append_array_key(skltn, "children");
+            for (int k=0; k<njnt; k++) {
+                if (parent[k]==j) {
+                    json_append_array_int_val(children, skeleton.joints[k].node);
+                    count++;
+                }
+            }
+            if (count==0) del_json_node(&children);
+
+            double local[4][4];
+            if (parent[j]>=0) _mul_matrix4(skeleton.joints[parent[j]].inv, joint.mtx, local);
+            else              memcpy(local, joint.mtx, sizeof(local));
+
+            double trs[10];
+            if (!_decompose_matrix4(local, trs)) {
+                PRINT_MESG("GLTFData::addSkeletonNodes: WARNING: local matrix of joint %s has shear. it is approximated.\n", joint.name.c_str());
+            }
+            tJson* shift = json_append_array_key(skltn, "translation");
+            for (int i=0; i<3; i++) json_append_array_real_val(shift, (float)trs[i]);
+            if (fabs(trs[3])>JBXL_GLTF_TRS_EPS || fabs(trs[4])>JBXL_GLTF_TRS_EPS || fabs(trs[5])>JBXL_GLTF_TRS_EPS) {
+                tJson* rotation = json_append_array_key(skltn, "rotation");
+                for (int i=3; i<7; i++) json_append_array_real_val(rotation, (float)trs[i]);
+            }
+            if (fabs(trs[7]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[8]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[9]-1.0)>JBXL_GLTF_TRS_EPS) {
+                tJson* scale = json_append_array_key(skltn, "scale");
+                for (int i=7; i<10; i++) json_append_array_real_val(scale, (float)trs[i]);
+            }
+            this->node_no++;
         }
     }
 
-    // Joints
-    // ローカル行列 = B(親)^-1 * B(j) = inverse_bind[親] * inverse_bind[j]^-1．親が無い場合は B(j)．
-    // 行列のまま計算して，translation, rotation, scale に分解して出力する．
-    // コリジョンボリューム (PELVIS, BELLY など) は回転とスケールを持つ．
-    // alt_inverse_bind（ジョイント位置）は親からの相対位置で，テンプレートで間引かれたジョイントの分が
-    // 含まれないので，ここでは使用しない．
-    lnum = 0;
-    for (tList* jl=jt; jl!=NULL; jl=jl->next) {
-        int jnt = jl->ldat.id;
-        //
-        memset(buf, 0, LBUF);
-        snprintf(buf, LBUF-1, JBXL_GLTF_NODES_SKLTN, (char*)jl->ldat.val.buf);
-        tJson* skltn = json_insert_parse(this->nodes, buf);
-        tJson* children = json_append_array_key(skltn, "children");
-        //
-        int count = 0;
-        int cnum  = 0;  // リストのノードの位置（順番）
-        for (tList* jp=jt; jp!=NULL; jp=jp->next) {
-            if (_get_joint_parent_num(jt, jp)==lnum) {
-                json_append_array_int_val(children, cnum + this->node_offset + this->joint_offset);
-                count++;
-            }
-            cnum++;
+    // skins
+    for (int k=0; k<(int)this->skin_joints.size(); k++) {
+        GLTFSkinJoints& sj = this->skin_joints[k];
+        if (sj.skin==NULL || sj.skeleton<0 || sj.skeleton>=(int)this->skeletons.size()) continue;
+        GLTFSkeleton& skeleton = this->skeletons[sj.skeleton];
+        int armature_node = skeleton.joints.empty() ? 0 : skeleton.joints[0].node - 1;
+        json_append_obj_int_val(sj.skin, "skeleton", armature_node);
+        tJson* jnt = json_append_array_key(sj.skin, "joints");
+        for (int j=0; j<(int)sj.joints.size(); j++) {
+            json_append_array_int_val(jnt, skeleton.joints[sj.joints[j]].node);
         }
-        if (count==0) {
-            del_json_node(&children);
-        }
-
-        double local[4][4];
-        bool   valid = false;
-        double bind[4][4];
-        _get_affine_matrix(skin_joint->inverse_bind[jnt], local);
-        if (_inv_matrix4(local, bind)) {
-            int pnum = _get_joint_parent_num(jt, jl);
-            if (pnum>=0) {
-                tList* pp = jt;
-                for (int k=0; k<pnum; k++) pp = pp->next;
-                _get_affine_matrix(skin_joint->inverse_bind[pp->ldat.id], local);
-                _mul_matrix4(local, bind, local);
-            }
-            else {
-                memcpy(local, bind, sizeof(local));
-            }
-            valid = true;
-        }
-        else {
-            PRINT_MESG("GLTFData::addSkeletonNodes: WARNING: inverse bind matrix of joint %s is singular.\n", (char*)jl->ldat.val.buf);
-        }
-
-        double trs[10] = {0.0, 0.0, 0.0,  0.0, 0.0, 0.0, 1.0,  1.0, 1.0, 1.0};
-        if (valid && !_decompose_matrix4(local, trs)) {
-            PRINT_MESG("GLTFData::addSkeletonNodes: WARNING: local matrix of joint %s has shear. it is approximated.\n", (char*)jl->ldat.val.buf);
-        }
-        tJson* shift = json_append_array_key(skltn, "translation");
-        for (int i=0; i<3; i++) json_append_array_real_val(shift, (float)trs[i]);
-        if (fabs(trs[3])>JBXL_GLTF_TRS_EPS || fabs(trs[4])>JBXL_GLTF_TRS_EPS || fabs(trs[5])>JBXL_GLTF_TRS_EPS) {
-            tJson* rotation = json_append_array_key(skltn, "rotation");
-            for (int i=3; i<7; i++) json_append_array_real_val(rotation, (float)trs[i]);
-        }
-        if (fabs(trs[7]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[8]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[9]-1.0)>JBXL_GLTF_TRS_EPS) {
-            tJson* scale = json_append_array_key(skltn, "scale");
-            for (int i=7; i<10; i++) json_append_array_real_val(scale, (float)trs[i]);
-        }
-
-        this->node_no++;
-        lnum++;
     }
     return;
 }
@@ -1142,12 +1388,16 @@ void  GLTFData::addSkins(void)
     char buf[LBUF];
     
     memset(buf, 0, LBUF);
-    snprintf(buf, LBUF-1, JBXL_GLTF_SKINS, this->accessor_no, this->node_offset + this->joint_offset - 1);
+    snprintf(buf, LBUF-1, JBXL_GLTF_SKINS, this->accessor_no);
     tJson* skn = json_insert_parse(skins, buf);
-    tJson* jnt = json_append_array_key(skn, "joints");
-    for (unsigned int j=0; j<this->num_joints; j++) {
-        json_append_array_int_val(jnt, (int)j + this->node_offset + this->joint_offset);
-    }
+
+    // skeleton と joints は closeSolid() の addSkeletonNodes() で追加する
+    this->shell_skin.skin = skn;
+    this->skin_joints.push_back(this->shell_skin);
+    this->shell_skin.skin     = NULL;
+    this->shell_skin.skeleton = -1;
+    this->shell_skin.joints.clear();
+
     this->skin_no++;
     return;
 }
@@ -1156,6 +1406,10 @@ void  GLTFData::addSkins(void)
 void  GLTFData::closeSolid(void)
 {
     if (this->data_error) return;
+    if (!this->has_skeleton_node && !this->skeletons.empty()) {
+        this->addSkeletonNodes();
+        this->has_skeleton_node = true;
+    }
     if (this->bin_buffer.buf==NULL && !this->bin_seq) {
         if (this->bin_mode==JBXL_GLTF_BIN_AOS) createBinDataAoS();
         else                                   createBinDataSoA();
