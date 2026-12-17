@@ -4,7 +4,7 @@
 
 AC_PREREQ([2.69])
 
-AC_INIT([JunkBox_Lib],[1.10.0alpha],[fumi.hax@gmail.com],[JunkBox_Lib])
+AC_INIT([JunkBox_Lib],[1.11.3],[fumi.hax@gmail.com],[JunkBox_Lib])
 AC_CONFIG_SRCDIR([Lib/tools.c])
 AC_CONFIG_HEADER([config.h])
 

@@ -26,7 +26,7 @@ v1.11.1
 	C++Lib/MeshLib/ColladaTool.cpp, GLTFDataTool.cpp, GLTFDataTool.h
 		テクスチャの無い FACET（空の TextureEntry）でマテリアルを出力しないように変更（DAE, glTF でのクラッシュ）．
 	C++Lib/MathLib/Rotation.h
-		RotMatrix2Quaternion() を Euler角を経由しない Shepperd の方法に変更．±90度付近の回転の誤差（glTF のノード行列）．
+		RotMatrix2Quaternion() を Euler角を経由しない Shepperd の方法に変更．+-90度付近の回転の誤差（glTF のノード行列）．
 	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
 		Armature と逆バインド行列を AffineTrans の成分を経由せずに 4x4 行列のまま計算する．
 		スケルトンのノードを inverse_bind から作る (translation, rotation, scale)．alt_inverse_bind は使用しない．
