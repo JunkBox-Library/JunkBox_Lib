@@ -39,6 +39,7 @@ namespace jbxl {
 
 // accessors
 #define  JBXL_GLB_ACCESSORS_PNG_IMAGE   "{\"bufferView\":%d,\"mimeType\":\"image/png\"}"
+#define  JBXL_GLB_MAX_LENGTH             0xffffffffULL       ///< glb ファイル全体の最大長（ヘッダの length は uDWord）
 #define  JBXL_GLB_ACCESSORS_JPEG_IMAGE  "{\"bufferView\":%d,\"mimeType\":\"image/jpeg\"}"
 
 #define  JBXL_GLTF_BUFFERS_BIN    "{\"uri\":\"%s\",\"byteLength\":%u}"

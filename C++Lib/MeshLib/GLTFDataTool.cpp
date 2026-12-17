@@ -2686,7 +2686,43 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
     header.length  = 0;
 
     glbTextureInfo* texture_info = getGLBTextureInfo((char*)tex_path.buf);
+    if (this->data_error) {     // getGLBTextureInfo() でのメモリ確保の失敗
+        PRINT_MESG("GLTFData::output_glb: ERROR: failed to get texture information. file is not output. (%s)\n", (char*)out_path.buf);
+        free_Buffer(&out_path);
+        free_Buffer(&tex_path);
+        return;
+    }
+
+    // サイズの確認 (1)．BIN チャンク（バイナリデータ + テクスチャ + PAD）と固定長部分が 32bit に収まること．
+    // convertJson_gltf2glb() は bufferView のオフセットを uDWord で計算するので，その前に確認する．
+    unsigned long long tex_total = 0;
+    glbTextureInfo* chk_info = texture_info;
+    while (chk_info!=NULL) {
+        tex_total += (unsigned long long)chk_info->length + (unsigned long long)chk_info->pad;
+        chk_info = chk_info->next;
+    }
+    unsigned long long bin_base = (unsigned long long)this->bin_offset;
+    if (this->bin_buffer.vldsz>0 && (unsigned long long)this->bin_buffer.vldsz>bin_base) bin_base = (unsigned long long)this->bin_buffer.vldsz;
+    unsigned long long min_total = (unsigned long long)sizeof(glbFileHeader) + sizeof(uDWord)*4 + bin_base + tex_total + 3;     // 3: BIN の PAD の最大値
+    if (min_total>JBXL_GLB_MAX_LENGTH) {
+        PRINT_MESG("GLTFData::output_glb: ERROR: glb data is too large (more than %llu bytes). file is not output. (%s)\n", min_total, (char*)out_path.buf);
+        this->data_error = true;
+        free_Buffer(&out_path);
+        free_Buffer(&tex_path);
+        freeGLBTextureInfo(texture_info);
+        return;
+    }
+
     uDWord tex_size = convertJson_gltf2glb(texture_info);
+
+    // 埋め込まない（ファイルが無い）画像の uri を，glb ファイルからの相対パス (tex_dirn + ファイル名) にする．
+    // 埋め込んだ画像は uri を持たないので変わらない．
+    Buffer rel_tex = make_Buffer_bystr(tex_dirn);
+#ifdef WIN32
+    replace_char(rel_tex.buf, rel_tex.vldsz, '\\', '/');
+#endif
+    convertJson_TexturePath((char*)rel_tex.buf);
+    free_Buffer(&rel_tex);
     /**/
     DEBUG_MODE {
         glbTextureInfo* info = texture_info;
@@ -2699,6 +2735,24 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
     // JSON Data
     glbDataChunk json_chunk;
     Buffer json_out   = json_inverse_parse(this->json_data, JSON_ONELINE_FORMAT);
+
+    // サイズの確認 (2)．GLB ヘッダ + JSON チャンク + BIN チャンク（各 PAD を含む）の合計が 32bit に収まること．
+    unsigned long long json_len64 = (json_out.buf!=NULL && json_out.vldsz>0) ? (unsigned long long)json_out.vldsz : 0;
+    unsigned long long bin_len64  = (unsigned long long)(this->bin_buffer.vldsz>0 ? this->bin_buffer.vldsz : 0) + tex_size;
+    unsigned long long glb_total  = (unsigned long long)sizeof(glbFileHeader)
+                                  + sizeof(uDWord)*2 + json_len64 + (4 - json_len64%4)%4
+                                  + sizeof(uDWord)*2 + bin_len64  + (4 - bin_len64%4)%4;
+    if (json_len64==0 || glb_total>JBXL_GLB_MAX_LENGTH) {
+        if (json_len64==0) PRINT_MESG("GLTFData::output_glb: ERROR: failed to generate json data. file is not output. (%s)\n", (char*)out_path.buf);
+        else PRINT_MESG("GLTFData::output_glb: ERROR: glb data is too large (%llu bytes). file is not output. (%s)\n", glb_total, (char*)out_path.buf);
+        this->data_error = true;
+        free_Buffer(&out_path);
+        free_Buffer(&tex_path);
+        free_Buffer(&json_out);
+        freeGLBTextureInfo(texture_info);
+        return;
+    }
+
     uDWord len        = json_out.vldsz;         // + sizeof(uDWord)*2;
     uDWord pad        = (4 - len%4)%4;          // len -> pad: 0->0, 1->3, 2->2, 3->1
     json_chunk.length = len + pad;
@@ -2942,17 +2996,29 @@ glbTextureInfo*  GLTFData::getGLBTextureInfo(const char* tex_dirn)
     //
     while (tjsn!=NULL) {     // here is {
         tJson* texture_uri = search_key_json(tjsn, "uri", FALSE, 1);
-        if (texture_uri!=NULL) {
+        if (texture_uri!=NULL && texture_uri->ldat.val.buf!=NULL) {
+            // メモリ確保に失敗した場合は，作成済みのリストを解放し，data_error を設定して NULL を返す（呼び出し側は glb を出力しない）
             *n_info = (glbTextureInfo*)malloc(sizeof(glbTextureInfo));
             if (*n_info==NULL) {
                 PRINT_MESG("GLTFData::getGLBTextureInfo: ERROR: no more memory!\n");
-                break;
+                freeGLBTextureInfo(p_tex_info);
+                this->data_error = true;
+                return NULL;
             }
             (*n_info)->length = 0;
             (*n_info)->pad    = 0;
             (*n_info)->fname  = new_Buffer((int)strlen(tex_dirn) + texture_uri->ldat.val.vldsz + 2);     // \0 + 1(予備)
             (*n_info)->json   = texture_uri;
             (*n_info)->next   = NULL;
+            if ((*n_info)->fname==NULL || (*n_info)->fname->buf==NULL) {     // Buffer 構造体と内部バッファの両方を確認する
+                PRINT_MESG("GLTFData::getGLBTextureInfo: ERROR: no more memory!\n");
+                del_Buffer(&((*n_info)->fname));
+                ::free(*n_info);
+                *n_info = NULL;
+                freeGLBTextureInfo(p_tex_info);
+                this->data_error = true;
+                return NULL;
+            }
             //
             cat_s2Buffer(tex_dirn, (*n_info)->fname);
             if (texture_uri->ldat.val.buf[0]=='"') {                                                // 最初の " を避ける

@@ -15,6 +15,10 @@ working now ..... v1.11.x
 		freeGLBTextureInfo() でファイル名の Buffer を解放していなかったのを修正．
 	Lib/tjson.c
 		json_insert_child() で，オブジェクトに 2個以上の要素を持つ {} を挿入すると姉妹のリストが循環する (無限ループ) のを修正．2026/12/17
+	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
+		glb 出力で，ヘッダ，JSON チャンク，BIN チャンク (テクスチャと PAD を含む) の合計が 32bit を越える場合はエラーとして出力しない (JBXL_GLB_MAX_LENGTH)．
+		glb に埋め込まない画像の uri を glb ファイルからの相対パス (tex_dirn + ファイル名) にする．
+		getGLBTextureInfo() で new_Buffer() の確保結果 (構造体と内部バッファ) を確認する．確保に失敗した場合は glb を出力しない (data_error)．2026/12/17
 
 v1.11.1
 	C++Lib/MeshLib/ColladaTool.cpp, GLTFDataTool.cpp, GLTFDataTool.h
