@@ -1163,11 +1163,45 @@ template <typename T> Vector<T>  Quaternion2ExtEulerZXY(Quaternion<T> qut, Vecto
 
 // Rotation Matrix -> Quaternion
 //
+// 回転行列 (3x3) からクォータニオンを直接求める (Shepperd の方法)．
+// オイラー角を経由すると，ジンバルロック付近 (第2軸が ±90度付近) で行列の丸め誤差 (float 精度の入力など) が
+// atan2 で増幅され，回転が大きくずれる．この方法はどの回転でも誤差を増幅しない．s>=0 の正規化されたクォータニオンを返す．
+//
 template <typename T> Quaternion<T>  RotMatrix2Quaternion(Matrix<T> mtx)
 {
     Quaternion<T> qut;
-    Vector<T> xyz = RotMatrix2ExtEulerXYZ(mtx);
-    qut.setExtEulerXYZ(xyz);
+    T m11 = mtx.element(1, 1), m12 = mtx.element(1, 2), m13 = mtx.element(1, 3);
+    T m21 = mtx.element(2, 1), m22 = mtx.element(2, 2), m23 = mtx.element(2, 3);
+    T m31 = mtx.element(3, 1), m32 = mtx.element(3, 2), m33 = mtx.element(3, 3);
+    T tr  = m11 + m22 + m33;
+    T s, x, y, z;
+    if (tr>=m11 && tr>=m22 && tr>=m33) {
+        T r = (T)sqrt(Max((T)1.0 + tr, (T)0.0));
+        s = (T)0.5*r;
+        T f = r>(T)0.0 ? (T)0.5/r : (T)0.0;
+        x = (m32 - m23)*f; y = (m13 - m31)*f; z = (m21 - m12)*f;
+    }
+    else if (m11>=m22 && m11>=m33) {
+        T r = (T)sqrt(Max((T)1.0 + m11 - m22 - m33, (T)0.0));
+        x = (T)0.5*r;
+        T f = r>(T)0.0 ? (T)0.5/r : (T)0.0;
+        s = (m32 - m23)*f; y = (m12 + m21)*f; z = (m13 + m31)*f;
+    }
+    else if (m22>=m33) {
+        T r = (T)sqrt(Max((T)1.0 - m11 + m22 - m33, (T)0.0));
+        y = (T)0.5*r;
+        T f = r>(T)0.0 ? (T)0.5/r : (T)0.0;
+        s = (m13 - m31)*f; x = (m12 + m21)*f; z = (m23 + m32)*f;
+    }
+    else {
+        T r = (T)sqrt(Max((T)1.0 - m11 - m22 + m33, (T)0.0));
+        z = (T)0.5*r;
+        T f = r>(T)0.0 ? (T)0.5/r : (T)0.0;
+        s = (m21 - m12)*f; x = (m13 + m31)*f; y = (m23 + m32)*f;
+    }
+    if (s<(T)0.0) { s = -s; x = -x; y = -y; z = -z;}
+    qut.set(s, x, y, z);
+    qut.normalize();
 
     return qut;
 }
