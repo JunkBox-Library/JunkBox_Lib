@@ -5,6 +5,8 @@
 
 rewrite configure.ac, doxygen.conf
 working now ..... v1.11.x
+
+v1.11.1
 	C++Lib/MeshLib/ColladaTool.cpp, GLTFDataTool.cpp, GLTFDataTool.h
 		テクスチャの無い FACET（空の TextureEntry）でマテリアルを出力しないように変更（DAE, glTF でのクラッシュ）．
 	C++Lib/MathLib/Rotation.h
