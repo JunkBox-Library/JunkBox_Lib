@@ -2975,7 +2975,7 @@ uDWord  GLTFData::convertJson_gltf2glb(glbTextureInfo* tex_info)
     tJson* buffer_uri = search_key_json(this->buffers, "uri", FALSE, 1);
     tJson* buffer_len = buffer_uri->ysis;
     del_json(&buffer_uri);
-    json_set_int_val(buffer_len, bin_len + bin_pad);
+    json_set_uint_val(buffer_len, bin_len + bin_pad);     // 2GiB 以上でも負の数にならないように符号無しで設定する（合計は output_glb() で 32bit 以内を確認済み）
 
     return tex_size;
 }

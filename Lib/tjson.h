@@ -190,6 +190,7 @@ tJson*   json_parse_file(const char* fn, int num);                              
 
 void     json_set_str_val(tJson* json, const char* val);                                ///< json ノード "key":val に文字列の属性値(value)を設定する．
 void     json_set_int_val(tJson* json, int val);                                        ///< json ノード "key":val に整数の属性値(value)を設定する．
+void     json_set_uint_val(tJson* json, unsigned int val);                              ///< json ノード "key":val に符号無し整数の属性値(value)を設定する．
 void     json_set_real_val(tJson* json, float val);                                     ///< json ノード "key":val に実数の属性値(value)を設定する．
 
 void     json_copy_val (tJson* f_json, tJson* t_json);                                  ///< f_json から t_json へ属性値(value)をコピーする．

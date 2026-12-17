@@ -1031,6 +1031,28 @@ void  json_set_int_val(tJson* json, int val)
 
 
 /**
+void  json_set_uint_val(tJson* json, unsigned int val)
+
+json ノードに符号無し整数の属性値(value)を設定する．@n
+json_set_int_val() では INT_MAX を越える値が負の数になるので，glb の byteLength (2GiB 以上) などに使用する．
+*/
+void  json_set_uint_val(tJson* json, unsigned int val)
+{
+    if (json==NULL) return;
+    if (json->ldat.id==JSON_BRACKET_NODE) {
+        json = json->next;
+        if (json==NULL) return;
+    }
+
+    char num[LEN_INT];
+    snprintf(num, LEN_INT-1, "%u", val);
+    copy_s2Buffer(num, &(json->ldat.val));
+    json->ldat.lv = JSON_VALUE_INT;
+    return;
+}
+
+
+/**
 void  json_set_real_val(tJson* json, float val)
 
 json ノードに実数(float) の属性値(value)を設定する．
