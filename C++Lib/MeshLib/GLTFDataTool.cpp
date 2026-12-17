@@ -229,6 +229,76 @@ void  GLTFData::initGLTF(void)
 // Affine Transfer
 //
 
+// 4x4 行列のまま計算するための補助関数．
+// AffineTrans の合成 (operator*) や逆変換 (getInverseAffine()) は，回転・スケール・平行移動の成分を経由するので，
+// せん断を含む行列 (llmesh の inverse_bind など) では近似になる．また operator* は浅いコピーに computeMatrix() を
+// 呼ぶので，元の AffineTrans の行列も成分から作り直した行列で上書きされる．Joint の計算ではこれらを使わない．
+static void  _get_affine_matrix(AffineTrans<double>& a, double m[4][4])
+{
+    for (int i=0; i<4; i++) {
+        for (int j=0; j<4; j++) m[i][j] = a.element(i+1, j+1);
+    }
+}
+
+
+static void  _mul_matrix4(const double a[4][4], const double b[4][4], double c[4][4])
+{
+    double t[4][4];
+    for (int i=0; i<4; i++) {
+        for (int j=0; j<4; j++) {
+            t[i][j] = 0.0;
+            for (int k=0; k<4; k++) t[i][j] += a[i][k]*b[k][j];
+        }
+    }
+    memcpy(c, t, sizeof(t));
+}
+
+
+// 部分ピボット選択付きの Gauss-Jordan 法．特異な場合は false
+static bool  _inv_matrix4(const double m[4][4], double inv[4][4])
+{
+    double a[4][8];
+    for (int i=0; i<4; i++) {
+        for (int j=0; j<4; j++) {
+            a[i][j]   = m[i][j];
+            a[i][j+4] = (i==j) ? 1.0 : 0.0;
+        }
+    }
+    for (int c=0; c<4; c++) {
+        int p = c;
+        for (int r=c+1; r<4; r++) if (fabs(a[r][c])>fabs(a[p][c])) p = r;
+        if (fabs(a[p][c])<JBXL_EPS) return false;
+        if (p!=c) for (int j=0; j<8; j++) { double t = a[c][j]; a[c][j] = a[p][j]; a[p][j] = t;}
+        double pv = a[c][c];
+        for (int j=0; j<8; j++) a[c][j] /= pv;
+        for (int r=0; r<4; r++) {
+            if (r==c) continue;
+            double f = a[r][c];
+            if (f!=0.0) for (int j=0; j<8; j++) a[r][j] -= f*a[c][j];
+        }
+    }
+    for (int i=0; i<4; i++) {
+        for (int j=0; j<4; j++) inv[i][j] = a[i][j+4];
+    }
+    return true;
+}
+
+
+// IBM = inverse_bind[jnt] * bind_shape (UE の場合は * ue_trans) を行列のまま計算する．
+static void  _get_ibm_matrix(SkinJointData* skin_joint, int jnt, AffineTrans<double>* ue_trans, double m[4][4])
+{
+    double bs[4][4];
+    _get_affine_matrix(skin_joint->inverse_bind[jnt], m);
+    _get_affine_matrix(skin_joint->bind_shape, bs);
+    _mul_matrix4(m, bs, m);
+    if (ue_trans!=NULL) {
+        double ue[4][4];
+        _get_affine_matrix(*ue_trans, ue);
+        _mul_matrix4(m, ue, m);
+    }
+}
+
+
 /**
 AffineTrans<double>  GLTFData::getAffineBaseTrans4Engine(void)
 
@@ -689,38 +759,44 @@ void  GLTFData::addSkeletonNodes(SkinJointData* skin_joint, AffineTrans<double>*
             pelvis_num = this->joints_list->next->ldat.id;
         }
         if (pelvis_num>=0) {
-            Vector<double> pelvis = Vector<double>();
-            pelvis.x = skin_joint->alt_inverse_bind[pelvis_num].element(1, 4);
-            pelvis.y = skin_joint->alt_inverse_bind[pelvis_num].element(2, 4);
-            pelvis.z = skin_joint->alt_inverse_bind[pelvis_num].element(3, 4);
+            // Armature = trans * (inverse_bind[pelvis] * bind_shape)^-1 （pelvis の位置分を差し引く）．
+            // inverse_bind はせん断を含む場合があるので，成分を経由せずに行列のまま計算する．
+            // これで Armature * T(pelvis) * IBM(pelvis) = trans となり，IBM (_get_ibm_matrix()) と整合する．
+            double pelvis[3];
+            pelvis[0] = skin_joint->alt_inverse_bind[pelvis_num].element(1, 4);
+            pelvis[1] = skin_joint->alt_inverse_bind[pelvis_num].element(2, 4);
+            pelvis[2] = skin_joint->alt_inverse_bind[pelvis_num].element(3, 4);
 
-            AffineTrans<double> joint_space = skin_joint->inverse_bind[pelvis_num] * skin_joint->bind_shape;
-            AffineTrans<double> joint_trans = joint_space.getInverseAffine();
-            Vector<double> shift = joint_trans.execRotationScale(pelvis);
-            joint_trans.setShift(joint_trans.getShift() - shift);
-
-            AffineTrans<double> trans   = this->getAffineBaseTrans4Engine();
-            AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
-            trans.affineMatrixAfter(*affine);
-            trans.affineMatrixBefore(invroot);
-            //
-            joint_trans.computeMatrix();
-            trans.affineMatrixAfter(joint_trans);
-            trans.computeMatrix();
-
-            ///////////////////
-            tJson* skeleton_matrix = json_append_array_key(skeleton_root, "matrix");
-            for (int j=1; j<=4; j++) {
-                for (int i=1; i<=4; i++) {
-                    float element = (float)trans.element(i, j);
-                    json_append_array_real_val(skeleton_matrix, element);
-                }
+            double joint_space[4][4], joint_trans[4][4];
+            _get_ibm_matrix(skin_joint, pelvis_num, NULL, joint_space);
+            if (!_inv_matrix4(joint_space, joint_trans)) {
+                PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: joint space matrix of pelvis is singular.\n");
+                this->data_error = true;
             }
+            else {
+                for (int i=0; i<3; i++) {
+                    joint_trans[i][3] -= joint_trans[i][0]*pelvis[0] + joint_trans[i][1]*pelvis[1] + joint_trans[i][2]*pelvis[2];
+                }
 
-            trans.free();
-            invroot.free();
-            joint_space.free();
-            joint_trans.free();
+                AffineTrans<double> trans   = this->getAffineBaseTrans4Engine();
+                AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
+                trans.affineMatrixAfter(*affine);
+                trans.affineMatrixBefore(invroot);
+
+                double armature[4][4];
+                _get_affine_matrix(trans, armature);
+                _mul_matrix4(armature, joint_trans, armature);
+
+                ///////////////////
+                tJson* skeleton_matrix = json_append_array_key(skeleton_root, "matrix");
+                for (int j=0; j<4; j++) {
+                    for (int i=0; i<4; i++) {
+                        json_append_array_real_val(skeleton_matrix, (float)armature[i][j]);
+                    }
+                }
+                trans.free();
+                invroot.free();
+            }
         }
     }
 
@@ -1729,19 +1805,17 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
                 delete(shell_node);
                 return;
             }
-            // IBM
-            AffineTrans<double> ibm_trans = skin_joint->inverse_bind[jnt] * skin_joint->bind_shape;
-            if (this->engine==JBXL_3D_ENGINE_UE && ue_trans!=NULL) ibm_trans.affineMatrixAfter(*ue_trans);    // for UE5 Bug
-            ibm_trans.computeMatrix();
+            // IBM (行列のまま計算する．_get_ibm_matrix() を参照)
+            double ibm[4][4];
+            AffineTrans<double>* ue = (this->engine==JBXL_3D_ENGINE_UE) ? ue_trans : NULL;    // for UE5 Bug
+            _get_ibm_matrix(skin_joint, jnt, ue, ibm);
 
             int ks = (int)jord*16;
-            for (int j=1; j<=4; j++) {
-                int js = (j-1)*4;
-                for (int i=1; i<=4; i++) {
-                    shell_node->vm[ks + js + i - 1] = (float)ibm_trans.element(i, j);
+            for (int j=0; j<4; j++) {
+                for (int i=0; i<4; i++) {
+                    shell_node->vm[ks + j*4 + i] = (float)ibm[i][j];
                 }
             }
-            ibm_trans.free();
             jord++;
             jl = jl->next;
         }
@@ -1987,18 +2061,17 @@ void  GLTFData::createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>*
     if (jl!=NULL) jl = jl->next;
     while (jl!=NULL) {
         int jnt = jl->ldat.id;
-        // IBM
-        AffineTrans<double> ibm_trans = skin_joint->inverse_bind[jnt] * skin_joint->bind_shape;
-        if (this->engine==JBXL_3D_ENGINE_UE && ue_trans!=NULL) ibm_trans.affineMatrixAfter(*ue_trans);    // for UE5 Bug
-        ibm_trans.computeMatrix();
+        // IBM (行列のまま計算する．_get_ibm_matrix() を参照)
+        double ibm[4][4];
+        AffineTrans<double>* ue = (this->engine==JBXL_3D_ENGINE_UE) ? ue_trans : NULL;    // for UE5 Bug
+        _get_ibm_matrix(skin_joint, jnt, ue, ibm);
 
-        for (int j=1; j<=4; j++) {
-            for (int i=1; i<=4; i++) {
-                float ibm = (float)ibm_trans.element(i, j);
-                cat_b2Buffer(&ibm, &(this->bin_buffer), float_size);
+        for (int j=0; j<4; j++) {
+            for (int i=0; i<4; i++) {
+                float val = (float)ibm[i][j];
+                cat_b2Buffer(&val, &(this->bin_buffer), float_size);
             }
         }
-        ibm_trans.free();
         jl = jl->next;
     }
     return;
