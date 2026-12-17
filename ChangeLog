@@ -4,16 +4,18 @@
 (*) indicates the main theme of that version.
 
 rewrite configure.ac, doxygen.conf
-working now ..... v1.10.2
+working now ..... v1.11.x
 
+v1.11.0
+	AI (ChatGPT Codex, Claude Code) によるデバッグ．2026/12/17
 
 v1.10.2
-	for openssl v3.x  xLib/dh_tool.c, xLib/dh_tool.h  202.5/8/4
+	for openssl v3.x  xLib/dh_tool.c, xLib/dh_tool.h  2025/08/04
 	C++Lib/GraphLib/Gmt.h
 		medianFilter() -> MedianFilter()
 		euclidDistance() -> EuclidDistance()
 	json_insert_child() 内で ANCHOEノードを処理するように変更
-	    lticontainerspawner/ltictr_api でバグ発生のため．2025/5/13
+	    lticontainerspawner/ltictr_api でバグ発生のため．2025/05/13
 
 
 v1.10.1
