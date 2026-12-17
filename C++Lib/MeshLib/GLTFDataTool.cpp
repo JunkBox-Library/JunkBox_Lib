@@ -299,6 +299,75 @@ static void  _get_ibm_matrix(SkinJointData* skin_joint, int jnt, AffineTrans<dou
 }
 
 
+// joints_list (先頭のアンカーの次 top から) の中で，jl の親ジョイントの位置（順番）を返す．無い場合は -1
+static int  _get_joint_parent_num(tList* top, tList* jl)
+{
+    int num = 0;
+    for (tList* jp=top; jp!=NULL; jp=jp->next) {
+        if (jp!=jl && jp->ldat.id==jl->ldat.lv) return num;
+        num++;
+    }
+    return -1;
+}
+
+
+#define  JBXL_GLTF_TRS_EPS   1.0e-6
+
+// アフィン変換行列を translation (3), rotation (quaternion x, y, z, w), scale (3) に分解して trs[10] に格納する．
+// 3x3 部分の列ベクトルが直交していない（せん断がある）場合は false を返す（trs には近似値が入る）．
+static bool  _decompose_matrix4(const double m[4][4], double trs[10])
+{
+    double c[3][3];     // c[k] は k列目の列ベクトル
+    double s[3];
+    for (int k=0; k<3; k++) {
+        trs[k] = m[k][3];
+        s[k] = sqrt(m[0][k]*m[0][k] + m[1][k]*m[1][k] + m[2][k]*m[2][k]);
+        if (s[k]<JBXL_EPS) s[k] = JBXL_EPS;
+    }
+    double det = m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1]) - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])
+               + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]);
+    if (det<0.0) s[0] = -s[0];
+    for (int k=0; k<3; k++) {
+        for (int i=0; i<3; i++) c[k][i] = m[i][k]/s[k];
+    }
+    bool orthogonal = true;
+    for (int a=0; a<3; a++) {
+        for (int b=a+1; b<3; b++) {
+            double dot = c[a][0]*c[b][0] + c[a][1]*c[b][1] + c[a][2]*c[b][2];
+            if (fabs(dot)>1.0e-4) orthogonal = false;
+        }
+    }
+    // 回転行列 r[i][j] = c[j][i] から Shepperd の方法で quaternion を求める
+    double r11 = c[0][0], r12 = c[1][0], r13 = c[2][0];
+    double r21 = c[0][1], r22 = c[1][1], r23 = c[2][1];
+    double r31 = c[0][2], r32 = c[1][2], r33 = c[2][2];
+    double qw, qx, qy, qz;
+    double tr = r11 + r22 + r33;
+    if (tr>=r11 && tr>=r22 && tr>=r33) {
+        double t = 2.0*sqrt(Max(1.0 + tr, 0.0));
+        qw = 0.25*t; qx = (r32-r23)/t; qy = (r13-r31)/t; qz = (r21-r12)/t;
+    }
+    else if (r11>=r22 && r11>=r33) {
+        double t = 2.0*sqrt(Max(1.0 + r11 - r22 - r33, 0.0));
+        qw = (r32-r23)/t; qx = 0.25*t; qy = (r12+r21)/t; qz = (r13+r31)/t;
+    }
+    else if (r22>=r33) {
+        double t = 2.0*sqrt(Max(1.0 - r11 + r22 - r33, 0.0));
+        qw = (r13-r31)/t; qx = (r12+r21)/t; qy = 0.25*t; qz = (r23+r32)/t;
+    }
+    else {
+        double t = 2.0*sqrt(Max(1.0 - r11 - r22 + r33, 0.0));
+        qw = (r21-r12)/t; qx = (r13+r31)/t; qy = (r23+r32)/t; qz = 0.25*t;
+    }
+    if (qw<0.0) { qw = -qw; qx = -qx; qy = -qy; qz = -qz;}
+    double qn = sqrt(qw*qw + qx*qx + qy*qy + qz*qz);
+    if (qn<JBXL_EPS) { qw = 1.0; qx = qy = qz = 0.0; qn = 1.0;}
+    trs[3] = qx/qn; trs[4] = qy/qn; trs[5] = qz/qn; trs[6] = qw/qn;
+    trs[7] = s[0];  trs[8] = s[1];  trs[9] = s[2];
+    return orthogonal;
+}
+
+
 /**
 AffineTrans<double>  GLTFData::getAffineBaseTrans4Engine(void)
 
@@ -747,66 +816,62 @@ void  GLTFData::addSkeletonNodes(SkinJointData* skin_joint, AffineTrans<double>*
     this->joint_offset = this->node_no - 1;
     json_append_array_int_val(this->nodes_children, this->node_offset + this->joint_offset - 1);
 
+    tList* jt = this->joints_list;
+    if (jt!=NULL) jt = jt->next;     // top is anchor. 範囲と順序は addShell() の checkSkinJoints() で確認済み
+
     // Root node of skeletons
+    // テンプレートで親が選ばれていないジョイント（上位のジョイントがメッシュで使われていない場合など）は
+    // すべて Armature の子にする．
     tJson* skeleton_root = json_insert_parse(this->nodes, JBXL_GLTF_NODES_ARMATURE);
     tJson* skeleton_children = json_append_array_key(skeleton_root, "children");
-    json_append_array_int_val(skeleton_children, this->node_offset + this->joint_offset);
+    int lnum = 0;
+    for (tList* jl=jt; jl!=NULL; jl=jl->next) {
+        if (_get_joint_parent_num(jt, jl)<0) json_append_array_int_val(skeleton_children, lnum + this->node_offset + this->joint_offset);
+        lnum++;
+    }
     this->node_no++;
 
+    // Armature = trans * bind_shape^-1
+    // ジョイント j のバインド時のワールド行列（スキン空間）を B(j) = inverse_bind[j]^-1 とすると，
+    // Armature * B(j) * IBM(j) = Armature * inverse_bind[j]^-1 * inverse_bind[j] * bind_shape = trans となり，
+    // バインドポーズで静的なメッシュ (OBJ や DAE) と一致する．
     if (affine!=NULL) {
-        int pelvis_num = -1;
-        if (this->joints_list!=NULL && this->joints_list->next!=NULL) {
-            pelvis_num = this->joints_list->next->ldat.id;
+        double bind_shape[4][4], inv_bind_shape[4][4];
+        _get_affine_matrix(skin_joint->bind_shape, bind_shape);
+        if (!_inv_matrix4(bind_shape, inv_bind_shape)) {
+            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: bind shape matrix is singular.\n");
+            this->data_error = true;
         }
-        if (pelvis_num>=0) {
-            // Armature = trans * (inverse_bind[pelvis] * bind_shape)^-1 （pelvis の位置分を差し引く）．
-            // inverse_bind はせん断を含む場合があるので，成分を経由せずに行列のまま計算する．
-            // これで Armature * T(pelvis) * IBM(pelvis) = trans となり，IBM (_get_ibm_matrix()) と整合する．
-            double pelvis[3];
-            pelvis[0] = skin_joint->alt_inverse_bind[pelvis_num].element(1, 4);
-            pelvis[1] = skin_joint->alt_inverse_bind[pelvis_num].element(2, 4);
-            pelvis[2] = skin_joint->alt_inverse_bind[pelvis_num].element(3, 4);
+        else {
+            AffineTrans<double> trans   = this->getAffineBaseTrans4Engine();
+            AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
+            trans.affineMatrixAfter(*affine);
+            trans.affineMatrixBefore(invroot);
 
-            double joint_space[4][4], joint_trans[4][4];
-            _get_ibm_matrix(skin_joint, pelvis_num, NULL, joint_space);
-            if (!_inv_matrix4(joint_space, joint_trans)) {
-                PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: joint space matrix of pelvis is singular.\n");
-                this->data_error = true;
-            }
-            else {
-                for (int i=0; i<3; i++) {
-                    joint_trans[i][3] -= joint_trans[i][0]*pelvis[0] + joint_trans[i][1]*pelvis[1] + joint_trans[i][2]*pelvis[2];
+            double armature[4][4];
+            _get_affine_matrix(trans, armature);
+            _mul_matrix4(armature, inv_bind_shape, armature);
+
+            tJson* skeleton_matrix = json_append_array_key(skeleton_root, "matrix");
+            for (int j=0; j<4; j++) {
+                for (int i=0; i<4; i++) {
+                    json_append_array_real_val(skeleton_matrix, (float)armature[i][j]);
                 }
-
-                AffineTrans<double> trans   = this->getAffineBaseTrans4Engine();
-                AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
-                trans.affineMatrixAfter(*affine);
-                trans.affineMatrixBefore(invroot);
-
-                double armature[4][4];
-                _get_affine_matrix(trans, armature);
-                _mul_matrix4(armature, joint_trans, armature);
-
-                ///////////////////
-                tJson* skeleton_matrix = json_append_array_key(skeleton_root, "matrix");
-                for (int j=0; j<4; j++) {
-                    for (int i=0; i<4; i++) {
-                        json_append_array_real_val(skeleton_matrix, (float)armature[i][j]);
-                    }
-                }
-                trans.free();
-                invroot.free();
             }
+            trans.free();
+            invroot.free();
         }
     }
 
-    //
-    tList* jl = this->joints_list;
-    if (jl!=NULL) jl = jl->next;     // top is Json ACKHOR
-    tList* jt = jl;
-    
-    while (jl!=NULL) {
-        int jnt = jl->ldat.id;     // 範囲と順序は addShell() の checkSkinJoints() で確認済み
+    // Joints
+    // ローカル行列 = B(親)^-1 * B(j) = inverse_bind[親] * inverse_bind[j]^-1．親が無い場合は B(j)．
+    // 行列のまま計算して，translation, rotation, scale に分解して出力する．
+    // コリジョンボリューム (PELVIS, BELLY など) は回転とスケールを持つ．
+    // alt_inverse_bind（ジョイント位置）は親からの相対位置で，テンプレートで間引かれたジョイントの分が
+    // 含まれないので，ここでは使用しない．
+    lnum = 0;
+    for (tList* jl=jt; jl!=NULL; jl=jl->next) {
+        int jnt = jl->ldat.id;
         //
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_NODES_SKLTN, (char*)jl->ldat.val.buf);
@@ -814,29 +879,56 @@ void  GLTFData::addSkeletonNodes(SkinJointData* skin_joint, AffineTrans<double>*
         tJson* children = json_append_array_key(skltn, "children");
         //
         int count = 0;
-        int lnum  = 0;  // リストのノードの位置（順番）
-        tList* jp = jt; // top 
-        while (jp!=NULL) {
-            if (jp->ldat.lv==jl->ldat.id) {
-                //json_append_array_int_val(children, jp->ldat.id + this->node_offset);
-                json_append_array_int_val(children, lnum + this->node_offset + joint_offset);
+        int cnum  = 0;  // リストのノードの位置（順番）
+        for (tList* jp=jt; jp!=NULL; jp=jp->next) {
+            if (_get_joint_parent_num(jt, jp)==lnum) {
+                json_append_array_int_val(children, cnum + this->node_offset + this->joint_offset);
                 count++;
             }
-            lnum++;
-            jp = jp->next;
+            cnum++;
         }
         if (count==0) {
             del_json_node(&children);
         }
 
-        skin_joint->alt_inverse_bind[jnt].computeComponents();
+        double local[4][4];
+        bool   valid = false;
+        double bind[4][4];
+        _get_affine_matrix(skin_joint->inverse_bind[jnt], local);
+        if (_inv_matrix4(local, bind)) {
+            int pnum = _get_joint_parent_num(jt, jl);
+            if (pnum>=0) {
+                tList* pp = jt;
+                for (int k=0; k<pnum; k++) pp = pp->next;
+                _get_affine_matrix(skin_joint->inverse_bind[pp->ldat.id], local);
+                _mul_matrix4(local, bind, local);
+            }
+            else {
+                memcpy(local, bind, sizeof(local));
+            }
+            valid = true;
+        }
+        else {
+            PRINT_MESG("GLTFData::addSkeletonNodes: WARNING: inverse bind matrix of joint %s is singular.\n", (char*)jl->ldat.val.buf);
+        }
+
+        double trs[10] = {0.0, 0.0, 0.0,  0.0, 0.0, 0.0, 1.0,  1.0, 1.0, 1.0};
+        if (valid && !_decompose_matrix4(local, trs)) {
+            PRINT_MESG("GLTFData::addSkeletonNodes: WARNING: local matrix of joint %s has shear. it is approximated.\n", (char*)jl->ldat.val.buf);
+        }
         tJson* shift = json_append_array_key(skltn, "translation");
-        json_append_array_real_val(shift, (float)skin_joint->alt_inverse_bind[jnt].getShiftX());
-        json_append_array_real_val(shift, (float)skin_joint->alt_inverse_bind[jnt].getShiftY());
-        json_append_array_real_val(shift, (float)skin_joint->alt_inverse_bind[jnt].getShiftZ());
+        for (int i=0; i<3; i++) json_append_array_real_val(shift, (float)trs[i]);
+        if (fabs(trs[3])>JBXL_GLTF_TRS_EPS || fabs(trs[4])>JBXL_GLTF_TRS_EPS || fabs(trs[5])>JBXL_GLTF_TRS_EPS) {
+            tJson* rotation = json_append_array_key(skltn, "rotation");
+            for (int i=3; i<7; i++) json_append_array_real_val(rotation, (float)trs[i]);
+        }
+        if (fabs(trs[7]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[8]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[9]-1.0)>JBXL_GLTF_TRS_EPS) {
+            tJson* scale = json_append_array_key(skltn, "scale");
+            for (int i=7; i<10; i++) json_append_array_real_val(scale, (float)trs[i]);
+        }
 
         this->node_no++;
-        jl = jl->next;
+        lnum++;
     }
     return;
 }
