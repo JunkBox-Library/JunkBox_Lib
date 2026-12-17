@@ -772,8 +772,8 @@ void  GLTFData::addTextures(MeshFacetNode* facet)
     char buf[LBUF];
 
     while (facet!=NULL) {
-        if (!facet->same_material) {
-            char* image_name = (char*)facet->material_param.texture.getName();
+        char* image_name = (char*)facet->material_param.texture.getName();
+        if (!facet->same_material && image_name!=NULL) {    // テクスチャ名が無い場合は画像を登録しない
             tList* lt = search_key_tList(this->image_list, image_name, 1);
             //
             if (lt==NULL) {
@@ -807,7 +807,8 @@ void  GLTFData::addMaterials(MeshFacetNode* facet)
     char buf[LBUF];
 
     while (facet!=NULL) {
-        if (!facet->same_material) {
+        // material_id はテクスチャ名が無い場合に空になる．その場合はマテリアルを登録しない
+        if (!facet->same_material && facet->material_id.buf!=NULL) {
             char* material_name = (char*)facet->material_id.buf; 
             if (material_name[0]=='#') material_name++;
             //
@@ -929,27 +930,33 @@ void  GLTFData::addMeshes(MeshFacetNode* facet)
 
     tJson* primitives = json_append_array_key(this->meshes, "primitives");
     while (facet!=NULL) {
+        // material_id が空 (テクスチャ名が無い) の場合は，material を持たないプリミティブにする
+        int mtl_no = -1;
         char* material_name = (char*)facet->material_id.buf; 
-        if (material_name[0]=='#') material_name++;
-        //
-        int mtl_no = 0;
-        tList* lt = search_key_tList(this->material_list, material_name, 1);
-        if (lt!=NULL) {
-            mtl_no = lt->ldat.id;
-        }
-        else {
-            PRINT_MESG("GLTFData::addMeshes: ERROR: lost material (%s). this is coding miss!\n", material_name);
+        if (material_name!=NULL) {
+            if (material_name[0]=='#') material_name++;
+            //
+            tList* lt = search_key_tList(this->material_list, material_name, 1);
+            if (lt!=NULL) {
+                mtl_no = lt->ldat.id;
+            }
+            else {
+                PRINT_MESG("GLTFData::addMeshes: ERROR: lost material (%s). this is coding miss!\n", material_name);
+                mtl_no = 0;
+            }
         }
         //
         memset(buf, 0, LBUF);
         if (this->has_joints) {
             acsr_no = this->mesh_prim_no;
-            snprintf(buf, LBUF-1, JBXL_GLTF_MESHES_PRIM_JW, acsr_no, acsr_no+1, acsr_no+2, acsr_no+3, acsr_no+4, acsr_no+5, mtl_no);
+            if (mtl_no>=0) snprintf(buf, LBUF-1, JBXL_GLTF_MESHES_PRIM_JW, acsr_no, acsr_no+1, acsr_no+2, acsr_no+3, acsr_no+4, acsr_no+5, mtl_no);
+            else           snprintf(buf, LBUF-1, JBXL_GLTF_MESHES_PRIM_JW_NOMTL, acsr_no, acsr_no+1, acsr_no+2, acsr_no+3, acsr_no+4, acsr_no+5);
             this->mesh_prim_no += 6;
         }
         else {
             acsr_no = this->mesh_prim_no;
-            snprintf(buf, LBUF-1, JBXL_GLTF_MESHES_PRIM, acsr_no, acsr_no+1, acsr_no+2, acsr_no+3, mtl_no);
+            if (mtl_no>=0) snprintf(buf, LBUF-1, JBXL_GLTF_MESHES_PRIM, acsr_no, acsr_no+1, acsr_no+2, acsr_no+3, mtl_no);
+            else           snprintf(buf, LBUF-1, JBXL_GLTF_MESHES_PRIM_NOMTL, acsr_no, acsr_no+1, acsr_no+2, acsr_no+3);
             this->mesh_prim_no += 4;
         }
         json_insert_parse(primitives, buf);

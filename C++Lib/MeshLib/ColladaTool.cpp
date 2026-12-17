@@ -1122,7 +1122,8 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
     tXML* instance_material_tag;
     MeshFacetNode* facet = shelldata->facet;
     while(facet!=NULL) {
-        if (!facet->same_material) {
+        // material_id はテクスチャ名が無い場合に空になる．addGeometry() はその場合 material 属性を出力しない
+        if (!facet->same_material && facet->material_id.buf!=NULL) {
             instance_material_tag = checkXml(add_xml_node(technique_common_tag, "instance_material"));
             checkXml(add_xml_attr_str(instance_material_tag, "symbol", _tochar(facet->material_id.buf + 1)));
             checkXml(add_xml_attr_str(instance_material_tag, "target", _tochar(facet->material_id.buf)));
