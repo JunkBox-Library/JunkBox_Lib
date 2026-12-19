@@ -1,4 +1,4 @@
-#ifndef JBXL_HTTP_FILE_INTERNAL_H
+﻿#ifndef JBXL_HTTP_FILE_INTERNAL_H
 #define JBXL_HTTP_FILE_INTERNAL_H
 
 #include "http_tool.h"
