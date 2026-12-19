@@ -1451,26 +1451,61 @@ int   recv_wait(int sock, int tm)
 @retval TRUE  バッファにデータがある．
 @retval FALSE タイムアウトした．
 */
+/*
+static int  _poll_sockets(struct pollfd* fds, int nfds, int tm)
+
+poll() (Windows では WSAPoll()) で最大 tm秒待つ．select() と違い，ソケット番号が FD_SETSIZE 以上でも安全．
+シグナルで中断された場合は，残り時間で待ち直す．
+
+@retval 1以上  イベントのあったソケットの数
+@retval 0      タイムアウト
+@retval -1     エラー
+*/
+#ifdef WIN32
+    #define  JBXL_POLL(f, n, t)   WSAPoll((f), (ULONG)(n), (t))
+    #define  JBXL_POLL_FD(s)      ((SOCKET)(s))
+#else
+    #define  JBXL_POLL(f, n, t)   poll((f), (nfds_t)(n), (t))
+    #define  JBXL_POLL_FD(s)      (s)
+#endif
+
+static int  _poll_sockets(struct pollfd* fds, int nfds, int tm)
+{
+    if (tm<0) tm = 0;
+    time_t start = time(NULL);
+
+    for (;;) {
+        time_t elapsed = time(NULL) - start;
+        long long msec = ((long long)tm - (long long)elapsed)*1000;
+        if (msec<0) msec = 0;
+        if (msec>INT_MAX) msec = INT_MAX;
+
+        int nd = JBXL_POLL(fds, nfds, (int)msec);
+        if (nd>=0) return nd;
+#ifndef WIN32
+        if (errno==EINTR && msec>0) continue;
+#endif
+        return -1;
+    }
+}
+
+
+// 受信待ちで「読み込み可能」とみなすイベント．切断やエラーも recv() で検出できるので含める．POLLNVAL（無効なソケット）は含めない．
+#define  JBXL_POLL_RECV_READY   (POLLIN | POLLHUP | POLLERR)
+#define  JBXL_POLL_SEND_READY   (POLLOUT | POLLHUP | POLLERR)
+
+
 int   recv_wait(int sock, int tm)
 {
-    int    nd;
-    fd_set mask;
-    struct timeval timeout;
-    time_t otm, ntm;
+    struct pollfd fds[1];
 
-    otm = time(NULL);
-    do {
-        timeout.tv_sec  = tm;
-        timeout.tv_usec = 0;
-        FD_ZERO(&mask);
-        FD_SET(sock, &mask);
+    memset(fds, 0, sizeof(fds));
+    fds[0].fd     = JBXL_POLL_FD(sock);
+    fds[0].events = POLLIN;
 
-        //DEBUG_MESG("Waiting sock = %d for %ds.\n", sock, tm);
-        nd  = select(sock+1, &mask, NULL, NULL, &timeout);
-        ntm = time(NULL);
-    } while ((nd<0 || !FD_ISSET(sock, &mask)) && (int)(ntm-otm)<=tm);
-
-    return FD_ISSET(sock, &mask);     
+    //DEBUG_MESG("Waiting sock = %d for %ds.\n", sock, tm);
+    if (_poll_sockets(fds, 1, tm)<=0) return FALSE;
+    return (fds[0].revents & JBXL_POLL_RECV_READY) ? TRUE : FALSE;
 }
 
 
@@ -1491,25 +1526,18 @@ int   recv_wait_twin(int sock1, int sock2, int tm)
 int   recv_wait_twin(int sock1, int sock2, int tm)
 {
     int    ret = 0;
-    int    nm, nd;
-    fd_set mask;
-    struct timeval timeout;
-    time_t otm, ntm;
+    struct pollfd fds[2];
 
-    nm  = Max(sock1, sock2);
-    otm = time(NULL);
-    do {
-        timeout.tv_sec  = tm;
-        timeout.tv_usec = 0;
-        FD_ZERO(&mask);
-        FD_SET(sock1, &mask);
-        FD_SET(sock2, &mask);
-        nd  = select(nm+1, &mask, NULL, NULL, &timeout);
-        ntm = time(NULL);
-    } while ((nd<0 || (!FD_ISSET(sock1, &mask) && !FD_ISSET(sock2, &mask))) && (int)(ntm-otm)<=tm);
+    memset(fds, 0, sizeof(fds));
+    fds[0].fd     = JBXL_POLL_FD(sock1);
+    fds[0].events = POLLIN;
+    fds[1].fd     = JBXL_POLL_FD(sock2);
+    fds[1].events = POLLIN;
 
-    if (FD_ISSET(sock1, &mask)) ret += 1;
-    if (FD_ISSET(sock2, &mask)) ret += 2;
+    if (_poll_sockets(fds, 2, tm)<=0) return 0;
+
+    if (fds[0].revents & JBXL_POLL_RECV_READY) ret += 1;
+    if (fds[1].revents & JBXL_POLL_RECV_READY) ret += 2;
 
     return ret;
 }
@@ -1528,24 +1556,15 @@ int   send_wait(int sock, int tm)
 */
 int   send_wait(int sock, int tm)
 {
-    int    nd;
-    fd_set mask;
-    struct timeval timeout;
-    time_t otm, ntm;
+    struct pollfd fds[1];
 
-    otm = time(NULL);
-    do {
-        timeout.tv_sec  = tm;
-        timeout.tv_usec = 0;
-        FD_ZERO(&mask);
-        FD_SET(sock, &mask);
+    memset(fds, 0, sizeof(fds));
+    fds[0].fd     = JBXL_POLL_FD(sock);
+    fds[0].events = POLLOUT;
 
-        //DEBUG_MESG("Waiting sock = %d for %ds.\n", sock, tm);
-        nd  = select(sock+1, NULL, &mask, NULL, &timeout);
-        ntm = time(NULL);
-    } while ((nd<0 || !FD_ISSET(sock, &mask)) && (int)(ntm-otm)<=tm);
-
-    return FD_ISSET(sock, &mask);     
+    //DEBUG_MESG("Waiting sock = %d for %ds.\n", sock, tm);
+    if (_poll_sockets(fds, 1, tm)<=0) return FALSE;
+    return (fds[0].revents & JBXL_POLL_SEND_READY) ? TRUE : FALSE;
 }
 
 

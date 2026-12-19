@@ -1264,16 +1264,13 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
 void  simple_web_proxy(int bofd, char* myip, int tmout)
 {
     int    wofd = 0;
-    int    len, nd, cc, state;
-    int    btm, wtm, keep;
+    int    len, cc, state;
+    int    btm, wtm, keep, ready;
     char*  ipa;
     tList* pl;
 
     unsigned short sport = 0;
     Buffer  server, com;
-
-    fd_set  mask;
-    struct timeval timeout;
 
     //DEBUG_MODE PRINT_MESG("[%d] SIMPLE_WEB_PROXY: Start Simple WEB Proxy.\n", (int)getpid());
 
@@ -1282,15 +1279,9 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
     btm = wtm = tmout;
     keep = TRUE;
 
-    do {
-        timeout.tv_sec  = btm*10;
-        timeout.tv_usec = 0;
-        FD_ZERO(&mask); 
-        FD_SET(bofd, &mask);
-        nd = select(bofd+1, &mask, NULL, NULL, &timeout);
-    } while (nd<0);
+    ready = recv_wait(bofd, btm*10);
 
-    while (FD_ISSET(bofd, &mask) && keep) {
+    while (ready && keep) {
         cc = recv_http_header(bofd, &pl, &len, tmout, NULL, &state);
         if (cc<=0) break;
         if (pl==NULL) break;
@@ -1353,13 +1344,7 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
         cc = www2browser_relay(bofd, wofd, btm, wtm, keep);
         if (cc<=0) break;
 
-        do {
-            timeout.tv_sec  = btm;
-            timeout.tv_usec = 0;
-            FD_ZERO(&mask); 
-            FD_SET(bofd, &mask);
-            nd = select(bofd+1, &mask, NULL, NULL, &timeout);
-        } while (nd<0);
+        ready = recv_wait(bofd, btm);
     }
 
     socket_close(wofd);
@@ -1555,27 +1540,18 @@ TCP通信をリレーする．
 */
 int  tcp_relay(int sofd, int cofd, int tm)
 {
-    int     num, nd, cx, cc = JBXL_NET_RECV_TIMEOUT;
+    int     ready, cx, cc = JBXL_NET_RECV_TIMEOUT;
     Buffer  buf;
-    fd_set  mask;
-    struct timeval timeout;
 
     buf = make_Buffer(RECVBUFSZ);
-    num = Max(sofd, cofd);
+    if (buf.buf==NULL) return JBXL_MALLOC_ERROR;
 
-    do {
-        timeout.tv_sec  = tm;
-        timeout.tv_usec = 0;
-        FD_ZERO(&mask); 
-        FD_SET(sofd, &mask);
-        FD_SET(cofd, &mask);
-        nd = select(num+1, &mask, NULL, NULL, &timeout);
-    } while (nd<0);
+    // ready: bit0 (1) = sofd, bit1 (2) = cofd が受信可能
+    ready = recv_wait_twin(sofd, cofd, tm);
 
-    //while (FD_ISSET(cofd, &mask) || FD_ISSET(sofd, &mask)) {
-    while (nd>0 && (FD_ISSET(cofd, &mask) || FD_ISSET(sofd, &mask))) {
+    while (ready>0) {
 
-        if (FD_ISSET(cofd, &mask)) {
+        if (ready & 2) {
             cc = tcp_recv_Buffer(cofd, &buf);
             if (cc>0) {
                 cx = tcp_send_Buffer(sofd, &buf);
@@ -1588,7 +1564,7 @@ int  tcp_relay(int sofd, int cofd, int tm)
             //memset(buf.buf, 0, cc);
         }
 
-        if (FD_ISSET(sofd, &mask)) {
+        if (ready & 1) {
             cc = tcp_recv_Buffer(sofd, &buf);
             if (cc>0) {
                 cx = tcp_send_Buffer(cofd, &buf);
@@ -1601,19 +1577,12 @@ int  tcp_relay(int sofd, int cofd, int tm)
             //memset(buf.buf, 0, cc);
         }
 
-        do {
-            timeout.tv_sec  = tm;
-            timeout.tv_usec = 0;
-            FD_ZERO(&mask); 
-            FD_SET(sofd, &mask);
-            FD_SET(cofd, &mask);
-            nd = select(num+1, &mask, NULL, NULL, &timeout);
-        } while (nd<0);
+        ready = recv_wait_twin(sofd, cofd, tm);
     }
 
     free_Buffer(&buf);
 
-    if (!FD_ISSET(cofd, &mask) && !FD_ISSET(sofd, &mask)) return JBXL_NET_RECV_TIMEOUT;
+    if (ready==0) return JBXL_NET_RECV_TIMEOUT;     // 受信や送信の失敗で抜けた場合は ready>0 のまま
     return cc;
 }
 

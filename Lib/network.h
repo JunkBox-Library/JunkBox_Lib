@@ -50,6 +50,7 @@
     #include <netdb.h>
 
     #include <fcntl.h>
+    #include <poll.h>
     #include <sys/ioctl.h>
     #include <net/if.h>
 #endif
