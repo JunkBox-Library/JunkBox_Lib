@@ -1337,6 +1337,10 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
 @attention
 呼び出し側でソケット bofdをクローズすること．
 これを使用する特別の理由が無い限りは「ヤリイカ」などを使用してください．
+@attention
+接続先の制限は行わない（CONNECT を含め，任意のホスト・ポートへ中継する）．また接続先が myip の場合は
+127.0.0.1 に接続するので，ローカルホストだけで待ち受けているサービスにも外部から到達できる．
+信頼できないネットワークに公開しないこと（オープンプロキシ・SSRF になる）．
 */
 void  simple_web_proxy(int bofd, char* myip, int tmout)
 {

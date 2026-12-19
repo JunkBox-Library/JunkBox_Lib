@@ -2422,14 +2422,17 @@ FILE*  file_chmod_open(const char* fn, const char* fm, mode_t mode)
 {
     FILE* fp;
 
+#ifndef WIN32
+    // 新規作成の場合は最初から mode で作る（既定の許可属性で作ってから chmod すると，その間は mode より緩くなる）
+    int fd = open(fn, O_WRONLY | O_CREAT, mode);
+    if (fd<0) return NULL;
+    close(fd);
+    if (chmod(fn, mode)) return NULL;           // 既存のファイル，または umask で mode より狭くなった場合
+#else
     if (!file_exist(fn)) {
         if ((fp=fopen(fn,"wb"))==NULL) return NULL;
         fclose(fp);
     }
-
-#ifndef WIN32
-    fp = NULL;
-    if (chmod(fn, mode)) return fp;
 #endif
 
     fp = fopen(fn, fm);
@@ -2937,34 +2940,32 @@ unsigned char*  encode_base64(unsigned char* buf, int sz)
 */
 unsigned char*  encode_base64(unsigned char* buf, int sz)
 {
-    unsigned char  base[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    unsigned char  bas;
+    static const unsigned char base[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     int   i, j, len;
     unsigned char*  ecd;
-    
+
     if (buf==NULL) return NULL;
     if (sz<0) len = (int)strlen((const char*)buf);
     else      len = sz;
     if (len<=0) return NULL;
+    if (len>(INT_MAX-1)/4*3) return NULL;       // 出力の長さが int を越える（以前は len*8 が桁あふれしていた）
 
     sz  = ((len+2)/3)*4;
-    ecd = (unsigned char*)malloc(sz+1);
+    ecd = (unsigned char*)malloc((size_t)sz+1);
     if (ecd==NULL) return NULL;
-    memset(ecd, 0, sz+1);
 
-    for (i=0; i<sz; i++) {
-        bas = 0x00;
-        if (len*8 > i*6) {
-            for (j=0; j<6; j++) {
-                if (len*8 > i*6+j) setBit(&bas, j+2, getBit(buf, i*6+j));
-                //else               setBit(&bas, j+2, 0);
-            }
-            ecd[i] = base[(int)bas];
-        }
-        else {
-            ecd[i] = '=';
-        }
+    // 3バイトずつ 4文字に変換する
+    for (i=0, j=0; i<len; i+=3) {
+        unsigned int v = (unsigned int)buf[i]<<16;
+        if (i+1<len) v |= (unsigned int)buf[i+1]<<8;
+        if (i+2<len) v |= (unsigned int)buf[i+2];
+        ecd[j++] = base[(v>>18) & 0x3f];
+        ecd[j++] = base[(v>>12) & 0x3f];
+        ecd[j++] = (i+1<len) ? base[(v>>6) & 0x3f] : '=';
+        ecd[j++] = (i+2<len) ? base[v & 0x3f]      : '=';
     }
+    ecd[j] = '\0';
+
     return ecd;
 }
 
@@ -3075,6 +3076,7 @@ unsigned char*  encode_urlenc(unsigned char* buf, int sz)
     if (buf==NULL) return NULL;
 
     if (sz<0) sz = (int)strlen((const char*)buf);
+    if (sz>(INT_MAX-1)/3) return NULL;          // 出力の長さが int を越える
     len = sz*3 + 1;
     enc = (unsigned char*)malloc(len);
     if (enc==NULL) return NULL;
@@ -3178,6 +3180,7 @@ unsigned char*  encode_quoted_printable(unsigned char* buf, int sz)
     unsigned char*  enc;
 
     if (sz<0) sz = (int)strlen((const char*)buf);
+    if (sz>(INT_MAX-1)/3) return NULL;          // 出力の長さが int を越える
     len = sz*3 + 1;
     enc = (unsigned char*)malloc(len);
     if (enc==NULL) return NULL;

@@ -155,18 +155,19 @@ get_sockaddr_in() (in network.c) の Buffer版
 */
 struct sockaddr_in  get_sockaddr_in_Buffer(Buffer buf)
 {
-    int i, port = 0;
     struct sockaddr_in  addr;
     memset(&addr, 0, sizeof(struct sockaddr_in));
 
     if (buf.buf==NULL) return addr;
-    
-    i = 0;
-    while (buf.buf[i]!='\0' && buf.buf[i]!=':') i++;
-    buf.buf[i] = '\0';
 
-    port = atoi((char*)&buf.buf[i+1]);
-    addr = get_sockaddr_in((char*)buf.buf, port);
+    // 以前は buf の ':' を '\0' に書き換えていた（呼び出し側のデータが変わる）．
+    // また ':' が無い場合に終端の次のバイトを読んでいた．decomp_hostport() で複製を分解する．
+    Buffer host = init_Buffer();
+    unsigned short port = 0;
+    if (!decomp_hostport(buf, &host, &port)) return addr;
+
+    addr = get_sockaddr_in((char*)host.buf, port);
+    free_Buffer(&host);
 
     return addr;
 }
