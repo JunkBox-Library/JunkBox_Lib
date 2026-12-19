@@ -166,105 +166,15 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
 @retval JBXL_SSL_RECV_ERROR  受信エラー
 @retval JBXL_ARGS_ERROR      無効な sofdを指定した または len にNULL を指定した
 */
+static int https_header_read(int sofd, void* context, Buffer* buf, int tm)
+{
+    return ssl_tcp_recv_Buffer_wait(sofd, (SSL*)context, buf, tm);
+}
+
+
 int  recv_https_header(int sofd, SSL* ssl, tList** pl, int* len, int tm, FILE* fp, int* state)
 {
-    int  cc, sz, com;
-    Buffer mbuf;
-    tList* lp;
-    int  connect = TRUE;
-
-    if (sofd<=0)   return JBXL_ARGS_ERROR;
-    if (pl==NULL || len==NULL) return JBXL_ARGS_ERROR;
-    *len = HTTP_HEADER_UNKNOWN_LEN;
-
-    *pl = NULL;
-    mbuf = make_Buffer(RECVBUFSZ);
-    if (mbuf.buf==NULL) return JBXL_MALLOC_ERROR;
-
-    sz  = 0;
-    lp  = NULL;
-
-    cc  = ssl_tcp_recv_Buffer_wait(sofd, ssl, &mbuf, tm);
-    com = get_http_method((char*)mbuf.buf);
-
-    if (com>HTTP_UNKNOWN_METHOD) {
-        Loop {
-            if (cc>0) {
-                if (fp!=NULL) fwrite(mbuf.buf, cc, 1, fp);
-                lp = get_protocol_header_list_seq(lp, mbuf, ':', TRUE, TRUE);
-                if (lp==NULL) {                     // メモリ不足
-                    cc = JBXL_MALLOC_ERROR;
-                    connect = FALSE;
-                    break;
-                }
-                sz += cc;
-                /*
-                if (sz==cc) {       // is HTTPS?
-                    tList* ll = find_tList_top(lp);
-                    if (get_http_header_method(ll)==HTTP_UNKNOWN_METHOD) {
-                        connect = HTTP_HEADER_NOT_HTTP;
-                        *pl = ll;
-                        break;
-                    }
-                }*/
-            }
-            else {
-                connect = FALSE;
-                break;
-            }
-
-            *pl = find_tList_top(lp);
-            if (strncasecmp_tList(*pl, (char*)HDLIST_END_KEY, 0, 1)!=NULL) break;
-            //
-            cc = ssl_tcp_recv_Buffer_wait(sofd, ssl, &mbuf, tm);
-        }
-    }
-    else {
-        if (mbuf.vldsz>0) {
-            Buffer key = make_Buffer_str(HDLIST_CONTENTS_KEY);
-            *pl = add_tList_node_Buffer(NULL, key, mbuf);
-            free_Buffer(&key);
-        }
-        *len = HTTP_HEADER_NOT_HTTP;
-        connect = FALSE;
-    }
-
-    free_Buffer(&mbuf);
-    if (*pl!=NULL) (*pl)->ldat.id = com;
-    if (state!=NULL) *state = connect;
-    //
-    if (sz==0 && cc==0) return 0;      // 正常切断
-    if (sz==0 && cc<0)  return JBXL_SSL_RECV_ERROR;
-    if (*pl==NULL)      return JBXL_SSL_RECV_ERROR;
-    if (*len==HTTP_HEADER_NOT_HTTP) return cc;
-
-    // コンテンツの長さを得る．
-    /*
-    Buffer hbuf = search_protocol_header(*pl, (char*)HDLIST_FIRST_LINE_KEY, 1);
-    if (hbuf.buf!=NULL) {
-        if (!strncasecmp((char*)hbuf.buf, "GET ", 4)) {
-            *len = 0;
-        }
-        free_Buffer(&hbuf);
-    }*/
-
-    if (strncasecmp_tList(*pl, HDLIST_END_KEY, 0, 1)==NULL ||
-        read_http_body_length(*pl, len)<0) {
-        del_tList(pl);
-        if (state!=NULL) *state = FALSE;
-        return JBXL_NET_RECV_ERROR;
-    }
-    if (com==HTTP_GET_METHOD && *len==HTTP_HEADER_UNKNOWN_LEN) *len = 0;
-
-    if (*len==HTTP_HEADER_UNKNOWN_LEN) {
-        if (get_http_version_num(*pl)<=1.0 && get_http_status_num(*pl)>=200) {
-            if (is_http_header_field(*pl, (char*)"Connection", (char*)"close", 1)) {
-                *len = HTTP_HEADER_CLOSED_SESSION;
-            }
-        }
-    }
-
-    return sz;
+    return read_http_header(sofd, ssl, https_header_read, pl, len, tm, fp, state, JBXL_SSL_RECV_ERROR);
 }
 
 

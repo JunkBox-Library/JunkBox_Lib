@@ -58,6 +58,10 @@ opensslライブラリが無くても使用できるように https_tool とは�
 #define  HTTP_RESPONSE_TIMEOUT       180 ///< 秒
 #define  HTTP_PROXY_TIMEOUT          60  ///< 秒
 
+#ifndef  HTTP_HEADER_MAX_SIZE
+#define  HTTP_HEADER_MAX_SIZE     65536  ///< 受信する HTTPヘッダの最大サイズ（Byte）．これを超えても空行が無い場合はエラー
+#endif
+
 
 int    recv_http_header(int sock, tList** pl, int* len, int tm, FILE* fp, int* state);
 int    send_http_header(int sock, tList*  pl, int mode);

@@ -278,6 +278,185 @@ int  send_http_file(int sofd, tList* pl, const char* fname)
 }
 
 
+// HTTPメッセージの先頭の文字列と，そのメソッド番号．get_http_method() と is_http_method_prefix() で使う．
+static const struct {
+    const char* token;
+    int         method;
+} http_method_tokens[] = {
+    { "GET ",       HTTP_GET_METHOD       },
+    { "PUT ",       HTTP_PUT_METHOD       },
+    { "POST ",      HTTP_POST_METHOD      },
+    { "DELETE ",    HTTP_DELETE_METHOD    },
+    { "OPTIONS ",   HTTP_OPTIONS_METHOD   },
+    { "HEAD ",      HTTP_HEAD_METHOD      },
+    { "TRACE ",     HTTP_TRACE_METHOD     },
+    { "CONNECT ",   HTTP_CONNECT_METHOD   },
+    { "PATCH ",     HTTP_PATCH_METHOD     },
+    { "LINK ",      HTTP_LINK_METHOD      },
+    { "UNLINK ",    HTTP_UNLINK_METHOD    },
+    { "HTTP/",      HTTP_RESPONSE_METHOD  },
+    // WebDAV
+    { "PROPFIND ",  HTTP_PROPFIND_METHOD  },
+    { "PROPPATCH ", HTTP_PROPPATCH_METHOD },
+    { "MKCOL ",     HTTP_MKCOL_METHOD     },
+    { "COPY ",      HTTP_COPY_METHOD      },
+    { "MOVE ",      HTTP_MOVE_METHOD      },
+    { "LOCK ",      HTTP_LOCK_METHOD      },
+    { "UNLOCK ",    HTTP_UNLOCK_METHOD    },
+    { NULL,         HTTP_UNKNOWN_METHOD   }
+};
+
+
+/*
+受信データ data（len バイト）が，いずれかのメソッド文字列の途中までと一致するか（まだ判定できないか）．
+大文字小文字は区別しない（get_http_method() と同じ）．
+*/
+static int  is_http_method_prefix(const unsigned char* data, int len)
+{
+    for (int i=0; http_method_tokens[i].token!=NULL; i++) {
+        const char* token = http_method_tokens[i].token;
+        int n = (int)strlen(token);
+        if (len>=n) continue;
+        int j = 0;
+        while (j<len && toupper(data[j])==toupper((unsigned char)token[j])) j++;
+        if (j==len) return TRUE;
+    }
+    return FALSE;
+}
+
+
+/**
+int  find_http_header_end(const unsigned char* data, int len)
+
+受信データ中の HTTPヘッダの終わり（空行）を探す．行末は LF または CR LF．
+
+@return ヘッダの終わり（空行の直後）までの長さ．見つからない場合は -1
+*/
+int  find_http_header_end(const unsigned char* data, int len)
+{
+    if (data==NULL) return -1;
+    for (int i=0; i<len; i++) {
+        if (data[i]!='\n') continue;
+        if (i+1<len && data[i+1]=='\n') return i + 2;
+        if (i+2<len && data[i+1]=='\r' && data[i+2]=='\n') return i + 3;
+    }
+    return -1;
+}
+
+
+/**
+int  read_http_header(int sock, void* context, http_chunk_reader reader, tList** pl, int* len, int tm, FILE* fp, int* state, int recv_error)
+
+recv_http_header() と recv_https_header() の共通処理．
+
+ヘッダの終わり（空行）まで受信してから，まとめてリストに分解する．
+受信のたびに分解すると，1行が 2回の受信に分かれた場合に，後半が別のヘッダとして登録されてしまうため．
+ヘッダが HTTP_HEADER_MAX_SIZE を超えても終わらない場合はエラーにする．
+
+@param  reader      1回分のデータを受信する関数．
+@param  recv_error  受信できなかった場合に返すエラー番号．
+@return recv_http_header() と同じ
+*/
+int  read_http_header(int sock, void* context, http_chunk_reader reader, tList** pl, int* len, int tm, FILE* fp, int* state, int recv_error)
+{
+    int  cc = 0, sz = 0;
+    int  com = HTTP_UNKNOWN_METHOD;
+    int  decided = FALSE;
+    int  connect = TRUE;
+
+    if (sock<=0 || reader==NULL) return JBXL_ARGS_ERROR;
+    if (pl==NULL || len==NULL)   return JBXL_ARGS_ERROR;
+    *len = HTTP_HEADER_UNKNOWN_LEN;
+    *pl  = NULL;
+
+    Buffer mbuf = make_Buffer(RECVBUFSZ);
+    Buffer hbuf = make_Buffer(RECVBUFSZ);
+    if (mbuf.buf==NULL || hbuf.buf==NULL) {
+        free_Buffer(&mbuf);
+        free_Buffer(&hbuf);
+        return JBXL_MALLOC_ERROR;
+    }
+
+    Loop {
+        cc = reader(sock, context, &mbuf, tm);
+        if (cc<=0) {
+            connect = FALSE;
+            break;
+        }
+        if (fp!=NULL) fwrite(mbuf.buf, cc, 1, fp);
+        if (cat_Buffer(&mbuf, &hbuf)<0) {
+            cc = JBXL_MALLOC_ERROR;
+            connect = FALSE;
+            break;
+        }
+        sz += cc;
+
+        // メソッドの判定（先頭が短く，まだ判定できない場合は続けて受信する）
+        if (!decided) {
+            if (is_http_method_prefix(hbuf.buf, hbuf.vldsz)) continue;
+            com = get_http_method((char*)hbuf.buf);
+            decided = TRUE;
+            if (com==HTTP_UNKNOWN_METHOD) break;            // HTTPではない
+        }
+
+        if (find_http_header_end(hbuf.buf, hbuf.vldsz)>0) break;
+        if (hbuf.vldsz>HTTP_HEADER_MAX_SIZE) {
+            cc = JBXL_NET_BUFSZ_ERROR;
+            connect = FALSE;
+            break;
+        }
+    }
+    free_Buffer(&mbuf);
+
+    if (!decided && hbuf.vldsz>0) com = get_http_method((char*)hbuf.buf);  // 判定前に切断された
+
+    if (com>HTTP_UNKNOWN_METHOD) {
+        *pl = get_protocol_header_list(hbuf, ':', TRUE, TRUE);
+        if (*pl==NULL && cc>=0) cc = JBXL_MALLOC_ERROR;
+    }
+    else {
+        if (hbuf.vldsz>0) {
+            Buffer key = make_Buffer_str(HDLIST_CONTENTS_KEY);
+            *pl = add_tList_node_Buffer(NULL, key, hbuf);
+            free_Buffer(&key);
+        }
+        *len = HTTP_HEADER_NOT_HTTP;
+        connect = FALSE;
+    }
+    free_Buffer(&hbuf);
+
+    if (*pl!=NULL) (*pl)->ldat.id = com;
+    if (state!=NULL) *state = connect;
+    //
+    if (cc==JBXL_MALLOC_ERROR || cc==JBXL_NET_BUFSZ_ERROR) {    // メモリ不足，またはヘッダが長すぎる
+        del_tList(pl);
+        return cc;
+    }
+    if (sz==0 && cc==0) return 0;      // 正常切断
+    if (sz==0 && cc<0)  return recv_error;
+    if (*pl==NULL)      return recv_error;
+    if (*len==HTTP_HEADER_NOT_HTTP) return sz;
+
+    if (strncasecmp_tList(*pl, HDLIST_END_KEY, 0, 1)==NULL ||
+        read_http_body_length(*pl, len)<0) {
+        del_tList(pl);
+        if (state!=NULL) *state = FALSE;
+        return JBXL_NET_RECV_ERROR;
+    }
+    if (com==HTTP_GET_METHOD && *len==HTTP_HEADER_UNKNOWN_LEN) *len = 0;
+
+    if (*len==HTTP_HEADER_UNKNOWN_LEN) {
+        if (get_http_version_num(*pl)<=1.0 && get_http_status_num(*pl)>=200) {
+            if (is_http_header_field(*pl, (char*)"Connection", (char*)"close", 1)) {
+                *len = HTTP_HEADER_CLOSED_SESSION;
+            }
+        }
+    }
+
+    return sz;
+}
+
+
 /**
 int  recv_http_header(int sofd, tList** pl, int* len, int tm, FILE* fp, int* state)
 
@@ -299,108 +478,21 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
 
 @retval 0以上  受信した全バイト数
 @retval 0      正常切断
-@retval JBXL_NET_RECV_ERROR  受信エラー
-@retval JBXL_ARGS_ERROR      無効な sofdを指定した または len にNULL を指定した
+@retval JBXL_NET_RECV_ERROR   受信エラー
+@retval JBXL_NET_BUFSZ_ERROR  ヘッダが HTTP_HEADER_MAX_SIZE を超えても終わらない
+@retval JBXL_MALLOC_ERROR     メモリ不足
+@retval JBXL_ARGS_ERROR       無効な sofdを指定した または len にNULL を指定した
 */
+static int http_header_read(int sofd, void* context, Buffer* buf, int tm)
+{
+    UNUSED(context);
+    return tcp_recv_Buffer_wait(sofd, buf, tm);
+}
+
+
 int  recv_http_header(int sofd, tList** pl, int* len, int tm, FILE* fp, int* state)
 {
-    int  cc, sz, com;
-    Buffer mbuf;
-    tList* lp;
-    int  connect = TRUE;
-
-    if (sofd<=0)   return JBXL_ARGS_ERROR;
-    if (pl==NULL || len==NULL) return JBXL_ARGS_ERROR;
-    *len = HTTP_HEADER_UNKNOWN_LEN;
-
-    *pl = NULL;
-    mbuf = make_Buffer(RECVBUFSZ);
-    if (mbuf.buf==NULL) return JBXL_MALLOC_ERROR;
-
-    sz  = 0;
-    lp  = NULL;
-
-    cc  = tcp_recv_Buffer_wait(sofd, &mbuf, tm);
-    com = get_http_method((char*)mbuf.buf);
-
-    if (com>HTTP_UNKNOWN_METHOD) {
-        Loop {
-            if (cc>0) {
-                if (fp!=NULL) fwrite(mbuf.buf, cc, 1, fp);
-                lp = get_protocol_header_list_seq(lp, mbuf, ':', TRUE, TRUE);
-                if (lp==NULL) {                     // メモリ不足
-                    cc = JBXL_MALLOC_ERROR;
-                    connect = FALSE;
-                    break;
-                }
-                sz += cc;
-                /*
-                if (sz==cc) {       // is HTTP ?
-                    tList* ll = find_tList_top(lp);
-                    if (get_http_header_method(ll)==HTTP_UNKNOWN_METHOD) {
-                        connect = HTTP_HEADER_NOT_HTTP;
-                        *pl = ll;
-                        break;
-                    }
-                }*/
-            }   
-            else {
-                connect = FALSE;
-                break;
-            }
-            //
-            *pl = find_tList_top(lp);
-            if (strncasecmp_tList(*pl, (char*)HDLIST_END_KEY, 0, 1)!=NULL) break;
-            //
-            cc  = tcp_recv_Buffer_wait(sofd, &mbuf, tm);
-        }
-    }
-    else {
-        if (mbuf.vldsz>0) {
-            Buffer key = make_Buffer_str(HDLIST_CONTENTS_KEY);
-            *pl = add_tList_node_Buffer(NULL, key, mbuf);
-            free_Buffer(&key);
-        }
-        *len = HTTP_HEADER_NOT_HTTP;
-        connect = FALSE;
-    }
-
-    free_Buffer(&mbuf);
-    if (*pl!=NULL) (*pl)->ldat.id = com;
-    if (state!=NULL) *state = connect;
-    //
-    if (sz==0 && cc==0) return 0;      // 正常切断
-    if (sz==0 && cc<0)  return JBXL_NET_RECV_ERROR;
-    if (*pl==NULL)      return JBXL_NET_RECV_ERROR;
-    if (*len==HTTP_HEADER_NOT_HTTP) return cc;
-
-    // コンテンツの長さを得る．
-    /*
-    Buffer hbuf = search_protocol_header(*pl, (char*)HDLIST_FIRST_LINE_KEY, 1);
-    if (hbuf.buf!=NULL) {
-        if (!strncasecmp((char*)hbuf.buf, "GET ", 4)) {
-            *len = 0;
-        }
-        free_Buffer(&hbuf);
-    }*/
-
-    if (strncasecmp_tList(*pl, HDLIST_END_KEY, 0, 1)==NULL ||
-        read_http_body_length(*pl, len)<0) {
-        del_tList(pl);
-        if (state!=NULL) *state = FALSE;
-        return JBXL_NET_RECV_ERROR;
-    }
-    if (com==HTTP_GET_METHOD && *len==HTTP_HEADER_UNKNOWN_LEN) *len = 0;
-
-    if (*len==HTTP_HEADER_UNKNOWN_LEN) {
-        if (get_http_version_num(*pl)<=1.0 && get_http_status_num(*pl)>=200) {
-            if (is_http_header_field(*pl, (char*)"Connection", (char*)"close", 1)) {
-                *len = HTTP_HEADER_CLOSED_SESSION;
-            }
-        }
-    }
-
-    return sz;
+    return read_http_header(sofd, NULL, http_header_read, pl, len, tm, fp, state, JBXL_NET_RECV_ERROR);
 }
 
 
@@ -912,27 +1004,9 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
 
 int  get_http_method(char* data)
 {
-    if      (ex_strcmp("GET ", data))       return HTTP_GET_METHOD;
-    else if (ex_strcmp("PUT ", data))       return HTTP_PUT_METHOD;
-    else if (ex_strcmp("POST ", data))      return HTTP_POST_METHOD;
-    else if (ex_strcmp("DELETE ", data))    return HTTP_DELETE_METHOD;
-    else if (ex_strcmp("OPTIONS ", data))   return HTTP_OPTIONS_METHOD;
-    else if (ex_strcmp("HEAD ", data))      return HTTP_HEAD_METHOD;
-    else if (ex_strcmp("TRACE ", data))     return HTTP_TRACE_METHOD;
-    else if (ex_strcmp("CONNECT ", data))   return HTTP_CONNECT_METHOD;
-    else if (ex_strcmp("PATCH ", data))     return HTTP_PATCH_METHOD;
-    else if (ex_strcmp("LINK ", data))      return HTTP_LINK_METHOD;
-    else if (ex_strcmp("UNLINK ", data))    return HTTP_UNLINK_METHOD;
-    else if (ex_strcmp("HTTP/", data))      return HTTP_RESPONSE_METHOD;
-    // WebDAV
-    else if (ex_strcmp("PROPFIND ", data))  return HTTP_PROPFIND_METHOD;
-    else if (ex_strcmp("PROPPATCH ", data)) return HTTP_PROPPATCH_METHOD;
-    else if (ex_strcmp("MKCOL ", data))     return HTTP_MKCOL_METHOD;
-    else if (ex_strcmp("COPY ", data))      return HTTP_COPY_METHOD;
-    else if (ex_strcmp("MOVE ", data))      return HTTP_MOVE_METHOD;
-    else if (ex_strcmp("LOCK ", data))      return HTTP_LOCK_METHOD;
-    else if (ex_strcmp("UNLOCK ", data))    return HTTP_UNLOCK_METHOD;
-
+    for (int i=0; http_method_tokens[i].token!=NULL; i++) {
+        if (ex_strcmp(http_method_tokens[i].token, data)) return http_method_tokens[i].method;
+    }
     return HTTP_UNKNOWN_METHOD;
 }
 

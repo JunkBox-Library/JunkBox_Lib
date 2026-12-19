@@ -10,5 +10,9 @@ typedef int (*http_chunk_reader)(int sock, void* context, Buffer* buf, int tm);
 int read_http_body_length(tList* list, int* length);
 int read_http_chunks(int sock, void* context, http_chunk_reader read_chunk, Buffer* buf, int tm, FILE* fp, int* state);
 
+// ヘッダの終わり（空行）まで受信してから分解する．recv_http_header() と recv_https_header() の本体．
+int find_http_header_end(const unsigned char* data, int len);
+int read_http_header(int sock, void* context, http_chunk_reader reader, tList** pl, int* len, int tm, FILE* fp, int* state, int recv_error);
+
 #endif
 
