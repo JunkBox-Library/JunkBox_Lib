@@ -158,6 +158,10 @@ tJson*  json_parse_prop(tJson* json, const char* str, int num)
                     json = json->yngr;
                     json->ldat.lv = JSON_VALUE_OBJ;
                 }
+                if (json->depth>JBXL_JSON_MAX_DEPTH) {      // 入れ子が深すぎる
+                    json->state = JBXL_JSON_PARSE_ERROR;
+                    return json;
+                }
                 valflg = OFF;
             }
             json->ctrl = JBXL_NONE;

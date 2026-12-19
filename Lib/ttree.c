@@ -735,14 +735,39 @@ tTree*  del_sisters_children_tTree(tTree** pp)
     if (pp==NULL || *pp==NULL) return NULL;
     pt = (*pp)->prev;
 
+    // 再帰を使わずに削除する（深いツリーでスタックを使い切らないように）．
+    // 子があれば最初の子へ降り，子の無いノードを削除して妹へ進む．妹が無ければ親へ戻り，親を子の無いノードとして削除する．
+    // 戻り先は降りるときに子の prev に設定し直し，起点の姉妹の段に戻ったかは深さ（depth）で判断する．
+    int depth = 0;
     pm = *pp;
     while (pm->esis!=NULL) pm = pm->esis;
     while (pm!=NULL) {
-        tTree* pw = pm;
-        if (pm->next!=NULL) del_sisters_children_tTree(&(pm->next)); 
-        pm = pm->ysis;
-        clear_tList_data(&(pw->ldat));
-        free(pw);
+        if (pm->next!=NULL) {
+            tTree* child = pm->next;
+            while (child->esis!=NULL) child = child->esis;
+            child->prev = pm;
+            pm = child;
+            depth++;
+            continue;
+        }
+
+        tTree* parent = pm->prev;
+        tTree* sister = pm->ysis;
+        clear_tList_data(&(pm->ldat));
+        free(pm);
+
+        if (sister!=NULL) {
+            if (depth>0) sister->prev = parent;
+            pm = sister;
+        }
+        else if (depth==0) {
+            pm = NULL;                          // 起点の姉妹をすべて削除した
+        }
+        else {
+            depth--;
+            parent->next = NULL;                // 子をすべて削除したので，親を子の無いノードとして処理する
+            pm = parent;
+        }
     }
     *pp = NULL;
 

@@ -310,6 +310,11 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
                     xml->ldat.lst = attrs;
                     attrs = NULL;
 
+                    if (xml->depth>JBXL_XML_MAX_DEPTH) {        // 入れ子が深すぎる
+                        n = JBXL_XML_PARSE_ERROR;
+                        goto node_failed;
+                    }
+
                     if (node_end) {
                         xml->state = JBXL_XML_NODE_EMPTY;
                         if (xml->prev!=NULL) xml = xml->prev;

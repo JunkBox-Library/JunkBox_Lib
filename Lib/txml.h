@@ -104,6 +104,11 @@ ABC    : コンテント
 typedef  tTree  tXML;   ///<
 
 
+#ifndef  JBXL_XML_MAX_DEPTH
+#define  JBXL_XML_MAX_DEPTH      1000   ///< パースする XMLの入れ子の最大の深さ．これを超えるとパースエラー
+#endif
+
+
 // ノード種別    (ldat.id)
 #define  XML_ANCHOR_NODE    JBXL_STATE_ANCHOR   ///< アンカーノード
 #define  XML_NAME_NODE              1           ///< ネームノード

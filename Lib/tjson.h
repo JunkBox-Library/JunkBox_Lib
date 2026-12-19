@@ -23,6 +23,11 @@ Tiny JSON tjson.h v1.0 @n
 #include "jbxl_state.h"
 
 
+#ifndef  JBXL_JSON_MAX_DEPTH
+#define  JBXL_JSON_MAX_DEPTH     1000   ///< パースする JSONの入れ子の最大の深さ．これを超えるとパースエラー
+#endif
+
+
 // ノード種別    (ldat.id)
 #define  JSON_ANCHOR_NODE    JBXL_STATE_ANCHOR      ///< アンカーノード
 #define  JSON_TEMP_NODE             -1              ///< 一時的なノード．削除対象．
