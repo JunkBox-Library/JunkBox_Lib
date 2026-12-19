@@ -341,6 +341,10 @@ POSIX では置き換え後のファイルの許可属性を元のファイル�
 
 @param  fn 解凍する gzipファイル名
 @param  tempdir 作業用ディレクトリ．NULL の場合は fn と同じディレクトリ（名前の変更が同じファイルシステム内で済む）．
+
+@attention 作業ファイルは排他作成するが，fn の読み込みと置き換えはパス名で行う．fn のディレクトリと tempdir には，
+           第三者がファイルを作成・差し替えできないディレクトリ（共有の /tmp などではなく，自分だけが書き込めるディレクトリ）を指定すること．
+
 @return 書き込んだファイル(tofn)のサイズ．
 */
 int  gz_decode_file_replace(const char* fn, const char* tempdir)

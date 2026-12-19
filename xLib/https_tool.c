@@ -468,6 +468,9 @@ int  recv_https_Buffer(int sofd, SSL* ssl, tList** pl, Buffer* buf, int tsecond,
 }
 
 
+static int  recv_https_file_core(int sofd, SSL* ssl, tList** pl, const char* fname, FILE** pfp, const char* wdir, int tsecond, int* hdonly, int* state);
+
+
 /**
 int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const char* wdir, int tsecond, int* hdonly, int* state)
 
@@ -482,6 +485,10 @@ HTTPSメッセージを受信して，コンテンツをファイルに保存す
 @param[out]  hdonly    データがヘッダのみの場合は TRUE, コンテンツもある場合は FALSE．NULLを指定しても良い．
 @param[out]  state     サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
+@attention gzip の展開（gz_decode_file_replace()）は fname をパス名で開き直し，名前の変更で置き換える．
+           wdir と fname のディレクトリには，第三者がファイルを作成・差し替えできないディレクトリ（共有の /tmp などではなく，
+           自分だけが書き込めるディレクトリ）を指定すること．
+
 @retval 1以上  受信したファイルのサイズ(Byte)（ヘッダを含む）
 @retval 0      正常切断
 @retval JBXL_SSL_RECV_ERROR    受信エラー
@@ -495,6 +502,31 @@ fname が NULLの場合，コンテンツは保存しない（受信して捨て
 エラーの場合も *pl には受信したヘッダが入っていることがある．
 */
 int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const char* wdir, int tsecond, int* hdonly, int* state)
+{
+    return recv_https_file_core(sofd, ssl, pl, fname, NULL, wdir, tsecond, hdonly, state);
+}
+
+
+/*
+recv_https_file() と同じだが，コンテンツは fname を開き直さずに，既に開いているストリーム fp に書き込む．
+fp は fname を書き込み用に開いたもの（create_temp_file() で排他作成したものなど）．
+gzip の展開は fp を閉じた後に fname に対して行う．
+
+fp はこの関数が引き取り，どの場合も（エラー，ヘッダのみの場合も）必ず fclose() する．
+*/
+static int  recv_https_file_fp(int sofd, SSL* ssl, tList** pl, const char* fname, FILE* fp, const char* wdir, int tsecond, int* hdonly, int* state)
+{
+    int cc = recv_https_file_core(sofd, ssl, pl, fname, &fp, wdir, tsecond, hdonly, state);
+    if (fp!=NULL) fclose(fp);       // 書き込まずに終わった場合
+    return cc;
+}
+
+
+/*
+recv_https_file() の本体．
+pfp が NULL でなく *pfp が NULL でなければ，コンテンツは fname を開き直さずに *pfp に書き込み，閉じて *pfp を NULL にする．
+*/
+static int  recv_https_file_core(int sofd, SSL* ssl, tList** pl, const char* fname, FILE** pfp, const char* wdir, int tsecond, int* hdonly, int* state)
 {
     int    cc=0, hs, len;
     Buffer buf, cnt;
@@ -560,15 +592,22 @@ int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const ch
 
     if (cc>0) {
         // コンテンツをファイルへ保存
-        if (fname!=NULL) {
+        if (pfp!=NULL && *pfp!=NULL) {          // 開いているストリームに書き込む
+            fp = *pfp;
+            *pfp = NULL;
+        }
+        else if (fname!=NULL) {
             fp = fopen(fname, "wb");
             if (fp==NULL) {
                 free_Buffer(&buf);
                 if (state!=NULL) *state = connect;
                 return JBXL_FILE_OPEN_ERROR;
             }
+        }
+        if (fp!=NULL) {
             int werr = (buf.vldsz>0 && fwrite(buf.buf, buf.vldsz, 1, fp)!=1);
-            if (fclose(fp)!=0) werr = TRUE;
+            if (fclose(fp)!=0) werr = TRUE;     // gzip の展開（名前の変更）の前に閉じる
+            fp = NULL;
             if (werr) {
                 free_Buffer(&buf);
                 if (state!=NULL) *state = connect;
@@ -647,6 +686,10 @@ int   save_https_xml(int cofd, SSL* ssl, tList** pl, tXML** xml, char** recvfn, 
 @param       timeout   最初の受信までのタイムアウト(s)
 @param[out]  state     サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
+@attention 作業ファイルは排他作成したストリームに直接書き込むが，gzip の展開と XML の読み込み（xml_parse_file()）は
+           後でパス名を使って行う．wdir には第三者がファイルを作成・差し替えできないディレクトリ（共有の /tmp などではなく，
+           自分だけが書き込めるディレクトリ）を指定すること．NULL の場合はカレントディレクトリがその条件を満たすこと．
+
 @retval 1以上  受信したファイルのサイズ(Byte)（ヘッダを含む）
 @retval 0      正常切断
 @retval JBXL_SSL_RECV_ERROR    受信エラー
@@ -660,13 +703,13 @@ int   save_https_xml(int cofd, SSL* ssl, tList** pl, tXML** xml, char** recvfn, 
 
     *pl = NULL;
     if (xml!=NULL) *xml = NULL;
-    // 作業ファイルを新規に作成して名前を確保する（他人が先に用意したファイルやリンクには書き込まない）
+    // 作業ファイルを排他作成し（他人が先に用意したファイルやリンクには書き込まない），そのストリームに受信データを書き込む．
+    // 名前で開き直さないので，作成から書き込みまでの間にファイルを差し替えられることもない．
     FILE* tmpfp = create_temp_file(wdir, WORK_FILENAME_LEN, recvfn);
     if (tmpfp==NULL) return JBXL_FILE_DESTOPEN_ERROR;
-    fclose(tmpfp);
 
-    int cc = recv_https_file(cofd, ssl, pl, *recvfn, wdir, timeout, &header, state);
-    if (cc<=0 || *pl==NULL) {
+    int cc = recv_https_file_fp(cofd, ssl, pl, *recvfn, tmpfp, wdir, timeout, &header, state);   // tmpfp は必ず閉じられる
+    if (cc<=0 || *pl==NULL) {                   // エラー，または正常切断．作業ファイルを片付ける
         unlink(*recvfn);
         free(*recvfn);
         *recvfn = NULL;
@@ -674,7 +717,7 @@ int   save_https_xml(int cofd, SSL* ssl, tList** pl, tXML** xml, char** recvfn, 
         return JBXL_SSL_RECV_ERROR;
     }
 
-    if (header) {
+    if (header) {                               // ヘッダのみ．作業ファイルを片付ける
         unlink(*recvfn);
         free(*recvfn);
         *recvfn = NULL;

@@ -24,7 +24,7 @@ Tiny JSON tjson.h v1.0 @n
 
 
 #ifndef  JBXL_JSON_MAX_DEPTH
-#define  JBXL_JSON_MAX_DEPTH     1000   ///< パースする JSONの入れ子の最大の深さ．これを超えるとパースエラー
+#define  JBXL_JSON_MAX_DEPTH     1000   ///< JSONの入れ子の深さの上限（最上位のオブジェクトが深さ 0）．深さがこれを超える（1002段以上の）入力はパースエラー
 #endif
 
 

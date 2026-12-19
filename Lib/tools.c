@@ -2411,32 +2411,58 @@ FILE*  file_chmod_open(const char* fn, const char* fm, mode_t mode)
 ファイルポインタを返す．@n
 属性の指定方法については man 2 chmod を参照すること．
 
+POSIX では，fm に対応するフラグに O_CREAT を加えて（属性 mode で）一度だけ open() し，
+開いた同じファイル記述子に fchmod() してから fdopen() でストリームにする．
+"w" の切り詰めは fchmod() が成功した後に ftruncate() で行う（属性を変えられない場合は内容に触れない）．
+名前で開き直さないので，属性を変えたファイルと開いたファイルが別物になることはない．
+fm の意味は fopen() と同じ（"w" は切り詰め，"a" は追記）．ただし従来どおり，ファイルが無ければ "r" でも作成する．
+
 @param fn        ファイル名
-@param fm        ファイルモード，"r","w","a".....
+@param fm        ファイルモード，"r","w","a","r+","w+","a+"（"b" は付けても良い）
 @param mode      属性．see...  man 2 chmod
 
 @retval NULL以外 オープンしたファイルポインタ
-@retval NULL     失敗． 
+@retval NULL     失敗．
  */
 FILE*  file_chmod_open(const char* fn, const char* fm, mode_t mode)
 {
     FILE* fp;
 
 #ifndef WIN32
-    // 新規作成の場合は最初から mode で作る（既定の許可属性で作ってから chmod すると，その間は mode より緩くなる）
-    int fd = open(fn, O_WRONLY | O_CREAT, mode);
+    if (fn==NULL || fm==NULL) return NULL;
+
+    int plus  = (strchr(fm, '+')!=NULL);
+    int trunc = FALSE;
+    int flags = 0;
+    switch (fm[0]) {
+        case 'r': flags = plus ? O_RDWR : O_RDONLY;                          break;
+        case 'w': flags = plus ? O_RDWR : O_WRONLY;     trunc = TRUE;        break;
+        case 'a': flags = (plus ? O_RDWR : O_WRONLY) | O_APPEND;             break;
+        default:  errno = EINVAL; return NULL;
+    }
+
+    int fd = open(fn, flags | O_CREAT, mode);
     if (fd<0) return NULL;
-    close(fd);
-    if (chmod(fn, mode)) return NULL;           // 既存のファイル，または umask で mode より狭くなった場合
+    if (fchmod(fd, mode)!=0) {                  // 失敗した場合は（従来どおり）内容に触れずに戻る
+        close(fd);
+        return NULL;
+    }
+    if (trunc && ftruncate(fd, 0)!=0) {         // "w" の切り詰めは属性の変更に成功してから行う
+        close(fd);
+        return NULL;
+    }
+    fp = fdopen(fd, fm);
+    if (fp==NULL) close(fd);
+    return fp;
 #else
     if (!file_exist(fn)) {
         if ((fp=fopen(fn,"wb"))==NULL) return NULL;
         fclose(fp);
     }
-#endif
 
     fp = fopen(fn, fm);
     return fp;
+#endif
 }
 
 

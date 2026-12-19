@@ -351,7 +351,8 @@ recv_http_header() と recv_https_header() の共通処理．
 
 ヘッダの終わり（空行）まで受信してから，まとめてリストに分解する．
 受信のたびに分解すると，1行が 2回の受信に分かれた場合に，後半が別のヘッダとして登録されてしまうため．
-ヘッダが HTTP_HEADER_MAX_SIZE を超えても終わらない場合はエラーにする．
+ヘッダの長さ（先頭から空行の直後まで．同時に受信したボディは含めない）が HTTP_HEADER_MAX_SIZE を超える場合はエラーにする．
+ちょうど HTTP_HEADER_MAX_SIZE バイトのヘッダは受け付ける．
 
 @param  reader      1回分のデータを受信する関数．
 @param  recv_error  受信できなかった場合に返すエラー番号．
@@ -399,7 +400,16 @@ int  read_http_header(int sock, void* context, http_chunk_reader reader, tList**
             if (com==HTTP_UNKNOWN_METHOD) break;            // HTTPではない
         }
 
-        if (find_http_header_end(hbuf.buf, hbuf.vldsz)>0) break;
+        // ヘッダの長さは終わり（空行の直後）までのバイト数で判定する．同じ受信で届いたボディは含めない．
+        int hlen = find_http_header_end(hbuf.buf, hbuf.vldsz);
+        if (hlen>0) {
+            if (hlen>HTTP_HEADER_MAX_SIZE) {                // 終わりは見つかったが，上限を超えている
+                cc = JBXL_NET_BUFSZ_ERROR;
+                connect = FALSE;
+            }
+            break;
+        }
+        // 終わりが見つからないまま上限を超えた（終わりは必ず上限より後になる）
         if (hbuf.vldsz>HTTP_HEADER_MAX_SIZE) {
             cc = JBXL_NET_BUFSZ_ERROR;
             connect = FALSE;
@@ -407,6 +417,13 @@ int  read_http_header(int sock, void* context, http_chunk_reader reader, tList**
         }
     }
     free_Buffer(&mbuf);
+
+    // ヘッダが長すぎる．受信データは解析せずに（get_protocol_header_list() を呼ばずに）捨てる
+    if (cc==JBXL_NET_BUFSZ_ERROR) {
+        free_Buffer(&hbuf);
+        if (state!=NULL) *state = FALSE;
+        return JBXL_NET_BUFSZ_ERROR;
+    }
 
     if (!decided && hbuf.vldsz>0) com = get_http_method((char*)hbuf.buf);  // 判定前に切断された
 
@@ -428,7 +445,7 @@ int  read_http_header(int sock, void* context, http_chunk_reader reader, tList**
     if (*pl!=NULL) (*pl)->ldat.id = com;
     if (state!=NULL) *state = connect;
     //
-    if (cc==JBXL_MALLOC_ERROR || cc==JBXL_NET_BUFSZ_ERROR) {    // メモリ不足，またはヘッダが長すぎる
+    if (cc==JBXL_MALLOC_ERROR) {                                 // メモリ不足
         del_tList(pl);
         return cc;
     }
@@ -479,7 +496,7 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
 @retval 0以上  受信した全バイト数
 @retval 0      正常切断
 @retval JBXL_NET_RECV_ERROR   受信エラー
-@retval JBXL_NET_BUFSZ_ERROR  ヘッダが HTTP_HEADER_MAX_SIZE を超えても終わらない
+@retval JBXL_NET_BUFSZ_ERROR  ヘッダ（空行の直後まで）が HTTP_HEADER_MAX_SIZE バイトを超える
 @retval JBXL_MALLOC_ERROR     メモリ不足
 @retval JBXL_ARGS_ERROR       無効な sofdを指定した または len にNULL を指定した
 */
@@ -782,6 +799,9 @@ int  recv_http_Buffer(int sofd, tList** pl, Buffer* buf, int tsecond, int* hdonl
 
 
 
+static int  recv_http_file_core(int sofd, tList** pl, const char* fname, FILE** pfp, const char* wdir, int tsecond, int* hdonly, int* state);
+
+
 /**
 int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, int tsecond, int* hdonly, int* state)
 
@@ -794,6 +814,10 @@ HTTPメッセージを受信して，コンテンツをファイルに保存す�
 @param       tsecond   最初の受信までのタイムアウト(s)
 @param[out]  hdonly    データがヘッダのみの場合は TRUE, コンテンツもある場合は FALSE．NULLを指定しても良い．
 @param[out]  state     サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
+
+@attention gzip の展開（gz_decode_file_replace()）は fname をパス名で開き直し，名前の変更で置き換える．
+           wdir と fname のディレクトリには，第三者がファイルを作成・差し替えできないディレクトリ（共有の /tmp などではなく，
+           自分だけが書き込めるディレクトリ）を指定すること．
 
 @retval  1以上  受信したファイルのサイズ(Byte)（ヘッダを含む）
 @retval  0      正常切断
@@ -808,6 +832,33 @@ fname が NULLの場合，コンテンツは保存しない（受信して捨て
 エラーの場合も *pl には受信したヘッダが入っていることがある．
 */
 int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, int tsecond, int* hdonly, int* state)
+{
+    return recv_http_file_core(sofd, pl, fname, NULL, wdir, tsecond, hdonly, state);
+}
+
+
+/*
+int  recv_http_file_fp(int sofd, tList** pl, const char* fname, FILE* fp, const char* wdir, int tsecond, int* hdonly, int* state)
+
+recv_http_file() と同じだが，コンテンツは fname を開き直さずに，既に開いているストリーム fp に書き込む．
+fp は fname を書き込み用に開いたもの（create_temp_file() で排他作成したものなど）．
+gzip の展開は fp を閉じた後に fname に対して行う．
+
+fp はこの関数が引き取り，どの場合も（エラー，ヘッダのみの場合も）必ず fclose() する．
+*/
+static int  recv_http_file_fp(int sofd, tList** pl, const char* fname, FILE* fp, const char* wdir, int tsecond, int* hdonly, int* state)
+{
+    int cc = recv_http_file_core(sofd, pl, fname, &fp, wdir, tsecond, hdonly, state);
+    if (fp!=NULL) fclose(fp);       // 書き込まずに終わった場合
+    return cc;
+}
+
+
+/*
+recv_http_file() の本体．
+pfp が NULL でなく *pfp が NULL でなければ，コンテンツは fname を開き直さずに *pfp に書き込み，閉じて *pfp を NULL にする．
+*/
+static int  recv_http_file_core(int sofd, tList** pl, const char* fname, FILE** pfp, const char* wdir, int tsecond, int* hdonly, int* state)
 {
     int    cc=0, hs, len;
     Buffer buf, cnt;
@@ -868,15 +919,22 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
 
     if (cc>0) {
         // コンテンツをファイルへ保存
-        if (fname!=NULL) {
+        if (pfp!=NULL && *pfp!=NULL) {          // 開いているストリームに書き込む
+            fp = *pfp;
+            *pfp = NULL;
+        }
+        else if (fname!=NULL) {
             fp = fopen(fname, "wb");
             if (fp==NULL) {
                 free_Buffer(&buf);
                 if (state!=NULL) *state = connect;
                 return JBXL_FILE_OPEN_ERROR;
             }
+        }
+        if (fp!=NULL) {
             int werr = (buf.vldsz>0 && fwrite(buf.buf, buf.vldsz, 1, fp)!=1);
-            if (fclose(fp)!=0) werr = TRUE;
+            if (fclose(fp)!=0) werr = TRUE;     // gzip の展開（名前の変更）の前に閉じる
+            fp = NULL;
             if (werr) {
                 free_Buffer(&buf);
                 if (state!=NULL) *state = connect;
@@ -955,6 +1013,10 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
 @param       timeout   最初の受信までのタイムアウト(s)
 @param[out]  state     サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
+@attention 作業ファイルは排他作成したストリームに直接書き込むが，gzip の展開と XML の読み込み（xml_parse_file()）は
+           後でパス名を使って行う．wdir には第三者がファイルを作成・差し替えできないディレクトリ（共有の /tmp などではなく，
+           自分だけが書き込めるディレクトリ）を指定すること．NULL の場合はカレントディレクトリがその条件を満たすこと．
+
 @retval 1以上  受信したファイルのサイズ(Byte)（ヘッダを含む）
 @retval 0      正常切断
 @retval JBXL_NET_RECV_ERROR   受信エラー
@@ -968,13 +1030,13 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
 
     *pl = NULL;
     if (xml!=NULL) *xml = NULL;
-    // 作業ファイルを新規に作成して名前を確保する（他人が先に用意したファイルやリンクには書き込まない）
+    // 作業ファイルを排他作成し（他人が先に用意したファイルやリンクには書き込まない），そのストリームに受信データを書き込む．
+    // 名前で開き直さないので，作成から書き込みまでの間にファイルを差し替えられることもない．
     FILE* tmpfp = create_temp_file(wdir, WORK_FILENAME_LEN, recvfn);
     if (tmpfp==NULL) return JBXL_FILE_DESTOPEN_ERROR;
-    fclose(tmpfp);
 
-    int cc = recv_http_file(cofd, pl, *recvfn, wdir, timeout, &header, state);
-    if (cc<=0 || *pl==NULL) {
+    int cc = recv_http_file_fp(cofd, pl, *recvfn, tmpfp, wdir, timeout, &header, state);     // tmpfp は必ず閉じられる
+    if (cc<=0 || *pl==NULL) {                   // エラー，または正常切断．作業ファイルを片付ける
         unlink(*recvfn);
         free(*recvfn);
         *recvfn = NULL;
@@ -982,7 +1044,7 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
         return JBXL_NET_RECV_ERROR;
     }
 
-    if (header) {
+    if (header) {                               // ヘッダのみ．作業ファイルを片付ける
         unlink(*recvfn);
         free(*recvfn);
         *recvfn = NULL;

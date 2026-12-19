@@ -1450,27 +1450,6 @@ int  tcp_recv_mstream(int sock, char* mesg, int sz, mstream* sb, int tm)
 }
 
 
-/**
-int   recv_wait(int sock, int tm)
-
-簡易 受信 wait. ソケットにデータが受信されるまで待つ．スレッド対応
-
-@param  sock  監視するソケット
-@param  tm    タイムアウトの秒数
-
-@retval TRUE  バッファにデータがある．
-@retval FALSE タイムアウトした．
-*/
-/*
-static int  _poll_sockets(struct pollfd* fds, int nfds, int tm)
-
-poll() (Windows では WSAPoll()) で最大 tm秒待つ．select() と違い，ソケット番号が FD_SETSIZE 以上でも安全．
-シグナルで中断された場合は，残り時間で待ち直す．
-
-@retval 1以上  イベントのあったソケットの数
-@retval 0      タイムアウト
-@retval -1     エラー
-*/
 #ifdef WIN32
     #define  JBXL_POLL(f, n, t)   WSAPoll((f), (ULONG)(n), (t))
     #define  JBXL_POLL_FD(s)      ((SOCKET)(s))
@@ -1479,21 +1458,52 @@ poll() (Windows では WSAPoll()) で最大 tm秒待つ．select() と違い，�
     #define  JBXL_POLL_FD(s)      (s)
 #endif
 
+
+/*
+static long long  _monotonic_msec(void)
+
+単調時計の現在値（ミリ秒）．時刻の変更（NTP や手動設定）の影響を受けない．
+Windows では GetTickCount64()，それ以外では clock_gettime(CLOCK_MONOTONIC) を使う．
+*/
+static long long  _monotonic_msec(void)
+{
+#ifdef WIN32
+    return (long long)GetTickCount64();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec*1000 + ts.tv_nsec/1000000;
+#endif
+}
+
+
+/*
+static int  _poll_sockets(struct pollfd* fds, int nfds, int tm)
+
+poll() (Windows では WSAPoll()) で最大 tm秒待つ．select() と違い，ソケット番号が FD_SETSIZE 以上でも安全．
+期限は最初に「現在（単調時計）+ tm秒」として決め，シグナルで中断された場合（EINTR）は，その期限までの残り時間で待ち直す．
+
+@retval 1以上  イベントのあったソケットの数
+@retval 0      タイムアウト
+@retval -1     エラー
+*/
 static int  _poll_sockets(struct pollfd* fds, int nfds, int tm)
 {
     if (tm<0) tm = 0;
-    time_t start = time(NULL);
+    const long long deadline = _monotonic_msec() + (long long)tm*1000;
 
     for (;;) {
-        time_t elapsed = time(NULL) - start;
-        long long msec = ((long long)tm - (long long)elapsed)*1000;
+        long long msec = deadline - _monotonic_msec();
         if (msec<0) msec = 0;
         if (msec>INT_MAX) msec = INT_MAX;
 
         int nd = JBXL_POLL(fds, nfds, (int)msec);
         if (nd>=0) return nd;
 #ifndef WIN32
-        if (errno==EINTR && msec>0) continue;
+        if (errno==EINTR) {
+            if (msec==0) return 0;                  // 期限切れ
+            continue;                               // 期限までの残り時間で待ち直す
+        }
 #endif
         return -1;
     }
@@ -1505,6 +1515,17 @@ static int  _poll_sockets(struct pollfd* fds, int nfds, int tm)
 #define  JBXL_POLL_SEND_READY   (POLLOUT | POLLHUP | POLLERR)
 
 
+/**
+int   recv_wait(int sock, int tm)
+
+簡易 受信 wait. ソケットにデータが受信されるまで待つ．スレッド対応
+
+@param  sock  監視するソケット
+@param  tm    タイムアウトの秒数
+
+@retval TRUE  バッファにデータがある．
+@retval FALSE タイムアウトした．
+*/
 int   recv_wait(int sock, int tm)
 {
     struct pollfd fds[1];

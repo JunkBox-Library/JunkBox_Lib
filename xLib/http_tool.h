@@ -59,7 +59,7 @@ opensslライブラリが無くても使用できるように https_tool とは�
 #define  HTTP_PROXY_TIMEOUT          60  ///< 秒
 
 #ifndef  HTTP_HEADER_MAX_SIZE
-#define  HTTP_HEADER_MAX_SIZE     65536  ///< 受信する HTTPヘッダの最大サイズ（Byte）．これを超えても空行が無い場合はエラー
+#define  HTTP_HEADER_MAX_SIZE     65536  ///< 受信する HTTPヘッダの最大サイズ（Byte）．先頭から空行の直後までがこれを超えるとエラー
 #endif
 
 

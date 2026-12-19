@@ -105,7 +105,7 @@ typedef  tTree  tXML;   ///<
 
 
 #ifndef  JBXL_XML_MAX_DEPTH
-#define  JBXL_XML_MAX_DEPTH      1000   ///< パースする XMLの入れ子の最大の深さ．これを超えるとパースエラー
+#define  JBXL_XML_MAX_DEPTH      1000   ///< XMLの入れ子の深さの上限（最上位の要素が深さ 0）．深さがこれを超える（1002段以上の）入力はパースエラー
 #endif
 
 

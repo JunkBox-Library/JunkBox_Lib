@@ -40,6 +40,7 @@ tXML*  xml_parse(char* pp)
 @return XMLデータを格納した tXMLのアンカーへのポインタ．
 @return エラーの場合，next以下のノードにはエラーを起こす直前までの内容が保存される
 @retval stats: 負数  エラーを起こした場合 stateに JBXL_XML_PARSED以外の値（0以下）が入る．
+@attention 入れ子の深さが JBXL_XML_MAX_DEPTH（既定 1000．最上位の要素が深さ 0 なので 1001段まで）を超える入力は拒否し，state に JBXL_XML_PARSE_ERROR が入る．
 
 @code
     tXML* xml = xml_parse("<a t=\"x\"><b>aaaa<d>bbbb</d>cccc<xxxi/>ddddd</b><c><e></e></c></a>");
@@ -124,6 +125,7 @@ xmlが NULLの場合は自動的にツリーを作る．@n
 @return XMLツリーデータのアンカーへのポインタ
 @return @b altp に最後に処理したノードへのポインタが格納される．
 @return 解釈が不完全の場合は @b state に状態の値が入る．
+@attention 入れ子の深さが JBXL_XML_MAX_DEPTH（既定 1000）を超えると，state に JBXL_XML_PARSE_ERROR が入る．
 
 @code
     tXML* xml;

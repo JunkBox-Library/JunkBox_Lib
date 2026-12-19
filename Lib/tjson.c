@@ -43,6 +43,7 @@ tJson*  json_parse(const char* str, int num)
 @return JSONデータを格納した tJsonのアンカーへのポインタ．
 @return エラーの場合，next以下のノードにはエラーを起こす直前までの内容が保存される
 @retval state: エラーを起こした場合 stateに JBXL_JSON_PARSED 以外の値（負数）が入る．
+@attention 入れ子の深さが JBXL_JSON_MAX_DEPTH（既定 1000．最上位のオブジェクトが深さ 0 なので 1001段まで）を超える入力は拒否し，state に JBXL_JSON_PARSE_ERROR が入る．
 
 @code
     tJson* json = json_parse("{\"A\": \"XYZ\"}");
@@ -115,6 +116,7 @@ JSON Main パーサ．@n
              2 配列の中の { } を処理する．@n
              N 配列処理 + 再帰処理 の段数．
 @return JSONデータを格納したポインタ．完全にパースできれば，トップを指している筈．
+@attention 入れ子の深さが JBXL_JSON_MAX_DEPTH（既定 1000）を超えると，state に JBXL_JSON_PARSE_ERROR を入れて処理を止める．
 */
 tJson*  json_parse_prop(tJson* json, const char* str, int num)
 {
