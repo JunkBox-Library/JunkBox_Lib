@@ -314,38 +314,76 @@ int  gz_decode_file(const char* fmfn, const char* tofn)
 }
 
 
+/*
+ファイル src の名前を dst に変える．dst が既にあれば置き換える．
+Windows の rename() は dst が存在すると失敗するので MoveFileEx() を使う．
+
+@retval 0  成功
+@retval -1 失敗
+*/
+static int  replace_file(const char* src, const char* dst)
+{
+#ifdef WIN32
+    return MoveFileExA(src, dst, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) ? 0 : -1;
+#else
+    return rename(src, dst)==0 ? 0 : -1;
+#endif
+}
+
+
 /**
 int  gz_decode_file_replace(const char* fn, const char* tempdir)
 
 gzipファイル fnを解凍して，通常のファイルで置き換える．
 
+作業ファイルは create_temp_file() で新規に作成する（既存のファイルやシンボリックリンクには書き込まない）．
+POSIX では置き換え後のファイルの許可属性を元のファイルに合わせる．
+
 @param  fn 解凍する gzipファイル名
-@param  tempdir 作業用ディレクトリ．NULLも可．
+@param  tempdir 作業用ディレクトリ．NULL の場合は fn と同じディレクトリ（名前の変更が同じファイルシステム内で済む）．
 @return 書き込んだファイル(tofn)のサイズ．
 */
 int  gz_decode_file_replace(const char* fn, const char* tempdir)
 {
-    int cc;
-    char* tempfn;
+    int   cc;
+    char* tempfn = NULL;
+    char* fndir  = NULL;
 
     if (fn==NULL) return JBXL_ARGS_ERROR;
-    tempfn = temp_filename(tempdir, 16);
-    if (tempfn==NULL) return JBXL_MALLOC_ERROR;
-    cc = gz_decode_file(fn, tempfn);
-    if (cc<0) {
+    if (tempdir==NULL) {
+        fndir = get_file_path(fn);              // fn にディレクトリが無ければ NULL（カレントディレクトリ）
+        tempdir = fndir;
+    }
+
+    FILE* otfp = create_temp_file(tempdir, 16, &tempfn);
+    freeNull(fndir);
+    if (otfp==NULL) return JBXL_FILE_DESTOPEN_ERROR;
+
+    FILE* infp = fopen(fn, "rb");
+    if (infp==NULL) {
+        fclose(otfp);
         unlink(tempfn);
         free(tempfn);
-        return cc;
+        return JBXL_FILE_OPEN_ERROR;
     }
 
-    if (rename(tempfn, fn)!=0) {
-        unlink(tempfn);
-        cc = JBXL_FILE_WRITE_ERROR;
+    cc = gz_decode_fp(infp, otfp);
+    fclose(infp);
+    if (fclose(otfp)!=0 && cc>=0) cc = JBXL_FILE_WRITE_ERROR;
+
+#ifndef WIN32
+    if (cc>=0) {
+        struct stat st;
+        if (stat(fn, &st)==0) chmod(tempfn, st.st_mode & 07777);
     }
-    freeNull(tempfn);
+#endif
+
+    if (cc>=0 && replace_file(tempfn, fn)!=0) cc = JBXL_FILE_WRITE_ERROR;
+    if (cc<0) unlink(tempfn);
+    free(tempfn);
 
     return cc;
-} 
+}
 
 
 int  is_gz_data(Buffer enc)

@@ -13,6 +13,12 @@
 #include "tools.h"
 #include "jbxl_state.h"
 #include <limits.h>
+#include <fcntl.h>
+
+#ifdef WIN32
+    #include <bcrypt.h>
+    #pragma comment(lib, "bcrypt.lib")
+#endif
 
 
 int   DebugMode     = OFF;
@@ -1769,26 +1775,67 @@ void  init_rand(void)
 
 
 /**
+int  get_random_bytes(void* buf, int n)
+
+OS の暗号論的に安全な乱数源から n バイトの乱数を得る．@n
+Linux などでは /dev/urandom，Windows では BCryptGenRandom() を使う．
+
+@param[out] buf  乱数を書き込む領域（n バイト以上）
+@param      n    バイト数
+@retval TRUE  成功
+@retval FALSE 失敗（buf の内容は不定）
+*/
+int  get_random_bytes(void* buf, int n)
+{
+    if (buf==NULL || n<0) return FALSE;
+    if (n==0) return TRUE;
+
+#ifdef WIN32
+    NTSTATUS status = BCryptGenRandom(NULL, (PUCHAR)buf, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    return status>=0 ? TRUE : FALSE;
+#else
+    FILE* fp = fopen("/dev/urandom", "rb");
+    if (fp==NULL) return FALSE;
+    size_t sz = fread(buf, 1, (size_t)n, fp);
+    fclose(fp);
+    return sz==(size_t)n ? TRUE : FALSE;
+#endif
+}
+
+
+/**
 char*  randstr(int n)
 
 ランダムに A-Za-z0-9 までの文字を n文字生成する．
 返されたデータは free()する必要がある．
+
+OS の乱数源（get_random_bytes()）を使う．偏りが出ないように 248 以上の値は捨てる（62*4=248）．
+OS の乱数源が使えない場合だけ rand() を使う．
 
 @param  n  出力する文字数．
 @return ランダムに生成された n文字の文字列．要 free
 */
 char*  randstr(int n)
 {
-    char   base[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-    char*  pass;
-    int    i, sz;
+    static const char base[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const int sz = (int)(sizeof(base) - 1);     // 62
+    unsigned char rnd[64];
 
-    if (n<=0) return NULL;
-    pass = (char*)malloc(n+1);
+    if (n<=0 || n==INT_MAX) return NULL;
+    char* pass = (char*)malloc((size_t)n + 1);
     if (pass==NULL) return pass;
 
-    sz = (int)strlen(base);
-    for (i=0; i<n; i++) pass[i] = base[rand()%sz];
+    int i = 0;
+    while (i<n) {
+        if (!get_random_bytes(rnd, (int)sizeof(rnd))) {
+            while (i<n) pass[i++] = base[rand()%sz];
+            break;
+        }
+        for (int j=0; j<(int)sizeof(rnd) && i<n; j++) {
+            if (rnd[j]>=248) continue;
+            pass[i++] = base[rnd[j]%sz];
+        }
+    }
     pass[n] = '\0';
 
     return pass;
@@ -1800,6 +1847,7 @@ unsigned char*  randbit(int n)
 
 ランダムに n bitのバイナリを生成する．
 返されたデータは free()する必要がある．
+OS の乱数源（get_random_bytes()）を使う．使えない場合だけ rand() を使う．
 
 @param  n  出力する bit数．
 @return ランダムに生成された n bitのデータ．要 free
@@ -1809,14 +1857,22 @@ unsigned char*  randbit(int n)
     int   i, sz;
     unsigned char* bin;
 
+    if (n<0 || n>INT_MAX-7) return NULL;
     sz = (n+7)/8;
     bin = (unsigned char*)malloc(sz);
     if (bin==NULL) return NULL;
 
     memset(bin, 0, sz);
-    for (i=0; i<n; i++) setBit(bin, i, rand()%2);
+    if (get_random_bytes(bin, sz)) {
+        if (n%8!=0) {           // 余りのビットは 0 にする（従来と同じ）
+            for (i=n; i<sz*8; i++) setBit(bin, i, 0);
+        }
+    }
+    else {
+        for (i=0; i<n; i++) setBit(bin, i, rand()%2);
+    }
 
-    return bin;    
+    return bin;
 }
 
 
@@ -2384,69 +2440,95 @@ FILE*  file_chmod_open(const char* fn, const char* fm, mode_t mode)
 /**
 char*  temp_filename(const char* dir, int flen)
 
-/dev/urandom を利用して作業用ファイルのランダムなファイル名を得る．
-
-/dev/urandom が読めない場合は randstr() を利用する．
+OS の乱数源（randstr()）を利用して作業用ファイルのランダムなファイル名を得る．
 返されたデータは free()する必要がある．
 
-@param  dir   作業ファイルを作るディレクトリ
-@param  flen  生成するファイル名の長さ
-@return 作業用ファイル名のフルパス．要 free
+dir が空でなく，区切り文字（/ または \）で終わっていない場合は '/' を補う．
+（以前は区切り文字を補わなかったので，"/tmp" を指定すると "/tmpXXXX" になっていた）
+
+@attention 名前を得るだけなので，ファイルを作るまでの間に同じ名前のファイルを作られる可能性がある．
+           共有ディレクトリに作業ファイルを作る場合は create_temp_file() を使うこと．
+
+@param  dir   作業ファイルを作るディレクトリ．NULL または "" ならカレントディレクトリ．
+@param  flen  生成するファイル名の長さ（0以下なら 15）
+@return 作業用ファイル名のフルパス．要 free．失敗した場合は NULL
  */
 char*  temp_filename(const char* dir, int flen)
 {
-    FILE* fp;
-    int   i, dlen=0;
-    char  nostr = '\0';
-    char* fname;
-    char* fnbin;
-    char* fnb64;
-    if (dir==NULL) dir = &nostr;
+    if (dir==NULL) dir = "";
     if (flen<=0) flen = 15;
-    size_t dir_len = strlen(dir);
-    if (dir_len>=(size_t)INT_MAX-flen) return NULL;
-    dlen = (int)dir_len;
 
-    fname = (char*)malloc(dlen+flen+1);
+    size_t dlen = strlen(dir);
+    int    sep  = (dlen>0 && dir[dlen-1]!='/' && dir[dlen-1]!='\\') ? 1 : 0;
+    if (dlen>=(size_t)INT_MAX-flen-2) return NULL;
+    size_t size = dlen + sep + flen + 1;
+
+    char* fname = (char*)malloc(size);
     if (fname==NULL) return NULL;
-    memset(fname, 0, dlen+flen+1);
 
-    fnbin = (char*)malloc(flen);
-    if (fnbin==NULL) {
-        free(fname);
-        return NULL;
+    for (int retry=0; retry<100; retry++) {
+        char* name = randstr(flen);
+        if (name==NULL) break;
+        snprintf(fname, size, "%s%s%s", dir, sep ? "/" : "", name);
+        free(name);
+        if (!file_exist(fname)) return fname;
     }
-    memset(fnbin, 0, flen);
 
-    fnb64 = NULL;
-    fp = fopen("/dev/urandom", "rb");
+    free(fname);
+    return NULL;
+}
 
-    do {
-        if (fp!=NULL && fread(fnbin, (size_t)flen, 1, fp)==1) {
-            fnb64 = (char*)encode_base64((unsigned char*)fnbin, flen);
-            if (fnb64!=NULL) fnb64[flen] = '\0';
-        }
-        if (fnb64==NULL) fnb64 = randstr(flen);
-        if (fnb64==NULL) {
+
+/**
+FILE*  create_temp_file(const char* dir, int flen, char** path)
+
+作業用ファイルを新規に作成して，書き込み用（バイナリ）に開く．@n
+同じ名前のファイル（シンボリックリンクを含む）が既にある場合は作成しない（O_CREAT|O_EXCL）ので，
+共有ディレクトリでも他人が用意したファイルに書き込むことはない．POSIX では許可属性は 0600 になる．
+
+@param      dir    作業ファイルを作るディレクトリ．NULL または "" ならカレントディレクトリ．
+@param      flen   ファイル名の長さ（0以下なら 15）
+@param[out] path   作成したファイルのパス．要 free．失敗した場合は NULL
+@return 開いたファイルのポインタ．fclose() すること．失敗した場合は NULL
+*/
+FILE*  create_temp_file(const char* dir, int flen, char** path)
+{
+    if (path==NULL) return NULL;
+    *path = NULL;
+
+    for (int retry=0; retry<100; retry++) {
+        char* fname = temp_filename(dir, flen);
+        if (fname==NULL) return NULL;
+
+#ifdef WIN32
+        int fd = _open(fname, _O_WRONLY | _O_CREAT | _O_EXCL | _O_BINARY, _S_IREAD | _S_IWRITE);
+#else
+        int fd = open(fname, O_WRONLY | O_CREAT | O_EXCL, 0600);
+#endif
+        if (fd<0) {
+            int err = errno;
             free(fname);
-            fname = NULL;
-            break;
+            if (err==EEXIST) continue;      // 名前が重なった（作られた）．別の名前で作り直す
+            return NULL;
         }
 
-        for (i=0; i<flen; i++) {
-            if (fnb64[i]=='/') fnb64[i] = 'x';
-            if (fnb64[i]=='+') fnb64[i] = 'X';
+#ifdef WIN32
+        FILE* fp = _fdopen(fd, "wb");
+        if (fp==NULL) _close(fd);
+#else
+        FILE* fp = fdopen(fd, "wb");
+        if (fp==NULL) close(fd);
+#endif
+        if (fp==NULL) {
+            unlink(fname);
+            free(fname);
+            return NULL;
         }
+        *path = fname;
+        return fp;
+    }
 
-        memset (fname, 0, dlen+flen+1);
-        strncpy(fname, dir, dlen);
-        strncat(fname, fnb64, flen);
-        free(fnb64);
-    } while(file_exist(fname)); 
-
-    if (fp!=NULL) fclose(fp);
-    free(fnbin);
-    return fname;
+    return NULL;
 }
 
 

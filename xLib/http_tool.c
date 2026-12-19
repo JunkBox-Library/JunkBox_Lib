@@ -790,7 +790,7 @@ HTTPメッセージを受信して，コンテンツをファイルに保存す�
 @param       sofd      接続相手へのソケット
 @param[out]  *pl       受信したヘッダが格納されるリストへのポインタ．
 @param       fname     保存するファイル名
-@param       wdir      作業用ディレクトリを指定．NULLの場合は /tmp になる．
+@param       wdir      作業用ディレクトリを指定．NULLの場合は fname と同じディレクトリ（gzip の展開に使う）．
 @param       tsecond   最初の受信までのタイムアウト(s)
 @param[out]  hdonly    データがヘッダのみの場合は TRUE, コンテンツもある場合は FALSE．NULLを指定しても良い．
 @param[out]  state     サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
@@ -812,7 +812,6 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
     int    cc=0, hs, len;
     Buffer buf, cnt;
     FILE*  fp = NULL;
-    const char tmpd[] = "/tmp";
     int   connect;
 
     if (hdonly!=NULL) *hdonly = FALSE;
@@ -898,7 +897,6 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
                     #ifdef DISABLE_ZLIB 
                         DEBUG_MODE PRINT_MESG("RECV_HTTP_FILE: WARNING: Content-Encoding is [%s]. But zlib is not installed!!\n", buf.buf);
                     #else
-                        if (wdir==NULL) wdir = tmpd;
                         cc = gz_decode_file_replace(fname, wdir);
                         if (cc<0) {
                             free_Buffer(&buf);
@@ -953,7 +951,7 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
 @param[out]  *pl       受信したヘッダが格納されるリストへのポインタ．
 @param[out]  *xml      パースされたデータが格納されるXML構造体へのポインタ 
 @param[out]  *recvfn   保存するファイル名
-@param       wdir      作業用ディレクトリを指定する．NULLの場合は /tmp になる．
+@param       wdir      作業用ディレクトリを指定する．NULLの場合はカレントディレクトリ．
 @param       timeout   最初の受信までのタイムアウト(s)
 @param[out]  state     サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
@@ -970,10 +968,14 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
 
     *pl = NULL;
     if (xml!=NULL) *xml = NULL;
-    *recvfn = temp_filename(wdir, WORK_FILENAME_LEN);
-   
+    // 作業ファイルを新規に作成して名前を確保する（他人が先に用意したファイルやリンクには書き込まない）
+    FILE* tmpfp = create_temp_file(wdir, WORK_FILENAME_LEN, recvfn);
+    if (tmpfp==NULL) return JBXL_FILE_DESTOPEN_ERROR;
+    fclose(tmpfp);
+
     int cc = recv_http_file(cofd, pl, *recvfn, wdir, timeout, &header, state);
     if (cc<=0 || *pl==NULL) {
+        unlink(*recvfn);
         free(*recvfn);
         *recvfn = NULL;
         if (cc==0) return 0;
@@ -981,6 +983,7 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
     }
 
     if (header) {
+        unlink(*recvfn);
         free(*recvfn);
         *recvfn = NULL;
     }

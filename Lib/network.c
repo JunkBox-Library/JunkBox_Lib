@@ -1080,6 +1080,16 @@ int   set_block_socket(int sock)
 // Valid Sockets
 //
 
+// 0 〜 range-1 の乱数．OS の乱数源を使い，使えない場合だけ rand() を使う．
+static int  _random_offset(int range)
+{
+    unsigned int r;
+    if (range<=0) return 0;
+    if (!get_random_bytes(&r, (int)sizeof(r))) r = (unsigned int)rand();
+    return (int)(r % (unsigned int)range);
+}
+
+
 int  get_valid_udp_socket(int min, int max, unsigned short* port)
 {
     int  i, sock, range;
@@ -1087,7 +1097,7 @@ int  get_valid_udp_socket(int min, int max, unsigned short* port)
     if (port==NULL || min<0 || max<min || max>USHRT_MAX) return JBXL_ARGS_ERROR;
 
     range = max - min + 1;
-    *port = rand()%range + min;
+    *port = _random_offset(range) + min;
 
     i = 1;
     sock = udp_server_socket((int)*port, NULL);
@@ -1110,7 +1120,7 @@ int  get_valid_tcp_server_socket(int min, int max, unsigned short* port)
     if (port==NULL || min<0 || max<min || max>USHRT_MAX) return JBXL_ARGS_ERROR;
 
     range = max - min + 1;
-    *port = rand()%range + min;
+    *port = _random_offset(range) + min;
 
     i = 1;
     sock = tcp_server_socket((int)*port);
@@ -1133,7 +1143,7 @@ int  get_valid_tcp_client_socket(int min, int max, char* hname, unsigned short s
     if (cport==NULL || min<0 || max<min || max>USHRT_MAX) return JBXL_ARGS_ERROR;
 
     range  = max - min + 1;
-    *cport = rand()%range + min;
+    *cport = _random_offset(range) + min;
 
     i = 1;
     sock = tcp_client_bind_socket(hname, (int)sport, (int)*cport);

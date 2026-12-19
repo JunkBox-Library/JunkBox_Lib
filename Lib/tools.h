@@ -337,7 +337,8 @@ char*   cut_file_extension(const char* str);                            ///< 拡
 long unsigned   file_size(const char* fn);                              ///< ファイルの大きさを返す．
 int             file_exist(const char* fn);                             ///< ファイルの存在を検査する．
 FILE*           file_chmod_open(const char* fn, const char* fm, mode_t mode); ///< ファイルの許可属性をmode へ変更した後，ファイルを fmモードでオープン
-char*           temp_filename(const char*, int);                        ///< /dev/urandom を利用して作業用ファイルのランダムなファイル名を得る．
+char*           temp_filename(const char*, int);                        ///< OS の乱数源を利用して作業用ファイルのランダムなファイル名を得る．
+FILE*           create_temp_file(const char* dir, int flen, char** path); ///< 作業用ファイルを他と重ならないように新規作成して開く（O_EXCL）．
 
 unsigned char*    read_file (const char* fname, long unsigned int* size);                       ///< ファイルからデータを読み込む
 long unsigned int write_file(const char* fname, unsigned char* buf, long unsigned int size);    ///< ファイルにデータを書き込む
@@ -346,6 +347,7 @@ int     mkdirp(const char* path, mode_t mode);                          ///< mkd
 
 // 乱数
 void    init_rand(void);                                                ///< /dev/urandom からデータで乱数の系列を初期化する
+int     get_random_bytes(void* buf, int n);                             ///< OS の暗号論的乱数源（/dev/urandom，BCryptGenRandom）から n バイト得る．
 char*   randstr(int n);                                                 ///< ランダムに A-Za-z0-9 までの文字を n文字生成する．
 unsigned char* randbit(int n);                                          ///< ランダムに n bitのバイナリを生成する．
 #define random_str(n)   temp_filename(NULL, (n))                        ///< ランダムな文字列を生成．要 free(). see temp_filename()
