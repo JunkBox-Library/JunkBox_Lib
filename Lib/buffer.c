@@ -8,6 +8,7 @@
 */
 
 #include <limits.h>
+#include <stdint.h>
 
 #include "buffer.h"
 #include "jbxl_state.h"

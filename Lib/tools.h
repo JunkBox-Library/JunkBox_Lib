@@ -465,12 +465,13 @@ void    fprint_message(FILE*, const char*, ...);            ///< バッファリ
 
 
 // 環境依存用の出力関数
+//      空のマクロは ((void)0) とする．{} だと if (...) PRINT_MESG(...); else ... が構文エラーになる．
 #ifdef WIN32
-    #define  PRINT_MESG(...)    {}                          ///< 環境依存用の出力関数．MS Windows用は未実装
-    #define  PRINT_ESC(...)     {}                          ///< 環境依存用の出力関数．MS Windows用は未実装
-    #define  PRINT_INFO(...)    {}                          ///< 環境依存用の出力関数．MS Windows用は未実装
-    #define  PRINT_WARN(...)    {}                          ///< 環境依存用の出力関数．MS Windows用は未実装
-    #define  PRINT_ERROR(...)   {}                          ///< 環境依存用の出力関数．MS Windows用は未実装
+    #define  PRINT_MESG(...)    ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
+    #define  PRINT_ESC(...)     ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
+    #define  PRINT_INFO(...)    ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
+    #define  PRINT_WARN(...)    ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
+    #define  PRINT_ERROR(...)   ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
 #else 
     #define  PRINT_MESG         print_message               ///< 環境依存用の出力関数．print_message()
     #define  PRINT_ESC          print_escape                ///< 環境依存用の出力関数．print_escape()
@@ -513,10 +514,10 @@ void    fprint_message(FILE*, const char*, ...);            ///< バッファリ
     #define  DEBUG_ERROR        PRINT_ERROR     ///< デバッグ用出力関数．コンパイル時に削除可能
     #define  DEBUG_MESG         PRINT_MESG      ///< デバッグ用出力関数．コンパイル時に削除可能
 #else  
-    #define  DEBUG_INFO(...)    {}              ///< デバッグ用出力関数．コンパイル時に削除可能
-    #define  DEBUG_WARN(...)    {}              ///< デバッグ用出力関数．コンパイル時に削除可能
-    #define  DEBUG_ERROR(...)   {}              ///< デバッグ用出力関数．コンパイル時に削除可能
-    #define  DEBUG_MESG(...)    {}              ///< デバッグ用出力関数．コンパイル時に削除可能
+    #define  DEBUG_INFO(...)    ((void)0)       ///< デバッグ用出力関数．コンパイル時に削除可能
+    #define  DEBUG_WARN(...)    ((void)0)       ///< デバッグ用出力関数．コンパイル時に削除可能
+    #define  DEBUG_ERROR(...)   ((void)0)       ///< デバッグ用出力関数．コンパイル時に削除可能
+    #define  DEBUG_MESG(...)    ((void)0)       ///< デバッグ用出力関数．コンパイル時に削除可能
 #endif
 
 
