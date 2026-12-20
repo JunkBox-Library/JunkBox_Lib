@@ -9,6 +9,20 @@
 
 #include "Gdata.h"
 
+// 教材用再帰塗りつぶしの入力サイズ上限．実行スレッドのスタックに合わせてビルド時に指定する．
+#ifndef JBXL_PAINT_RECURSIVE_MAX_SIDE
+#define JBXL_PAINT_RECURSIVE_MAX_SIDE 1024
+#endif
+
+#ifndef JBXL_PAINT3D_RECURSIVE_MAX_SIDE
+#define JBXL_PAINT3D_RECURSIVE_MAX_SIDE 512
+#endif
+
+#ifndef JBXL_PAINT3D_RECURSIVE_MAX_DEPTH
+#define JBXL_PAINT3D_RECURSIVE_MAX_DEPTH 4096
+#endif
+
+
 
 //
 namespace jbxl {
@@ -928,7 +942,7 @@ template <typename T>  int  _MSGraph_paint_region(MSGraph<T> vp, int x, int y, i
 
 
 /**
-template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
+template <typename T>  int  MSGraph_PaintScanline(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
 
 2Dグラフィックの塗りつぶし．@n
 2Dグラフィック vpの点(x,y)から始めて, mn〜mx の輝度値を cc で塗りつぶす．対象は先頭の 2D スライス．@n
@@ -946,7 +960,7 @@ template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, i
 @retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
 @retval JBXL_GRAPH_MEMORY_ERROR 作業領域を確保できない．画像は変更されない．
 */
-template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
+template <typename T>  int  MSGraph_PaintScanline(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
 {
     if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
     if (cc<=mx && cc>=mn) {
@@ -961,8 +975,92 @@ template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, i
 }
 
 
+// 従来の公開関数は走査線方式を使用する．
+template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
+{
+    return MSGraph_PaintScanline(vp, x, y, mn, mx, cc, mode);
+}
+
+
+template <typename T>  static int  _MSGraph_paint_recursive_visit(const MSGraph<T>& vp, int x, int y,
+                                                                  int z, int zs, T mn, T mx, T color, bool conn8, size_t remaining)
+{
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys || z<0 || z>=zs) return 0;
+    T& pixel = vp.gp[((size_t)z*vp.ys+y)*vp.xs+x];
+    if (!(pixel>=mn && pixel<=mx)) return 0;
+
+    if (remaining==0) return JBXL_GRAPH_MEMORY_ERROR;
+    pixel = color;
+    int count = 1;
+    for (int dy=-1; dy<=1; dy++) {
+        for (int dx=-1; dx<=1; dx++) {
+            if (dx==0 && dy==0) continue;
+            if (!conn8 && dx!=0 && dy!=0) continue;
+            int n = _MSGraph_paint_recursive_visit(vp, x+dx, y+dy, z, zs, mn, mx, color, conn8, remaining-1);
+            if (n<0) return n;
+            count += Min(n, INT_MAX-count);
+        }
+    }
+    for (int dz=-1; dz<=1; dz+=2) {
+        int n = _MSGraph_paint_recursive_visit(vp, x, y, z+dz, zs, mn, mx, color, conn8, remaining-1);
+        if (n<0) return n;
+        count += Min(n, INT_MAX-count);
+    }
+    return count;
+}
+
+
 /**
-template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
+再帰の学習用に先頭の 2D スライスを塗りつぶす．近傍の指定は MSGraph_PaintScanline() と同じ．
+画素ごとに関数を呼ぶため，走査線方式より時間がかかる場合がある．
+大きな領域では再帰でスタックを使い切るおそれがあるため，先頭スライスの縦または横が
+JBXL_PAINT_RECURSIVE_MAX_SIDE（既定 1024）を超える場合は変更せずに拒否する．
+既定の上限内でも，実行するスレッドに十分なスタックを確保すること．
+
+@return 塗りつぶした画素数．
+@retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
+@retval JBXL_GRAPH_IVDARG_ERROR 画像サイズ，始点，または塗りつぶしの輝度値が無効．
+*/
+template <typename T>  int  MSGraph_PaintRecursive(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
+{
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (vp.xs<=0 || vp.ys<=0 ||
+        vp.xs>JBXL_PAINT_RECURSIVE_MAX_SIDE || vp.ys>JBXL_PAINT_RECURSIVE_MAX_SIDE) return JBXL_GRAPH_IVDARG_ERROR;
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys) return JBXL_GRAPH_IVDARG_ERROR;
+    T lower = (T)mn, upper = (T)mx, color = (T)cc;
+    if (color>=lower && color<=upper) return JBXL_GRAPH_IVDARG_ERROR;
+
+    return _MSGraph_paint_recursive_visit(vp, x, y, 0, 1, lower, upper, color, mode==8 || mode==-8, SIZE_MAX);
+}
+
+
+/**
+再帰の学習用に 3D 領域を塗りつぶす．スライス内は 4近傍または 8近傍，
+スライス間は同じ (x,y) の画素をつなぐ．走査線方式より時間とスタックを要する場合がある．
+各 XY 平面の縦と横はそれぞれ JBXL_PAINT3D_RECURSIVE_MAX_SIDE（既定 512）まで．
+Z 方向の寸法には固有の上限を設けない．再帰深さが JBXL_PAINT3D_RECURSIVE_MAX_DEPTH
+（既定 4096）を超えると JBXL_GRAPH_MEMORY_ERROR で打ち切る．この場合，塗った部分は残る．
+深さの上限内でも実行スレッドに十分なスタックが必要．
+@return 塗りつぶしたボクセル数．負の値はエラー．
+*/
+template <typename T>  int  MSGraph_Paint3DRecursive(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
+{
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    int zs = Max(vp.zs, 1);
+    if (vp.xs<=0 || vp.ys<=0 ||
+        vp.xs>JBXL_PAINT3D_RECURSIVE_MAX_SIDE || vp.ys>JBXL_PAINT3D_RECURSIVE_MAX_SIDE) return JBXL_GRAPH_IVDARG_ERROR;
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys || z<0 || z>=zs) return JBXL_GRAPH_IVDARG_ERROR;
+    if ((size_t)vp.xs>SIZE_MAX/sizeof(T)/zs/vp.ys) return JBXL_GRAPH_IVDARG_ERROR;
+    T lower = (T)mn, upper = (T)mx, color = (T)cc;
+    if (color>=lower && color<=upper) return JBXL_GRAPH_IVDARG_ERROR;
+
+    return _MSGraph_paint_recursive_visit(vp, x, y, z, zs, lower, upper, color, mode==8 || mode==-8,
+                                          JBXL_PAINT3D_RECURSIVE_MAX_DEPTH);
+}
+
+
+/**
+template <typename T>  int  MSGraph_Paint3DScanline(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
 
 3Dグラフィックの塗りつぶし．@n
 3Dグラフィック vpの点(x,y,z)から始めて, mn〜mx の輝度値を cc で塗りつぶす．@n
@@ -984,7 +1082,7 @@ template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, 
 @retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
 @retval JBXL_GRAPH_MEMORY_ERROR 作業領域を確保できない．画像は変更されない．
 */
-template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
+template <typename T>  int  MSGraph_Paint3DScanline(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
 {
     if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
     if (cc<=mx && cc>=mn) {
@@ -1002,6 +1100,13 @@ template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, 
         DEBUG_MODE PRINT_MESG("MSGraph_Paint3D: start z = %d, painted = %d\n", z, ss);
     }
     return ss;
+}
+
+
+// 従来の公開関数は走査線方式を使用する．
+template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
+{
+    return MSGraph_Paint3DScanline(vp, x, y, z, mn, mx, cc, mode);
 }
 
 

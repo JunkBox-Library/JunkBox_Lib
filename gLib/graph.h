@@ -10,6 +10,20 @@
 
 #include "gdata.h"
 
+// 教材用再帰塗りつぶしの入力サイズ上限．実行スレッドのスタックに合わせてビルド時に指定する．
+#ifndef JBXL_PAINT_RECURSIVE_MAX_SIDE
+#define JBXL_PAINT_RECURSIVE_MAX_SIDE 1024
+#endif
+
+#ifndef JBXL_PAINT3D_RECURSIVE_MAX_SIDE
+#define JBXL_PAINT3D_RECURSIVE_MAX_SIDE 512
+#endif
+
+#ifndef JBXL_PAINT3D_RECURSIVE_MAX_DEPTH
+#define JBXL_PAINT3D_RECURSIVE_MAX_DEPTH 4096
+#endif
+
+
 
 void  local2world(WSGraph gd, WSGraph vp, vector ox, vector oz, vector ex, double* csf, double* snf);
 void  topola(vector nv, double* cst, double* snt, double* csf, double* snf);
@@ -22,6 +36,10 @@ void  line     (WSGraph vp, int xs, int ys, int xe, int ye, int c);
 void  line3d   (WSGraph vp, int xs, int ys, int zs, int xe, int ye, int ze, int c);
 int   circle   (WSGraph vp, int x, int y, int r, int c, int mode);
 int   paint    (WSGraph vp, int x, int y, int mn, int mx, int c, int m);
+int   paint_scanline (WSGraph vp, int x, int y, int mn, int mx, int c, int m);
+int   paint_recursive(WSGraph vp, int x, int y, int mn, int mx, int c, int m);
+int   paint3d_recursive(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m);
+int   paint3d_scanline (WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m);
 int   paint3d  (WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m);
 int   _paint_3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m);
 

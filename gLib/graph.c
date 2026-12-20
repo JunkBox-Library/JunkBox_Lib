@@ -331,7 +331,7 @@ static int  paint_region(WSGraph vp, int x, int y, int z, int zs, int mn, int mx
 
 
 /**
-int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
+int  paint_scanline(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 
 2Dグラフィックの塗りつぶし．@n
 2Dグラフィック vpの点(x,y)から始めて, mn〜mx の輝度値を c で塗りつぶす．
@@ -353,7 +353,7 @@ int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 
 対象は先頭の 2D スライス．再帰は使わない．
 */
-int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
+int  paint_scanline(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 {
     if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
     if ((sWord)c<=mx && (sWord)c>=mn) {
@@ -366,8 +366,87 @@ int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 }
 
 
+// 従来の公開関数は走査線方式を使用する．
+int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
+{
+    return paint_scanline(vp, x, y, mn, mx, c, m);
+}
+
+
+static int paint_recursive_visit(WSGraph* vp, int x, int y, int z, int zs,
+                                  int mn, int mx, sWord color, int conn8, size_t remaining)
+{
+    if (x<0 || x>=vp->xs || y<0 || y>=vp->ys || z<0 || z>=zs) return 0;
+    sWord* pixel = &vp->gp[((size_t)z*vp->ys+y)*vp->xs+x];
+    if (*pixel<mn || *pixel>mx) return 0;
+
+    if (remaining==0) return JBXL_GRAPH_MEMORY_ERROR;
+    *pixel = color;
+    for (int dy=-1; dy<=1; dy++) {
+        for (int dx=-1; dx<=1; dx++) {
+            if (dx==0 && dy==0) continue;
+            if (!conn8 && dx!=0 && dy!=0) continue;
+            int rc = paint_recursive_visit(vp, x+dx, y+dy, z, zs, mn, mx, color, conn8, remaining-1);
+            if (rc<0) return rc;
+        }
+    }
+    int rc = paint_recursive_visit(vp, x, y, z-1, zs, mn, mx, color, conn8, remaining-1);
+    if (rc<0) return rc;
+    return paint_recursive_visit(vp, x, y, z+1, zs, mn, mx, color, conn8, remaining-1);
+}
+
+
 /**
-int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
+再帰の学習用に先頭の 2D スライスを塗りつぶす．近傍の指定は paint_scanline() と同じ．
+画素ごとに関数を呼ぶため，走査線方式より時間がかかる場合がある．
+大きな領域では再帰でスタックを使い切るおそれがあるため，先頭スライスの縦または横が
+JBXL_PAINT_RECURSIVE_MAX_SIDE（既定 1024）を超える場合は変更せずに拒否する．
+既定の上限内でも，実行するスレッドに十分なスタックを確保すること．
+
+@retval JBXL_NORMAL 正常終了（塗る画素がない場合を含む）．
+@retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
+@retval JBXL_GRAPH_IVDARG_ERROR 画像サイズ，始点，または塗りつぶしの輝度値が無効．
+*/
+int  paint_recursive(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
+{
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (vp.xs<=0 || vp.ys<=0 ||
+        vp.xs>JBXL_PAINT_RECURSIVE_MAX_SIDE || vp.ys>JBXL_PAINT_RECURSIVE_MAX_SIDE) return JBXL_GRAPH_IVDARG_ERROR;
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys) return JBXL_GRAPH_IVDARG_ERROR;
+    sWord color = (sWord)c;
+    if (color>=mn && color<=mx) return JBXL_GRAPH_IVDARG_ERROR;
+
+    return paint_recursive_visit(&vp, x, y, 0, 1, mn, mx, color, m==8 || m==-8, SIZE_MAX);
+}
+
+
+/**
+再帰の学習用に 3D 領域を塗りつぶす．スライス内は 4近傍または 8近傍，
+スライス間は同じ (x,y) の画素をつなぐ．走査線方式より時間とスタックを要する場合がある．
+各 XY 平面の縦と横はそれぞれ JBXL_PAINT3D_RECURSIVE_MAX_SIDE（既定 512）まで．
+Z 方向の寸法には固有の上限を設けない．再帰深さが JBXL_PAINT3D_RECURSIVE_MAX_DEPTH
+（既定 4096）を超えると JBXL_GRAPH_MEMORY_ERROR で打ち切る．この場合，塗った部分は残る．
+深さの上限内でも実行スレッドに十分なスタックが必要．
+@return JBXL_NORMAL または負のエラーコード．
+*/
+int  paint3d_recursive(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
+{
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    int zs = Max(vp.zs, 1);
+    if (vp.xs<=0 || vp.ys<=0 ||
+        vp.xs>JBXL_PAINT3D_RECURSIVE_MAX_SIDE || vp.ys>JBXL_PAINT3D_RECURSIVE_MAX_SIDE) return JBXL_GRAPH_IVDARG_ERROR;
+    if (x<0 || x>=vp.xs || y<0 || y>=vp.ys || z<0 || z>=zs) return JBXL_GRAPH_IVDARG_ERROR;
+    if ((size_t)vp.xs>SIZE_MAX/sizeof(sWord)/zs/vp.ys) return JBXL_GRAPH_IVDARG_ERROR;
+    sWord color = (sWord)c;
+    if (color>=mn && color<=mx) return JBXL_GRAPH_IVDARG_ERROR;
+
+    return paint_recursive_visit(&vp, x, y, z, zs, mn, mx, color, m==8 || m==-8,
+                                 JBXL_PAINT3D_RECURSIVE_MAX_DEPTH);
+}
+
+
+/**
+int  paint3d_scanline(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 
 3Dグラフィックの塗りつぶし．@n
 3Dグラフィック vpの点(x,y,z)から始めて, mn〜mx の輝度値を c で塗りつぶす．
@@ -388,7 +467,7 @@ int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 
 スライス間は z方向に隣接する画素をつなぐ．再帰も作業用の輝度値も使わない．
 */
-int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
+int  paint3d_scanline(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 {
     int zs = Max(vp.zs, 1);
 
@@ -400,6 +479,13 @@ int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
     if (x<0 || x>=vp.xs || y<0 || y>=vp.ys || z<0 || z>=zs) return JBXL_GRAPH_IVDARG_ERROR;
 
     return paint_region(vp, x, y, z, zs, mn, mx, c, Xabs(m)==8);
+}
+
+
+// 従来の公開関数は走査線方式を使用する．
+int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
+{
+    return paint3d_scanline(vp, x, y, z, mn, mx, c, m);
 }
 
 
