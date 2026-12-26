@@ -4,6 +4,7 @@
 (*) indicates the main theme of that version.
 
 rewrite configure.ac, doxygen.conf
+
 working now ..... v1.11.x
 	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
 		bin_seq=false (一括出力) で，逆バインド行列の確保と出力を SHELL 毎のジョイント数で行う (ジョイント数の異なる SHELL で配列外参照)．
