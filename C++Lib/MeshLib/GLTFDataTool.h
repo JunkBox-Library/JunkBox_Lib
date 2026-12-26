@@ -81,6 +81,9 @@ namespace jbxl {
 
 #define  JBXL_GLTF_MTLS_CUTOFF    "{\"alphaCutoff\":%f}"
 #define  JBXL_GLTF_MTLS_EMISSIVE  "{\"emissiveFactor\":[%f,%f,%f]}"
+#define  JBXL_GLTF_MTLS_EMISSIVE_TEX  "{\"emissiveTexture\":{\"index\":%d,\"texCoord\":0}}"
+#define  JBXL_GLTF_MTLS_UNLIT     "{\"extensions\":{\"KHR_materials_unlit\":{}}}"
+#define  JBXL_GLTF_EXT_UNLIT      "KHR_materials_unlit"
 
 
 
@@ -318,7 +321,7 @@ public:
     void    addMeshes(MeshFacetNode* facet);
     void    addSkins(void);
     void    addMaterials(MeshFacetNode* facet);
-    void    addMaterialParameters(tJson* pbr, MeshFacetNode* facet);
+    void    addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_no=-1);
 
     void    closeSolid(void);
 

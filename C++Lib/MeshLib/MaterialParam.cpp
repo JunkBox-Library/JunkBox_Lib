@@ -218,8 +218,10 @@ void  MaterialParam::init(void)
     glow        = 0.0;
     bright      = 0.0;
     glossiness  = 0.0;  ///< 光沢
+    speclightexp= 0.0;  ///< SpecularLightExponents (Glossiness)
     environment = 0.0;  ///< 環境光
     light       = 0.0;
+    avatar      = false;
 
     mapping     = 0;
     mflags      = 0;
@@ -346,6 +348,7 @@ void  MaterialParam::printParam(FILE* fp)
     
     fprintf(fp, "MaterialParam.glossiness  = %f\n", glossiness);
     fprintf(fp, "MaterialParam.environment = %f\n", environment);
+    fprintf(fp, "MaterialParam.avatar      = %d\n", avatar ? 1 : 0);
 
     fflush(fp);
     return;
@@ -395,6 +398,13 @@ char*  MaterialParam::getBase64Params(unsigned char cc)
     attr[MATERIAL_ATTR_BRIGHT]      = (uByte)(bright*255);
     attr[MATERIAL_ATTR_LIGHT]       = (uByte)(light*255);
     attr[MATERIAL_ATTR_ALPHAMODE]   = (uByte)(alphamode);
+    double specexp = speclightexp;
+    double envint  = environment;
+    if (specexp<0.0) specexp = 0.0; else if (specexp>1.0) specexp = 1.0;
+    if (envint <0.0) envint  = 0.0; else if (envint >1.0) envint  = 1.0;
+    attr[MATERIAL_ATTR_SPECEXP]     = (uByte)(specexp*255);
+    attr[MATERIAL_ATTR_ENVIRONMENT] = (uByte)(envint*255);
+    attr[MATERIAL_ATTR_AVATAR]      = avatar ? 1 : 0;
     /*
     memcpy(attr + MATERIAL_ATTR_SHIFT_U, &shiftu, 2);
     memcpy(attr + MATERIAL_ATTR_SHIFT_V, &shiftv, 2);

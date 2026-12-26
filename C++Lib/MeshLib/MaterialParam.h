@@ -34,7 +34,9 @@
 #define  MATERIAL_ATTR_BRIGHT           7
 #define  MATERIAL_ATTR_LIGHT            8
 #define  MATERIAL_ATTR_ALPHAMODE        9
-// 10-12 予備
+#define  MATERIAL_ATTR_SPECEXP          10     // Glossiness (OpenSim Materials の SpecExp)
+#define  MATERIAL_ATTR_ENVIRONMENT      11     // Environment (OpenSim Materials の EnvIntensity)
+#define  MATERIAL_ATTR_AVATAR           12     // メッシュアバター（スキン付きメッシュ．人型以外も含む）のマテリアルなら 1．旧版では常に 0
 #define  MATERIAL_ATTR_SHIFT_U          13     // short 2Byte
 #define  MATERIAL_ATTR_SHIFT_V          15     // short 2Byte
 #define  MATERIAL_ATTR_SCALE_U          17     // short 2Byte
@@ -164,6 +166,7 @@ private:
     double  speclightexp;   ///< SpecularLightExponents
     double  environment;    ///< 環境光
     double  light;          ///< 周りを照らすライト
+    bool    avatar;         ///< メッシュアバター（スキン付きメッシュ）のマテリアル．経験的な判定で，人型以外も含まれる
 
 public:
     bool    enable;
@@ -224,6 +227,7 @@ public:
     void    setEnvironment(double e) { /*if(e>1.0) e = 1.0; else if(e<0.0) e = 0.0;*/ environment = e;}
     void    setSpecExp(double s)     { /*if(s>1.0) l = 1.0; else if(s<0.0) l = 0.0;*/ speclightexp = s;}
     void    setLight(double l)       { /*if(l>1.0) l = 1.0; else if(l<0.0) l = 0.0;*/ light = l;}
+    void    setAvatar(bool a)        { avatar = a;}
 
     char    getKind(void)        { return kind;}
     //double  getTransparent(void);
@@ -234,6 +238,7 @@ public:
     double  getEnvironment(void) { return environment;}
     double  getSpecExp(void    ) { return speclightexp;}
     double  getLight(void)       { return light;}
+    bool    isAvatar(void)       { return avatar;}
 
     void    printParam(FILE* fp);
     char*   getBase64Params(unsigned char cc='-');

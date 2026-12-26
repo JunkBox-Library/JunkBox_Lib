@@ -73,7 +73,8 @@ public:
     void    setUE(bool b)    { this->forUE    = b;}
     void    setEngine(int);
 
-    void    setAffineTrans (AffineTrans<double> a) { delAffineTrans(); affineTrans = new AffineTrans<double>(); affineTrans->dup(a);}
+    /// a の独立した複製を保持する．a が現在の affineTrans 自身（または行列を共有するもの）でもよい．
+    void    setAffineTrans (AffineTrans<double> a) { replaceAffineTrans(affineTrans, a);}
     void    delAffineTrans (void) { freeAffineTrans(this->affineTrans);}
 
     Vector<double> execAffineTrans(void);

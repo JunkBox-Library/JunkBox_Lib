@@ -34,7 +34,7 @@ void  FBXData::init(void)
 
     this->engine      = JBXL_3D_ENGINE_UE;
     this->affineTrans = NULL;
-    this->skeleton.init();
+    this->skeleton.reset();             // コンストラクタの行列を解放してから単位変換にする．skeleton は FBXData が所有する
 }
 
 

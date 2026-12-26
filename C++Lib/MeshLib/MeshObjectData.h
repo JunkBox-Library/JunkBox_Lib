@@ -58,7 +58,8 @@ public:
     void    setAltName(const char* str) { free_Buffer(&alt_name); alt_name=make_Buffer_str(str); canonical_filename_Buffer(&alt_name, TRUE);}
     char*   getAltName(void) { return _tochar(alt_name.buf);}
     
-    void    setAffineTrans(AffineTrans<double> a) { delAffineTrans(); affineTrans = new AffineTrans<double>(); affineTrans->dup(a);}
+    /// a の独立した複製を保持する．a が現在の affineTrans 自身（または行列を共有するもの）でもよい．
+    void    setAffineTrans(AffineTrans<double> a) { replaceAffineTrans(affineTrans, a);}
     void    delAffineTrans(void) { freeAffineTrans(affineTrans);}
 
 public:

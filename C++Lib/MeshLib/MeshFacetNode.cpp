@@ -5,6 +5,8 @@
 */
 
 #include  "MeshFacetNode.h"
+#include  <vector>
+#include  <new>
 
 
 using namespace jbxl;
@@ -546,5 +548,144 @@ MeshFacetNode*  jbxl::AddMeshFacetNode(MeshFacetNode* list, MeshFacetNode* node)
     list->next = node;
 
     return node;
+}
+
+
+// jbxl::FillEmptyWeights() の本体．std::bad_alloc は呼び出し元の FillEmptyWeights() で捕まえる．
+static int  _fill_empty_weights(MeshFacetNode* facet)
+{
+    // llmesh では，どのジョイントにも結び付いていない頂点が含まれる場合がある（重みデータが 0xff だけ）．
+    // そのままでは glTF の規格違反となり，スキニングで原点に移動してしまう．DAE では Unity が重みの無い頂点を
+    // 警告して，参照しているジョイントの重みを 1 にする．
+    // 重みの無い FACET (weight_value==NULL) の頂点も対象にする．
+    struct WPoint { MeshFacetNode* facet; int index;};
+    std::vector<WPoint> weighted, empty;
+
+    for (MeshFacetNode* fp=facet; fp!=NULL; fp=fp->next) {
+        for (int i=0; i<fp->num_vertex; i++) {
+            long long total = 0;
+            if (fp->weight_value!=NULL) {
+                int jnum = fp->weight_value[i].get_size();
+                for (int j=0; j<jnum; j++) total += fp->weight_value[i].get_value(j);
+            }
+            WPoint wp = { fp, i };
+            if (total>0) weighted.push_back(wp);
+            else         empty.push_back(wp);
+        }
+    }
+    if (empty.empty()) return 0;
+    if (weighted.empty()) return 1;
+
+    // 重みを持つ頂点を格子に登録する
+    Vector<double> vmin = weighted[0].facet->vertex_value[weighted[0].index];
+    Vector<double> vmax = vmin;
+    for (size_t k=1; k<weighted.size(); k++) {
+        Vector<double> v = weighted[k].facet->vertex_value[weighted[k].index];
+        vmin.x = Min(vmin.x, v.x); vmin.y = Min(vmin.y, v.y); vmin.z = Min(vmin.z, v.z);
+        vmax.x = Max(vmax.x, v.x); vmax.y = Max(vmax.y, v.y); vmax.z = Max(vmax.z, v.z);
+    }
+    int div = (int)ceil(cbrt((double)weighted.size()));
+    if (div<1)   div = 1;
+    if (div>128) div = 128;
+    double size[3] = { vmax.x-vmin.x, vmax.y-vmin.y, vmax.z-vmin.z };
+    double cell = Max(size[0], Max(size[1], size[2]))/div;
+    if (cell<=0.0) cell = 1.0;
+    int nc[3];
+    for (int a=0; a<3; a++) nc[a] = Min((int)(size[a]/cell) + 1, div + 1);
+
+    std::vector<std::vector<int> > grid((size_t)nc[0]*nc[1]*nc[2]);
+
+    #define _WGRID_IDX(v, a, mn)  Max(0, Min(nc[a]-1, (int)floor(((v) - (mn))/cell)))
+    for (size_t k=0; k<weighted.size(); k++) {
+        Vector<double> v = weighted[k].facet->vertex_value[weighted[k].index];
+        int gx = _WGRID_IDX(v.x, 0, vmin.x), gy = _WGRID_IDX(v.y, 1, vmin.y), gz = _WGRID_IDX(v.z, 2, vmin.z);
+        grid[((size_t)gz*nc[1] + gy)*nc[0] + gx].push_back((int)k);
+    }
+
+    // 重みの無い頂点毎に，最も近い重みを持つ頂点を探す（格子を内側から外側へ探索する）
+    int ret    = 0;
+    int filled = 0;
+    for (size_t e=0; e<empty.size(); e++) {
+        Vector<double> v = empty[e].facet->vertex_value[empty[e].index];
+        int gx = _WGRID_IDX(v.x, 0, vmin.x), gy = _WGRID_IDX(v.y, 1, vmin.y), gz = _WGRID_IDX(v.z, 2, vmin.z);
+        int    best = -1;
+        double best_d2 = 0.0;
+        int    maxr = Max(nc[0], Max(nc[1], nc[2]));
+        for (int r=0; r<=maxr; r++) {
+            // 半径 r の殻のセルを調べる
+            for (int z=gz-r; z<=gz+r; z++) {
+                if (z<0 || z>=nc[2]) continue;
+                for (int y=gy-r; y<=gy+r; y++) {
+                    if (y<0 || y>=nc[1]) continue;
+                    for (int x=gx-r; x<=gx+r; x++) {
+                        if (x<0 || x>=nc[0]) continue;
+                        if (abs(x-gx)!=r && abs(y-gy)!=r && abs(z-gz)!=r) continue;
+                        std::vector<int>& bucket = grid[((size_t)z*nc[1] + y)*nc[0] + x];
+                        for (size_t b=0; b<bucket.size(); b++) {
+                            Vector<double> w = weighted[bucket[b]].facet->vertex_value[weighted[bucket[b]].index];
+                            double d2 = (w.x-v.x)*(w.x-v.x) + (w.y-v.y)*(w.y-v.y) + (w.z-v.z)*(w.z-v.z);
+                            if (best<0 || d2<best_d2) { best = bucket[b]; best_d2 = d2;}
+                        }
+                    }
+                }
+            }
+            // 半径 r の殻より外側のセルは，距離が r*cell 以上ある（v が格子の外にある場合も含めて安全側）
+            if (best>=0 && sqrt(best_d2)<=r*cell) break;
+        }
+        if (best<0) {       // weighted が空でなければ，全セルを調べるので起きない
+            PRINT_MESG("JBXL::FillEmptyWeights: ERROR: nearest weighted vertex is not found. this is coding miss!\n");
+            ret = -1;
+            break;
+        }
+
+        MeshFacetNode* ef = empty[e].facet;
+        if (ef->weight_value==NULL) {
+            ef->weight_value = newArray<ArrayParam<int> >(ef->num_vertex);
+            if (ef->weight_value==NULL) {
+                PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
+                ret = -1;
+                break;
+            }
+        }
+        ArrayParam<int>& src = weighted[best].facet->weight_value[weighted[best].index];
+        if (!ef->weight_value[empty[e].index].dup(src, true)) {
+            PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
+            ret = -1;
+            break;
+        }
+        filled++;
+    }
+    #undef _WGRID_IDX
+
+    if (filled>0) {
+        PRINT_MESG("JBXL::FillEmptyWeights: weights of %d vertexes without weights are copied from the nearest vertexes.\n", filled);
+    }
+    return ret;
+}
+
+
+/**
+int  jbxl::FillEmptyWeights(MeshFacetNode* facet)
+
+SHELL（facet のリスト）の中で重みを持たない（重みの合計が 0 の）頂点に，最も近い（メッシュ座標で）重みを持つ頂点の重みをコピーする．
+GLTFData::fillEmptyWeights() の処理を，DAE (ColladaXML) と共通に使えるように移したもの．処理の内容は変えていない．
+作業領域の確保で std::bad_alloc が発生した場合に -1 を返すことだけを追加した（従来は例外がそのまま呼び出し元へ伝わっていた）．
+
+@param  facet  SHELL の facet リストの先頭．facet の weight_value は書き換えられる．
+
+@retval  0  正常．すべての頂点が重みを持つ．
+@retval  1  SHELL の中に重みを持つ頂点が無い．何もしない．
+@retval -1  作業領域を確保できない．エラーを表示する．facet の weight_value は一部だけ書き換えられている．
+*/
+int  jbxl::FillEmptyWeights(MeshFacetNode* facet)
+{
+    // 作業領域 (std::vector) の確保に失敗した場合は -1 を返す（Debug 版の std::vector はコンストラクタでも確保する）．
+    try {
+        return _fill_empty_weights(facet);
+    }
+    catch (const std::bad_alloc&) {
+        PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
+    }
+    return -1;
 }
 

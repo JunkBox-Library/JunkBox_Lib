@@ -1176,24 +1176,89 @@ tJson*  json_insert_child(tJson* parent, tJson* child)
 }
 
 
+/*
+tJson*  _json_insert_parsed_tree(tJson* parent, tJson* jcld)
+
+json_parse() の結果（一時ツリー）を json_insert_child() で parent に挿入する．
+json_insert_parse()，json_append_obj_key()，json_append_array_key() の共通処理．
+
+jcld は json_parse() の戻り値．完全にパースできた場合はアンカー，不完全な入力（値の欠損，閉じ括弧の欠損など）の
+場合は途中のノードを指す．挿入の対象は，アンカーの場合はその直下のノード，途中のノードの場合は jcld 自身で，
+どちらもその姉妹を含めて従来と同じものを json_insert_child() に渡す．
+一時ツリーのうち挿入されなかった部分（アンカー，不完全な入力で残った上位のノード，parent が { の場合の挿入されない姉妹，
+挿入できない組み合わせの場合の全体）は，この関数内で解放する．parent 側のツリーは解放しない．
+
+@return json_insert_child() の戻り値．挿入できない場合は NULL
+*/
+static tJson*  _json_insert_parsed_tree(tJson* parent, tJson* jcld)
+{
+    if (jcld==NULL) return NULL;
+
+    // 一時ツリーの根（通常はアンカー）．不完全な入力の場合も根まで遡る．
+    tJson* top = jcld;
+    while (top->prev!=NULL) top = top->prev;
+    if (jcld->ldat.id==JSON_ANCHOR_NODE) jcld = jcld->next;
+
+    // 挿入の対象（jcld とその姉妹）を一時ツリーから切り離し，残り（top 以下）を解放する．
+    int del_top = (jcld==NULL || jcld->prev!=NULL);
+    if (jcld!=NULL && jcld->prev!=NULL) {
+        tJson* pp = jcld->prev;
+        pp->next = NULL;
+        pp->yngr = NULL;
+        pp->num  = 0;
+        tJson* ss = jcld;
+        while (ss->esis!=NULL) ss = ss->esis;
+        while (ss!=NULL) {
+            ss->prev = NULL;
+            ss = ss->ysis;
+        }
+    }
+    if (del_top) del_json(&top);
+    if (jcld==NULL) return NULL;
+
+    // json_insert_child() が挿入できる組み合わせか（json_insert_child() と同じ条件）．できなければ全体を解放する．
+    tJson* pt = parent;
+    if (pt!=NULL && pt->ldat.id==JSON_ANCHOR_NODE) pt = pt->next;
+    if (pt==NULL || jcld->ldat.id!=JSON_BRACKET_NODE ||
+        (pt->ldat.id!=JSON_BRACKET_NODE && pt->ldat.lv!=JSON_VALUE_OBJ && pt->ldat.id!=JSON_ARRAY_NODE)) {
+        del_sisters_children_tTree(&jcld);
+        return NULL;
+    }
+
+    // parent が { の場合，json_insert_child() は jcld の子だけを使って jcld を解放し，jcld の姉妹は使わない．
+    // 姉妹は先に切り離しておき，挿入の後で解放する．parent が [ の場合は姉妹も挿入される（従来どおり）．
+    tJson* rest = NULL;
+    if (pt->ldat.id==JSON_BRACKET_NODE || pt->ldat.lv==JSON_VALUE_OBJ) {
+        tJson* es = jcld->esis;
+        tJson* ys = jcld->ysis;
+        if (es!=NULL) es->ysis = ys;
+        if (ys!=NULL) ys->esis = es;
+        jcld->esis = NULL;
+        jcld->ysis = NULL;
+        rest = (es!=NULL) ? es : ys;
+    }
+
+    tJson* ret = json_insert_child(parent, jcld);
+    if (rest!=NULL) del_sisters_children_tTree(&rest);
+
+    return ret;
+}
+
+
 /**
 tJson*  json_insert_parse(tJson* json, const char* str)
 
 str をパースして json に繋げる．str は { または [ で始まる必要がある．
+パースで作った一時ツリーのうち，json に繋がなかった部分（アンカー等）はこの関数内で解放する．
 */
 tJson*  json_insert_parse(tJson* json, const char* str)
 {
     if (str==NULL || json==NULL) return NULL;
     if (json->ldat.id==JSON_ANCHOR_NODE) json = json->next;
     if (json==NULL) return NULL;
-    
+
     tJson* jcld = json_parse(str, 99);
-    if (jcld!=NULL && jcld->ldat.id==JSON_ANCHOR_NODE) {
-        jcld = del_json_anchor_node(jcld);
-    }
-    if (jcld!=NULL) {
-        jcld = json_insert_child(json, jcld);
-    }
+    jcld = _json_insert_parsed_tree(json, jcld);
 
     return jcld;
 }
@@ -1220,14 +1285,9 @@ tJson*  json_append_obj_key(tJson* json, const char* key)
     cat_s2Buffer(":{}}", &buf);
 
     tJson* jcld = json_parse((char*)buf.buf, 1);
-    if (jcld!=NULL && jcld->ldat.id==JSON_ANCHOR_NODE) {
-        jcld = del_json_anchor_node(jcld);
-    }
     free_Buffer(&buf);
 
-    if (jcld!=NULL) {
-        jcld = json_insert_child(json, jcld);
-    }
+    jcld = _json_insert_parsed_tree(json, jcld);    // 繋がなかった一時ツリーは解放される
     if (jcld==NULL) return NULL;
     if (jcld->ldat.id==JSON_BRACKET_NODE) jcld = jcld->next;
 
@@ -1256,14 +1316,9 @@ tJson*  json_append_array_key(tJson* json, const char* key)
     cat_s2Buffer(":[]}", &buf);
 
     tJson* jcld = json_parse((char*)buf.buf, 1);
-    if (jcld!=NULL && jcld->ldat.id==JSON_ANCHOR_NODE) {
-        jcld = del_json_anchor_node(jcld);
-    }
     free_Buffer(&buf);
 
-    if (jcld!=NULL) {
-        jcld = json_insert_child(json, jcld);
-    }
+    jcld = _json_insert_parsed_tree(json, jcld);    // 繋がなかった一時ツリーは解放される
     if (jcld==NULL) return NULL;
     if (jcld->ldat.id==JSON_BRACKET_NODE) jcld = jcld->next;
 

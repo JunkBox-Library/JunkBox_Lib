@@ -36,7 +36,9 @@ void  ColladaXML::init(double meter, int axis, const char* ver)
     this->forUnity      = true;
      
     this->affineTrans   = NULL;;
-    this->affineSkeleton.init();
+    // AffineTrans::init() は既存の行列を解放しないので，reset() でコンストラクタ（または clear() 前の処理）が確保した行列を
+    // 解放してから単位変換にする．affineSkeleton は ColladaXML が所有し，他と共有しない．
+    this->affineSkeleton.reset();
 }
 
 
@@ -44,16 +46,23 @@ void  ColladaXML::free(void)
 {
     free_Buffer(&this->blank_texture);
     del_all_xml(&this->xml_tag);
+    // 出力用のデータに組み込まれなかった（ジョイント処理をしなかった）ジョイントのテンプレート
+    if (!this->added_joints_xml && this->joints_template_tag!=NULL) del_all_xml(&this->joints_template_tag);
+    this->joints_template_tag = NULL;
 
     this->affineSkeleton.free();
-    if (this->affineTrans!=NULL) this->affineTrans->free();
-    this->affineTrans = NULL;
+    // affineTrans は addScene() で new したもの（ColladaXML が所有）なので，行列とオブジェクト自体を解放する．
+    freeAffineTrans(this->affineTrans);
 }
 
 
 void  ColladaXML::clear(double meter, int axis, const char* ver)
 {
     del_all_xml(&this->xml_tag);
+    if (!this->added_joints_xml && this->joints_template_tag!=NULL) del_all_xml(&this->joints_template_tag);
+    // init() は以下を初期値で上書きするので，先に解放する（affineSkeleton の行列は init() の中で解放する）．
+    free_Buffer(&this->blank_texture);
+    freeAffineTrans(this->affineTrans);
     this->init(meter, axis, ver);
 }
 
@@ -154,10 +163,28 @@ void  ColladaXML::initCollada(double meter, int axis, const char* ver)
 void  ColladaXML::addShell(MeshObjectData* shelldata, bool collider, SkinJointData* skin_joint, tXML* joints_template)
 
 Collada XMLに一個の SHELLを追加．
+joints_template の所有権は addShell() に移る．使用しない joints_template は addShell() 内で解放する．
 */
 void  ColladaXML::addShell(MeshObjectData* shelldata, bool collider, SkinJointData* skin_joint, tXML* joints_template)
 {
-    if (shelldata==NULL) return;
+    if (shelldata==NULL) {
+        if (joints_template!=NULL) del_all_xml(&joints_template);
+        return;
+    }
+
+    // mPelvis の無いスキンは，Avatar の配置行列を作れない（addScene()）ため，ジョイント処理をせずに静的なメッシュとして出力する．
+    // 暫定的な処置．mPelvis 以外のジョイントを基準にした配置は今後の検討事項．
+    if (skin_joint!=NULL && !hasPelvisJoint(skin_joint)) {
+        const char* name = (const char*)shelldata->alt_name.buf;
+        if (name==NULL) name = (const char*)shelldata->data_name.buf;
+        PRINT_MESG("WARNING: ColladaXML::addShell: mPelvis is not found in the joints of %s. Joint processing for DAE was not performed (output as static mesh).\n", name!=NULL ? name : "(no name)");
+        skin_joint = NULL;
+        if (joints_template!=NULL) {
+            if (this->joints_template_tag==NULL) this->joints_template_tag = joints_template;   // 後の Shellで使う
+            else del_all_xml(&joints_template);
+            joints_template = NULL;
+        }
+    }
 
     this->has_joints = false;
     if (skin_joint!=NULL) {
@@ -169,6 +196,36 @@ void  ColladaXML::addShell(MeshObjectData* shelldata, bool collider, SkinJointDa
             else {
                 del_all_xml(&joints_template);
             }
+        }
+    }
+    else if (joints_template!=NULL) {
+        // スキンの無い SHELL に渡された joints_template は使わない．呼び出し側（OARTool）は addShell() に渡した後で
+        // 解放しない（所有権は addShell() に移る）ので，ここで解放する．
+        del_all_xml(&joints_template);
+    }
+
+    // スキンを持つ（controller を作る）SHELL では，重みの無い頂点に最も近い頂点の重みをコピーする（GLTFData::addShell() と同じ処理）．
+    // 補完しないと重み 0 のまま出力され，Unity では参照しているジョイント (joint 0) の重みが 1 にされる．
+    // shelldata の weight_value は書き換えられる（呼び出し側の OARTool は addShell() の後で shelldata を解放する）．
+    if (skin_joint!=NULL) {
+        const char* name = (const char*)shelldata->alt_name.buf;
+        if (name==NULL) name = (const char*)shelldata->data_name.buf;
+        if (name==NULL) name = "(no name)";
+        //
+        int ret = FillEmptyWeights(shelldata->facet);
+        if (ret<0) {
+            // 補完が途中で失敗した（重みは一部だけ書き換えられている）．不完全なスキンデータを出力しないよう，DAE をエラーにする．
+            PRINT_MESG("ERROR: ColladaXML::addShell: failed to fill the empty weights of %s. the DAE is not output.\n", name);
+            this->xml_error  = true;
+            this->has_joints = false;
+            return;
+        }
+        else if (ret>0) {
+            // 重みを持つ頂点が無い SHELL は，スキンを付けずに（静的なメッシュとして）出力する．skin_joint は借用なので解放しない．
+            // joints_template は上で joints_template_tag に保持されているので，後の SHELL で使われる（mPelvis が無い場合と同じ）．
+            PRINT_MESG("WARNING: ColladaXML::addShell: no vertex in %s has weights. output as static mesh.\n", name);
+            skin_joint = NULL;
+            this->has_joints = false;
         }
     }
     //
@@ -988,7 +1045,8 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
             affineTrans->setShift(affine.getShift());
         }
     }
-    else affine.init();
+    // shelldata->affineTrans が NULL の場合，affine はコンストラクタで単位変換になっている．
+    // ここで init() を呼ぶと，コンストラクタの確保した行列が解放されずに残るので，呼ばない．
 
     Vector<double> pelvis = Vector<double>(0.0, 0.0, 1.067);
     // joints
@@ -1161,25 +1219,31 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
 bool  ColladaXML::existSameID(tXML* top, const char* tag, const char* id)
 {
     bool ret = false;
+    if (top==NULL || tag==NULL || id==NULL) return ret;
 
     tXML* xml = xml_parse((char*)tag);
-    tXML* lst = get_xml_node_list(top, xml);
+    if (xml==NULL) return ret;
+    // 検索結果のリスト．altp は top の中のノードを借用しているだけなので，リストのノードだけを解放する．
+    tList* lst = get_xml_node_list(top, xml);
 
     Buffer cmpid = make_Buffer_str("\"");
     cat_s2Buffer(id, &cmpid);
     cat_s2Buffer("\"", &cmpid);
 
-    while (lst!=NULL) {
-        char* attr_id = xml_get_node_attr(lst->altp, "id");
-        if (!strcmp(attr_id, _tochar(cmpid.buf))) {
-            ret = true;
-            break;
+    if (cmpid.buf!=NULL) {
+        tList* lp = lst;        // 走査用．lst はリストの先頭として解放に使う
+        while (lp!=NULL) {
+            char* attr_id = xml_get_node_attr(lp->altp, "id");      // id 属性が無ければ NULL
+            if (attr_id!=NULL && !strcmp(attr_id, _tochar(cmpid.buf))) {
+                ret = true;
+                break;
+            }
+            lp = lp->next;
         }
-        lst = lst->next;
     }
 
     del_all_xml(&xml);
-    del_all_xml(&lst);
+    del_tList(&lst);
     free_Buffer(&cmpid);
 
     return ret;
@@ -1220,6 +1284,24 @@ void  ColladaXML::outputFile(const char* fname, const char* path, int mode)
     free_Buffer(&out_path);
 
     return;
+}
+
+
+/**
+bool  ColladaXML::hasPelvisJoint(SkinJointData* skin_joint)
+
+スキンのジョイントに mPelvis があるか．addScene() の判定と同じく，名前の大文字小文字は区別しない．
+*/
+bool  ColladaXML::hasPelvisJoint(SkinJointData* skin_joint)
+{
+    if (skin_joint==NULL) return false;
+
+    int num_joints = skin_joint->joint_names.get_size();
+    for (int jnt=0; jnt<num_joints; jnt++) {
+        const char* joint_name = (const char*)skin_joint->joint_names.get_value(jnt);
+        if (joint_name!=NULL && !strcasecmp(joint_name, "mPelvis")) return true;
+    }
+    return false;
 }
 
 

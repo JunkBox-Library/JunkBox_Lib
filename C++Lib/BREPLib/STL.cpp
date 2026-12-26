@@ -30,8 +30,13 @@ static bool readBinarySTLCount(FILE* fp, uint32_t& count)
     if (fread(header, 1, sizeof(header), fp)!=sizeof(header)) return false;
     count = readLittleUint32(header+80);
 
+#ifdef WIN32
+    struct _stat64 st;
+    if (_fstat64(_fileno(fp), &st)!=0 || st.st_size<0) return false;
+#else
     struct stat st;
     if (fstat(fileno(fp), &st)!=0 || st.st_size<0) return false;
+#endif
     return (uint64_t)st.st_size==stlHeaderSize+(uint64_t)count*stlFacetSize;
 }
 

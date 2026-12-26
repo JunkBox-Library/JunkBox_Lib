@@ -92,6 +92,8 @@ void  freeMeshFacetList(MeshFacetNode*& node);
 MeshFacetNode*  DelMeshFacetNode(MeshFacetNode* node);
 MeshFacetNode*  AddMeshFacetNode(MeshFacetNode* list, MeshFacetNode* node);
 
+int   FillEmptyWeights(MeshFacetNode* facet);   ///< 重みの無い頂点に最も近い頂点の重みをコピー．0: 正常，1: 重みを持つ頂点が無い，-1: エラー
+
 
 }       // namespace
 

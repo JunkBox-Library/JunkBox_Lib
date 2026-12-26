@@ -23,6 +23,15 @@ namespace  jbxl {
     拡大縮小，回転，平行移動（のみ）
 
 変換の合成：A*B => Bの変換 -> Aの変換
+
+行列（Matrix）のメモリの所有権について
+    - コンストラクタは 4x4 の単位行列を確保する．デストラクタは解放しない．不要になったら free() を呼ぶ．
+    - 代入とコピーは浅いコピーで，行列のメモリを共有する．共有しているどちらか一方だけを free() すること．
+    - init() は既存の行列を解放せずに確保し直す（共有している場合のため）．自分の行列を所有している
+      ことが明らかな場合に単位変換へ戻すには reset() を使う．
+    - dup(a) は既存の行列を解放せずに a の複製を持つ（*this = p の後に呼ぶ使い方があるため）．
+      自分の行列を所有している場合は，先に free() するか，newAffineTrans()，dup(void)，replaceAffineTrans() を使う．
+    - operator *，getInverseAffine()，dup(void) が返す AffineTrans の行列は，受け取った側が所有する．
 */
 template <typename T=double> class  DllExport AffineTrans
 {
@@ -45,6 +54,9 @@ public:
     /// 単位変換にする (初回の状態設定)．既に持っている行列は解放しない (getMatrix() などで共有されている場合がある)．
     void   init(void) { initComponents(); matrix = Matrix<T>(2, 4, 4); _changed_matrix = false; computeMatrix();}
     void   setup(void){ init();}
+    /// 自分が所有している行列を解放してから単位変換にする．行列を他と共有している場合は使わないこと．
+    /// free() の後や，コンストラクタの直後でも使える（free() は行列が無ければ何もしない）．
+    void   reset(void){ free(); init();}
     void   initComponents(void) { initScale(); initRotation(); initShift();}
 
     void   set(Vector<T> s, Quaternion<T> q, Vector<T> t) { scale = s; shift = t, rotate = q; computeMatrix();}
@@ -150,11 +162,25 @@ template <typename T> inline void  freeAffineTrans(AffineTrans<T>*& affine)
 }
 
 
+/// p の複製を new して返す．行列は p と共有しない（独立した複製）．返り値は freeAffineTrans() で解放する．
 template <typename T> inline AffineTrans<T>*  newAffineTrans(AffineTrans<T> p)
 {
     AffineTrans<T>* a = new AffineTrans<T>();
+    a->free();          // コンストラクタが確保した行列（a だけが所有している）を解放してから複製する
     a->dup(p);
     return a;
+}
+
+
+/**
+*dst を src の独立した複製で置き換える．*dst は new した AffineTrans（freeAffineTrans() で解放できるもの）か NULL．
+src が *dst 自身，または *dst と行列を共有している場合でも，先に複製を作ってから古い *dst を解放するので安全．
+*/
+template <typename T> inline void  replaceAffineTrans(AffineTrans<T>*& dst, AffineTrans<T> src)
+{
+    AffineTrans<T>* a = newAffineTrans(src);
+    freeAffineTrans(dst);
+    dst = a;
 }
 
 
@@ -189,6 +215,8 @@ template <typename T> inline AffineTrans<T> operator * (AffineTrans<T> a, Affine
 //
 
 // AffineTrans のコピーを作る．マトリックスデータのメモリ部は共有しない．
+// 自分が持っていた行列は解放しない（*this = p の後に呼ぶ使い方では，その行列は p のものなので解放できない）．
+// 自分の行列を所有している場合は，先に free() すること．
 template <typename T> void  AffineTrans<T>::dup(AffineTrans<T> a)
 {
     *this = a;
@@ -202,6 +230,7 @@ template <typename T> void  AffineTrans<T>::dup(AffineTrans<T> a)
 template <typename T>  AffineTrans<T> AffineTrans<T>::dup(void)
 {
     AffineTrans<T> affine;
+    affine.free();      // コンストラクタが確保した行列（affine だけが所有している）を解放してから複製する
     affine.dup(*this);
 
     return affine;
@@ -242,8 +271,10 @@ template <typename T> AffineTrans<T>  AffineTrans<T>::getInverseAffine(void)
     rsz.element(2, 2) = (T)1.0/scale.y;
     rsz.element(3, 3) = (T)1.0/scale.z;
 
-    Matrix<T> rmt = rsz*(~rotate).getRotMatrix();
-    
+    Matrix<T> rot = (~rotate).getRotMatrix();      // 一時的な回転行列．使用後に解放する
+    Matrix<T> rmt = rsz*rot;
+    rot.free();
+
     affine.matrix.element(4, 4) = (T)1.0;
     for (int j=1; j<=3; j++) { 
         for (int i=1; i<=3; i++) { 
@@ -259,7 +290,9 @@ template <typename T> AffineTrans<T>  AffineTrans<T>::getInverseAffine(void)
     rst.element(2, 4) = -shift.y;
     rst.element(3, 4) = -shift.z;
 
-    affine.matrix = affine.matrix*rst;
+    Matrix<T> mtx = affine.matrix*rst;
+    affine.matrix.free();                           // affine はこの関数内で作ったもので，行列を共有していない
+    affine.matrix = mtx;
     affine.computeComponents();
 
     rst.free();

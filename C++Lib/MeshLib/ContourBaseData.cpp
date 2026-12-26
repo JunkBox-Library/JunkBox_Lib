@@ -449,7 +449,9 @@ void  SkinJointData::init(int n)
 
     inverse_bind = NULL;
     alt_inverse_bind = NULL;
-    bind_shape.init();
+    // AffineTrans::init() は既存の行列を解放しないので，reset() でコンストラクタ（または前回の init()）が確保した行列を
+    // 解放してから単位変換にする．bind_shape は SkinJointData が所有し，他と共有しない．
+    bind_shape.reset();
     joint_names.init();
 
     if (n>0) {
@@ -481,6 +483,9 @@ void  SkinJointData::free()
     joint_names.free_ptr();
     joint_names.free();
 
-    init();
+    // init() を呼ぶと bind_shape の行列を確保し直し，デストラクタはそれを解放しないので，確保せずに初期値に戻す．
+    // free() の後の bind_shape は行列を持たない．再利用する場合は init(n) を呼ぶこと．
+    num_joints    = 0;
+    pelvis_offset = 0.0;
 }
 

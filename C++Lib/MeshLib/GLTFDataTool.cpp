@@ -114,7 +114,7 @@ void  GLTFData::init(void)
     this->image_list        = new_tList_anchor_node();
     this->material_list     = new_tList_anchor_node();
 
-    this->affineRoot.init();
+    this->affineRoot.reset();           // コンストラクタ（または前回）の行列を解放してから単位変換にする．affineRoot は GLTFData が所有する
 
     this->bin_buffer        = init_Buffer();
     this->bin_offset        = 0;
@@ -220,7 +220,7 @@ void  GLTFData::initGLTF(void)
 
     json_insert_parse(this->json_data, "{\"scene\":0}");
     this->scenes       = json_append_array_key(this->json_data, "scenes");
-    this->scenes_name  = json_insert_parse(this->scenes, "{\"name\":}");
+    this->scenes_name  = json_insert_parse(this->scenes, "{\"name\":\"\"}");  // 名前は addScenes() で設定する．初期値は空文字列
     this->scenes_nodes = json_append_array_key(this->scenes->next, "nodes");
     this->nodes        = json_append_array_key(this->json_data, "nodes");
     this->skins        = json_append_array_key(this->json_data, "skins");
@@ -619,13 +619,13 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
     }
 
     // for UE5 Bug
-    AffineTrans<double> ue_trans;
-    ue_trans.init();
+    AffineTrans<double> ue_trans;       // コンストラクタで単位変換になっている（init() を呼ぶと行列が残る）
     if (affine!=NULL && this->engine==JBXL_3D_ENGINE_UE) {
         AffineTrans<double> bstrans = this->getAffineBaseTrans4Engine();
         AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
         bstrans.affineMatrixAfter(*affine);
         bstrans.affineMatrixBefore(invroot);
+        ue_trans.free();                // コンストラクタの行列を解放してから，getInverseAffine() が作った行列を受け取る
         ue_trans = bstrans.getInverseAffine();
         ue_trans.computeMatrix();
         bstrans.free();
@@ -672,112 +672,8 @@ SHELL の中で重みを持たない（重みの合計が 0 の）頂点に，�
 */
 int  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
 {
-    // SHELL の中で重みを持たない（重みの合計が 0 の）頂点に，最も近い（メッシュ座標で）重みを持つ頂点の重みをコピーする．
-    // llmesh では，どのジョイントにも結び付いていない頂点が含まれる場合がある（重みデータが 0xff だけ）．
-    // そのままでは glTF の規格違反となり，スキニングで原点に移動してしまう．
-    // 重みの無い FACET (weight_value==NULL) の頂点も対象にする．facet の weight_value は書き換えられる．
-    struct WPoint { MeshFacetNode* facet; int index;};
-    std::vector<WPoint> weighted, empty;
-
-    for (MeshFacetNode* fp=facet; fp!=NULL; fp=fp->next) {
-        for (int i=0; i<fp->num_vertex; i++) {
-            long long total = 0;
-            if (fp->weight_value!=NULL) {
-                int jnum = fp->weight_value[i].get_size();
-                for (int j=0; j<jnum; j++) total += fp->weight_value[i].get_value(j);
-            }
-            WPoint wp = { fp, i };
-            if (total>0) weighted.push_back(wp);
-            else         empty.push_back(wp);
-        }
-    }
-    if (empty.empty()) return 0;
-    if (weighted.empty()) return 1;
-
-    // 重みを持つ頂点を格子に登録する
-    Vector<double> vmin = weighted[0].facet->vertex_value[weighted[0].index];
-    Vector<double> vmax = vmin;
-    for (size_t k=1; k<weighted.size(); k++) {
-        Vector<double> v = weighted[k].facet->vertex_value[weighted[k].index];
-        vmin.x = Min(vmin.x, v.x); vmin.y = Min(vmin.y, v.y); vmin.z = Min(vmin.z, v.z);
-        vmax.x = Max(vmax.x, v.x); vmax.y = Max(vmax.y, v.y); vmax.z = Max(vmax.z, v.z);
-    }
-    int div = (int)ceil(cbrt((double)weighted.size()));
-    if (div<1)   div = 1;
-    if (div>128) div = 128;
-    double size[3] = { vmax.x-vmin.x, vmax.y-vmin.y, vmax.z-vmin.z };
-    double cell = Max(size[0], Max(size[1], size[2]))/div;
-    if (cell<=0.0) cell = 1.0;
-    int nc[3];
-    for (int a=0; a<3; a++) nc[a] = Min((int)(size[a]/cell) + 1, div + 1);
-    std::vector<std::vector<int> > grid((size_t)nc[0]*nc[1]*nc[2]);
-
-    #define _WGRID_IDX(v, a, mn)  Max(0, Min(nc[a]-1, (int)floor(((v) - (mn))/cell)))
-    for (size_t k=0; k<weighted.size(); k++) {
-        Vector<double> v = weighted[k].facet->vertex_value[weighted[k].index];
-        int gx = _WGRID_IDX(v.x, 0, vmin.x), gy = _WGRID_IDX(v.y, 1, vmin.y), gz = _WGRID_IDX(v.z, 2, vmin.z);
-        grid[((size_t)gz*nc[1] + gy)*nc[0] + gx].push_back((int)k);
-    }
-
-    // 重みの無い頂点毎に，最も近い重みを持つ頂点を探す（格子を内側から外側へ探索する）
-    int ret    = 0;
-    int filled = 0;
-    for (size_t e=0; e<empty.size(); e++) {
-        Vector<double> v = empty[e].facet->vertex_value[empty[e].index];
-        int gx = _WGRID_IDX(v.x, 0, vmin.x), gy = _WGRID_IDX(v.y, 1, vmin.y), gz = _WGRID_IDX(v.z, 2, vmin.z);
-        int    best = -1;
-        double best_d2 = 0.0;
-        int    maxr = Max(nc[0], Max(nc[1], nc[2]));
-        for (int r=0; r<=maxr; r++) {
-            // 半径 r の殻のセルを調べる
-            for (int z=gz-r; z<=gz+r; z++) {
-                if (z<0 || z>=nc[2]) continue;
-                for (int y=gy-r; y<=gy+r; y++) {
-                    if (y<0 || y>=nc[1]) continue;
-                    for (int x=gx-r; x<=gx+r; x++) {
-                        if (x<0 || x>=nc[0]) continue;
-                        if (abs(x-gx)!=r && abs(y-gy)!=r && abs(z-gz)!=r) continue;
-                        std::vector<int>& bucket = grid[((size_t)z*nc[1] + y)*nc[0] + x];
-                        for (size_t b=0; b<bucket.size(); b++) {
-                            Vector<double> w = weighted[bucket[b]].facet->vertex_value[weighted[bucket[b]].index];
-                            double d2 = (w.x-v.x)*(w.x-v.x) + (w.y-v.y)*(w.y-v.y) + (w.z-v.z)*(w.z-v.z);
-                            if (best<0 || d2<best_d2) { best = bucket[b]; best_d2 = d2;}
-                        }
-                    }
-                }
-            }
-            // 半径 r の殻より外側のセルは，距離が r*cell 以上ある（v が格子の外にある場合も含めて安全側）
-            if (best>=0 && sqrt(best_d2)<=r*cell) break;
-        }
-        if (best<0) {       // weighted が空でなければ，全セルを調べるので起きない
-            PRINT_MESG("GLTFData::fillEmptyWeights: ERROR: nearest weighted vertex is not found. this is coding miss!\n");
-            ret = -1;
-            break;
-        }
-
-        MeshFacetNode* ef = empty[e].facet;
-        if (ef->weight_value==NULL) {
-            ef->weight_value = newArray<ArrayParam<int> >(ef->num_vertex);
-            if (ef->weight_value==NULL) {
-                PRINT_MESG("GLTFData::fillEmptyWeights: ERROR: no more memory.\n");
-                ret = -1;
-                break;
-            }
-        }
-        ArrayParam<int>& src = weighted[best].facet->weight_value[weighted[best].index];
-        if (!ef->weight_value[empty[e].index].dup(src, true)) {
-            PRINT_MESG("GLTFData::fillEmptyWeights: ERROR: no more memory.\n");
-            ret = -1;
-            break;
-        }
-        filled++;
-    }
-    #undef _WGRID_IDX
-
-    if (filled>0) {
-        PRINT_MESG("GLTFData::fillEmptyWeights: weights of %d vertexes without weights are copied from the nearest vertexes.\n", filled);
-    }
-    return ret;
+    // 処理は MeshLib の共通関数 jbxl::FillEmptyWeights() に移した（DAE と共通）．API と挙動は従来と同じ．
+    return jbxl::FillEmptyWeights(facet);
 }
 
 
@@ -1389,7 +1285,7 @@ void  GLTFData::addMaterials(MeshFacetNode* facet)
                 json_insert_parse(this->materials, buf);
                 tJson* pbr = search_key_json(this->materials, "pbrMetallicRoughness", FALSE, this->material_no + 1);
                 if (pbr!=NULL) {
-                    this->addMaterialParameters(pbr, facet);
+                    this->addMaterialParameters(pbr, facet, img_no);
                 }
                 this->material_no++;
             }
@@ -1400,15 +1296,46 @@ void  GLTFData::addMaterials(MeshFacetNode* facet)
 }
 
 
+/*
+OpenSim (Blinn-Phong) のパラメータから PBR の smoothness (= 1 - roughness) を求める．
+
+Unity 用の SelectOARShader.cs (URP) の GetSmoothness() と同じ表．どちらかを変更する場合は両方を直すこと．
+  - OpenSim の Materials（Glossiness = SpecExp，Environment = EnvIntensity）が設定されている場合: Glossiness
+  - それ以外はレガシーの Shiny から: なし 0.0，低 0.3，中 0.5，高 0.7（経験的な値）
+*/
+static float  _gltf_smoothness(MaterialParam* param)
+{
+    double specexp = param->getSpecExp();
+    double envint  = param->getEnvironment();
+    if (specexp>0.0 || envint>0.0) {
+        if (specexp<0.0) specexp = 0.0;
+        else if (specexp>1.0) specexp = 1.0;
+        return (float)specexp;
+    }
+
+    static const float shiny_smoothness[4] = { 0.0f, 0.3f, 0.5f, 0.7f };
+    int shiny = (int)(param->getShininess()*3.0 + 0.5);     // shininess = Shiny/3 (0, 1/3, 2/3, 1)
+    if (shiny<0) shiny = 0;
+    else if (shiny>3) shiny = 3;
+    return shiny_smoothness[shiny];
+}
+
+
 /**
-void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet)
+void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_no)
 
 マテリアルのパラメータを設定する．
+OpenSim (Blinn-Phong) のパラメータを glTF (PBR Metallic-Roughness) のパラメータに変換する．
+変換の規則は Unity 用の SelectOARShader.cs (URP) と同じにしている．
+
+@param pbr     マテリアルの pbrMetallicRoughness ノード
+@param facet   マテリアルを持つ FACET
+@param tex_no  ベースカラーのテクスチャ番号．グローの発光テクスチャに使用する．-1 なら使用しない．
 
 glTF-2.0.html
     5.19. Material
 */
-void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet)
+void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_no)
 {
     char buf[LBUF];
 
@@ -1427,15 +1354,22 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet)
     snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_BCOLORF, red, green, blue, transp);
     json_insert_parse(pbr, buf);
 
+    // OpenSim (Blinn-Phong) のマテリアルは金属ではない．
+    // glTF では metallicFactor を省略すると 1.0（金属）になるため，常に 0.0 を出力する．
+    memset(buf, 0, LBUF);
+    snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_METALF, 0.0f);
+    json_insert_parse(pbr, buf);
+
+    // 滑らかさ．地形は従来どおり roughnessFactor を出力しない（既定値 1.0）
     if (kind_obj!='E') {        // !Earth
-        float shininess = (float)param.getShininess();
+        float smoothness = _gltf_smoothness(&param);
         memset(buf, 0, LBUF);
-        snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_ROUGHF, 1.0f - shininess);
+        snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_ROUGHF, 1.0f - smoothness);
         json_insert_parse(pbr, buf);
     }
 
     //
-    // bright(0 or 1), light(?)
+    // light(?) は未対応
     //
     if (kind_obj=='T' || kind_obj=='G') {       // Tree and Grass
         json_insert_parse(pbr->prev, "{\"alphaMode\":\"BLEND\"}");
@@ -1448,6 +1382,8 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet)
     }
     else if (alpha_mode==MATERIAL_ALPHA_MASKING && hasAlpha) {
         json_insert_parse(pbr->prev, "{\"alphaMode\":\"MASK\"}");
+        // OpenSim の AlphaMaskCutoff（0〜255）をそのまま使う．alpha < cutoff の画素を描画しない点は glTF と同じ
+        // （0 なら全ての画素を描画する）．
         float cutoff = (float)texture.getAlphaCutoff();
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_CUTOFF, cutoff);
@@ -1464,11 +1400,34 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet)
         }
     }
 
+    // グロー: 色 × グロー を発光色にし，テクスチャがあればベースカラーのテクスチャを発光テクスチャにも使う
     float glow = (float)param.getGlow();
     if (glow>0.0) {
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_EMISSIVE, glow*red, glow*green, glow*blue);
         json_insert_parse(pbr->prev, buf);
+        if (tex_no>=0) {
+            memset(buf, 0, LBUF);
+            snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_EMISSIVE_TEX, tex_no);
+            json_insert_parse(pbr->prev, buf);
+        }
+    }
+
+    // ライティングを受けない (KHR_materials_unlit) にするもの
+    //   フルブライト．地形は対象外
+    //   メッシュアバター（スキン付きメッシュ）の一般のオブジェクトで，Alpha ブレンドかつテクスチャに Alpha があるもの（髪など）．
+    //   alphaMode は上で BLEND になっている．DAE 用の SelectOARShader.cs (URP) の IsUnlitTransparent() と同じ条件にすること．
+    //   メッシュアバターの判定（MaterialParam::isAvatar()．oarconv の isMeshAvatarSkin()）は経験的なもので，
+    //   スキンを持つメッシュをすべて対象にするため，人型以外（アニメッシュの NPC，馬等）も含まれる．
+    // extensionsRequired には入れないので，未対応のビューアでは通常の PBR として表示される．
+    bool avatar_trans = (param.isAvatar() && kind_obj=='O' && alpha_mode==MATERIAL_ALPHA_BLENDING && hasAlpha);
+    if ((param.getBright()>0.5 && kind_obj!='E') || avatar_trans) {
+        json_insert_parse(pbr->prev, JBXL_GLTF_MTLS_UNLIT);
+        tJson* ext = search_key_json(this->json_data, "extensionsUsed", FALSE, 1);
+        if (ext==NULL) {
+            ext = json_append_array_key(this->json_data, "extensionsUsed");
+            json_append_array_str_val(ext, JBXL_GLTF_EXT_UNLIT);
+        }
     }
 
     DEBUG_MODE param.printParam(stderr);

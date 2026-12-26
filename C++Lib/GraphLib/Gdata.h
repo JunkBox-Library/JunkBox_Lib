@@ -12,6 +12,8 @@
 
 #include "Vector.h"
 
+#include <limits.h>
+
 
 //
 namespace jbxl {
@@ -144,7 +146,7 @@ public:
     template <typename R> void dup(MSGraph<R> s) {
         *this = s;
         getm();
-        memcpy(gp, s.gp, xs*ys*zs*sizeof(T));
+        if (gp!=NULL && s.gp!=NULL) memcpy(gp, s.gp, (size_t)xs*(size_t)ys*(size_t)zs*sizeof(T));    // getm() の失敗時は gp==NULL
     };
 
     // for viewport
@@ -252,18 +254,7 @@ template <typename T> void  MSGraph<T>::getm(int x, int y, int z, T v)
     xs = x;
     ys = y;
     zs = z;
-    gp = NULL;
-    zero = max = min = v;
-
-    if (xs>0 && ys>0 && zs>0) {
-        gp = (T*)malloc(xs*ys*zs*sizeof(T));
-        if (gp==NULL) {
-            init();
-            state = JBXL_GRAPH_MEMORY_ERROR;
-            return;
-        }
-        for (int i=0; i<xs*ys*zs; i++) gp[i] = (T)v;
-    }
+    getm(v);
 }
 
 
@@ -284,13 +275,22 @@ template <typename T> void  MSGraph<T>::getm(T v)
     zero = max = min = v;
 
     if (xs>0 && ys>0 && zs>0) {
-        gp = (T*)malloc(xs*ys*zs*sizeof(T));
+        // 画素の添字（point() など）は int で計算されるため，全画素数は INT_MAX 以下に制限する．
+        // 確保サイズは size_t で計算する．
+        if ((size_t)xs > (size_t)INT_MAX/(size_t)ys || (size_t)xs*(size_t)ys > (size_t)INT_MAX/(size_t)zs ||
+            (size_t)xs*(size_t)ys*(size_t)zs > ((size_t)-1)/sizeof(T)) {
+            init();
+            state = JBXL_GRAPH_MEMORY_ERROR;
+            return;
+        }
+        size_t num = (size_t)xs*(size_t)ys*(size_t)zs;
+        gp = (T*)malloc(num*sizeof(T));
         if (gp==NULL) {
             init();
             state = JBXL_GRAPH_MEMORY_ERROR;
             return;
         }
-        for (int i=0; i<xs*ys*zs; i++) gp[i] = (T)v;
+        for (size_t i=0; i<num; i++) gp[i] = (T)v;
     }
 }
 
@@ -951,43 +951,61 @@ template <typename T>  CmnHead  copyMSGraph2CmnHead(MSGraph<T>& vp, unsigned int
 }
 
 
-// 2D画像の拡大・縮小
+// 2D画像の拡大・縮小（双線形補間）
+//
+// 出力のサイズは，縦横それぞれ 入力のサイズ×scale の小数部を切り上げた値．
+// 入力画像が無い，scale が正の有限値でない，出力サイズが int の範囲を超える，メモリを確保できない場合は，
+// 画像データを持たない（gp==NULL）MSGraph を返し，state にエラー（JBXL_GRAPH_IVDARG_ERROR，JBXL_GRAPH_MEMORY_ERROR）を設定する．
+// 戻り値の画像データは呼び出し側で free() すること．vp は変更しない．
 //
 template <typename T>  MSGraph<T>  scalingMSGraph2D(MSGraph<T> vp, double scale)
 {
     MSGraph<T> xp;
 
-    if (scale==0.0) return xp;
+    if (vp.isNull() || vp.xs<=0 || vp.ys<=0 || vp.zs<=0 || !(scale>0.0) || scale>(double)INT_MAX) {
+        xp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return xp;
+    }
 
-    int xs = (int)(vp.xs*scale);
-    int ys = (int)(vp.ys*scale);
+    double dx = vp.xs*scale;
+    double dy = vp.ys*scale;
+    if (dx>=(double)INT_MAX || dy>=(double)INT_MAX) {
+        xp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return xp;
+    }
+    int xs = (int)dx;
+    int ys = (int)dy;
+    if (dx-xs>0.0) xs++;
+    if (dy-ys>0.0) ys++;
     int zs = vp.zs;
-    int ps = xs*ys;
-    if (vp.xs*scale-xs>0.0) xs++;
-    if (vp.ys*scale-ys>0.0) ys++;
 
-    xp.set(xs, ys, zs);
-    xp.getm();
+    xp.set(xs, ys, zs);         // メモリも確保される
+    if (xp.isNull()) {
+        xp.init();
+        xp.state = JBXL_GRAPH_MEMORY_ERROR;
+        return xp;
+    }
     xp.color = vp.color;
 
+    size_t ps = (size_t)xs*(size_t)ys;     // 出力サイズの確定後に計算する
     for (int kk=0; kk<zs; kk++) {
-        int posk = kk*ps;
+        size_t posk = kk*ps;
         //
         for (int jj=0; jj<ys; jj++) {
-            int posj = jj*xs + posk;
+            size_t posj = (size_t)jj*xs + posk;
             double y = jj/scale;
             int j = (int)y;
-            int n = j + 1;
             if (j>vp.ys-1) j = vp.ys-1;
+            int n = j + 1;
             if (n>vp.ys-1) n = vp.ys-1;
             double bt = y - j;
             //
             for (int ii=0; ii<xs; ii++) {
                 double x = ii/scale;
                 int i = (int)x;
+                if (i>vp.xs-1) i = vp.xs-1;
                 int m = i + 1;
-                if (j>vp.xs-1) j = vp.xs-1;
-                if (n>vp.xs-1) n = vp.xs-1;
+                if (m>vp.xs-1) m = vp.xs-1;
                 double al = x - i;
                 
                 T a = vp.point(i, j, kk);

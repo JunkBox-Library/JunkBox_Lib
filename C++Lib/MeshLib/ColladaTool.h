@@ -85,6 +85,7 @@ public:
     bool    isBlankTexture (const char* name);
 
     void    setJointLocationMatrix(void);
+    bool    hasPelvisJoint(SkinJointData* skin_joint);
     void    deleteNousedJoints(tXML* delete_tag);
     void    deleteListJoints(tXML* top_tag, tList* joints_name);
 
@@ -136,7 +137,7 @@ public:
     bool    no_offset;
     bool    phantom_out;
     Buffer  blank_texture;
-    bool    xml_error;          ///< XML の構築に失敗した．outputFile() は出力しない．init(), clear() で false に戻る
+    bool    xml_error;          ///< XML の構築（またはスキンの重みの補完）に失敗した．outputFile() は出力しない．init(), clear() で false に戻る
 
 // for Unity
 public:
