@@ -708,8 +708,14 @@ DllExport BREP_CONTOUR*  jbxl::CreateContourByVector(BREP_FACET* facet, Vector<d
     }
 
     // 同じ点がある．または３点が直線上にある．
-    if (vertex[0]==vertex[1] || vertex[1]==vertex[2] || vertex[0]==vertex[2]) return NULL;
-    if (IsForbiddenEdge(vertex)) return NULL;
+    // ここでの vertex[] は new した直後の（Octree に登録する前の）独立した３個の Vertex なので，ポインタは常に異なる．
+    // 同じ位置の点は IsForbiddenEdge()（IsAtLine()）がトレランスを用いて座標で判定する．
+    // ポインタで同じ点を判定するのは，Octree に登録した後の CreateContourByVertex() である．
+    // 登録前に失敗した場合は，この関数が所有する３個の Vertex を削除する（forbidden_list はデストラクタが削除する）．
+    if (IsForbiddenEdge(vertex)) {
+        for (int i=0; i<3; i++) delete vertex[i];
+        return NULL;
+    }
 
     // Vertexをソリッドの Octreeに登録
     BREP_VERTEX* vert;
