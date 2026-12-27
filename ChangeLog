@@ -6,6 +6,16 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v1.11.x
+	C++Lib/MeshLib/OBJDataTool.cpp
+		OBJFacetMtlNode::init() で，仮想関数を持つ material_param を memset() で 0 にして vptr を壊していたのを修正 (MaterialParam::init() で初期化する)．2026/12/27
+	C++Lib/BREPLib/TriBrep.cpp
+		CreateContourByVector() で，３点が一致又は一直線上にあり Octree に登録する前に失敗した場合に，３個の BREP_VERTEX を解放していなかった (STL 出力のメモリリーク)．2026/12/27
+	C++Lib/MathLib/TVector.h, C++Lib/BREPLib/TriBrep.cpp
+		ProportionVector() のゼロ除算と非有限値を修正．比例係数を決められない場合，又はノルム，トレランス，分母，差ベクトル，誤差に非有限値が現れる場合は -HUGE_VALF を返し t=0 とする．
+		IsAtLine() は零ベクトルの組合せ (点の一致) を ProportionVector() の前に判定する．2026/12/27
+	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
+		GLTFData::tree_alpha_mask を追加 (既定 false)．true の場合，木 (Kind 'T') のアルファモードが MASKING ならば BLEND に固定せず MASK で出力する (oarconv のリンデンツリー用)．
+		alphaCutoff のコメントを実装 (0〜1) に合わせた．2026/12/27
 	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
 		bin_seq=false (一括出力) で，逆バインド行列の確保と出力を SHELL 毎のジョイント数で行う (ジョイント数の異なる SHELL で配列外参照)．
 		重みを持つ頂点が無い SHELL はスキン無しで出力する．fillEmptyWeights() はメモリ確保の失敗をエラーとして返す (戻り値を int に変更)．
