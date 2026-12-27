@@ -478,7 +478,9 @@ void  OBJFacetMtlNode::init(void)
     this->map_kd   = init_Buffer();
     this->map_ks   = init_Buffer();
     this->map_bump = init_Buffer();
-    memset(&(this->material_param), 0, sizeof(this->material_param));
+    // material_param は MaterialParam のコンストラクタで初期化済み（init() はコンストラクタからだけ呼ばれる）．
+    // MaterialParam は仮想関数を持つので，memset で 0 にすると vptr が壊れる．init() で初期値に戻す．
+    this->material_param.init();
     
     this->ka = Vector<double>(1.0, 1.0, 1.0);
     this->kd = Vector<double>(1.0, 1.0, 1.0);
