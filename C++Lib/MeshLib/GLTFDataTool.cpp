@@ -101,6 +101,7 @@ void  GLTFData::init(void)
     this->phantom_out       = true;
     this->no_offset         = false;
     this->glb_out           = false;
+    this->tree_alpha_mask   = false;
     this->center            = Vector<double>(0.0, 0.0, 0.0);
 
     this->has_joints        = false;
@@ -1371,7 +1372,11 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_
     //
     // light(?) は未対応
     //
-    if (kind_obj=='T' || kind_obj=='G') {       // Tree and Grass
+    // tree_alpha_mask が true の場合，アルファモードが MASKING の木は MASK で出力する（oarconv のリンデンツリー）．
+    // 木のマテリアルには，テクスチャのアルファの有無（hasAlphaChannel()）が設定されていない．これはマテリアルの
+    // Base64 の符号化に含まれるので変更しない．木のテクスチャはアルファを持つものとして扱う．
+    bool tree_mask = (kind_obj=='T' && this->tree_alpha_mask && alpha_mode==MATERIAL_ALPHA_MASKING);
+    if ((kind_obj=='T' || kind_obj=='G') && !tree_mask) {       // Tree and Grass
         json_insert_parse(pbr->prev, "{\"alphaMode\":\"BLEND\"}");
     }
     else if (alpha_mode==MATERIAL_ALPHA_NONE) {
@@ -1380,9 +1385,10 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_
     else if (alpha_mode==MATERIAL_ALPHA_BLENDING && hasAlpha) {
         json_insert_parse(pbr->prev, "{\"alphaMode\":\"BLEND\"}");
     }
-    else if (alpha_mode==MATERIAL_ALPHA_MASKING && hasAlpha) {
+    else if (alpha_mode==MATERIAL_ALPHA_MASKING && (hasAlpha || tree_mask)) {
         json_insert_parse(pbr->prev, "{\"alphaMode\":\"MASK\"}");
-        // OpenSim の AlphaMaskCutoff（0〜255）をそのまま使う．alpha < cutoff の画素を描画しない点は glTF と同じ
+        // TextureParam の AlphaCutoff は 0〜1 の値（oarconv は OpenSim の AlphaMaskCutoff（0〜255）を 255 で割って設定する．
+        // 木は 0.5）．glTF の alphaCutoff も 0〜1 なので，そのまま使う．alpha < cutoff の画素を描画しない点は glTF と同じ
         // （0 なら全ての画素を描画する）．
         float cutoff = (float)texture.getAlphaCutoff();
         memset(buf, 0, LBUF);
