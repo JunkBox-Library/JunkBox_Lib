@@ -865,8 +865,16 @@ DllExport int  jbxl::IsAtLine(BREP_VERTEX** v)
     TVector<double> vect3 = Vertex2TVector(v[2]) - vect1;
     vect1 = vect1 - vect;
 
+    // ProportionVector(v1, v2) は，v1, v2 がともにトレランス内で零ベクトル（関係する点がトレランス内で一致する）の場合，
+    // 比例係数を決められないので -HUGE_VALF を返す（以前はこの場合に 0 除算になっていた）．
+    // この場合は点が一致した縮退した三角形なので，ProportionVector() を呼ぶ前に，その段階で直線上にあると判定する．
+    // （零ベクトルの判定は ProportionVector() 内のトレランスの判定と同じ）
+    #define  IS_ZERO_TVECTOR(v)  ((v).n<Max((v).t, Zero_Eps))
+
     int mode = 0;
     double tt;
+    if (IS_ZERO_TVECTOR(vect1) && IS_ZERO_TVECTOR(vect2)) return 1;     // ３点が一致する
+
     double th = ProportionVector(vect2, vect1, tt);
     tt = Max(tt, Zero_Eps);
     if (th>1.-tt) mode = 1;         // 0->1->2
@@ -875,11 +883,13 @@ DllExport int  jbxl::IsAtLine(BREP_VERTEX** v)
         tt = Max(tt, Zero_Eps);
         if (th>1.-tt) mode = 2;     // 0->2->1
         else {
+            if (IS_ZERO_TVECTOR(vect3) && IS_ZERO_TVECTOR(vect2)) return 3; // 点2 が点0, 点1 と一致する
             th = ProportionVector(vect3, vect2, tt);
             tt = Max(tt, Zero_Eps);
             if (th>1.-tt) mode = 3; // 1->0->2
         }
     }
+    #undef  IS_ZERO_TVECTOR
     return  mode;
 }
 

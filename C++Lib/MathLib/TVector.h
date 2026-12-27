@@ -9,6 +9,8 @@
 
 
 #include "Vector.h"
+#include <cmath>
+#include <limits>
 
 
 //
@@ -57,21 +59,47 @@ template <typename T> void TVector<T>::set(T X, T Y, T Z, T W, double N, double 
 template <typename T> double  ProportionVector(TVector<T> v1, TVector<T> v2, T& t)
 
 ベクトルv1, v2が一直線上にあるかどうかをチェックする．@n
-v1 = c*v2 の cを返す. tには誤差が入る．
+v1 = c*v2 の cを返す. tには cの誤差が入る．
+
+@retval -HUGE_VALF  v1 と v2 が比例しない．または c を一意に決められない．このとき t は 0．
+@n                  c を一意に決められないのは，v2 がトレランス内で零ベクトルの場合（v1 も零ベクトルの場合を含む），
+@n                  及び v1, v2 のノルム，トレランス，分母（v2.n の二乗が 0 にアンダーフローする場合を含む），
+@n                  差ベクトル，誤差 t 又は計算の途中に非有限値が現れる場合（有限の値からのオーバーフローを含む）．
+@n                  T が float の場合に c 又は誤差が T の範囲を超える場合も含む．
+@attention 零ベクトルどうしの組合せは比例係数が決まらないので，-HUGE_VALF を返す．
+           点の一致（零ベクトル）を判定する必要がある場合は，呼出し側でこの関数を呼ぶ前に判定すること（IsAtLine() 参照）．
 */
 template <typename T> double  ProportionVector(TVector<T> v1, TVector<T> v2, T& t)
 {
-    double  cc = 0.0;
-    T  tt = (T)(Max(v2.t, Zero_Eps));
-    if (v2.n>=tt) cc = (v1*v2)/(double)(v2.n*v2.n);
+    t = (T)0.0;
+    // ノルムとトレランスに非有限値がある場合は c を一意に決められない（トレランスが Inf だと何でも比例と判定される）．
+    if (!std::isfinite((double)v1.n) || !std::isfinite((double)v2.n) ||
+        !std::isfinite((double)v1.t) || !std::isfinite((double)v2.t)) return -HUGE_VALF;
 
+    // v2 がトレランス内で零ベクトルの場合は c を一意に決められない．
+    T  tt = (T)(Max(v2.t, Zero_Eps));
+    if (!(v2.n>=tt)) return -HUGE_VALF;
+
+    // 分母．Zero_Eps が 0 又は極小の場合は v2.n が 0 でも上の判定を通り，また二乗が 0 にアンダーフローする場合がある．
+    // 除算の前に，有限で正であることを確かめる（微小値には置き換えない）．
+    double nn = (double)v2.n*(double)v2.n;
+    if (!std::isfinite(nn) || !(nn>0.0)) return -HUGE_VALF;
+
+    double cc = (v1*v2)/nn;
+    if (!std::isfinite(cc)) return -HUGE_VALF;
+    // 次の cc*v2 で cc を T に変換するので，T の範囲を超える場合は失敗とする（T が double の場合は常に範囲内）．
+    if (Xabs(cc)>(double)(std::numeric_limits<T>::max)()) return -HUGE_VALF;
+
+    // 比例の判定．差ベクトルのトレランス（v1.t + |cc|*v2.t）が Inf になった場合に比例と判定しないよう，有限性を確かめる．
     TVector<T> dif = v1 - cc*v2;
+    if (!std::isfinite((double)dif.n) || !std::isfinite((double)dif.t)) return -HUGE_VALF;
     T tolerance = (T)Max(dif.t, Zero_Eps);
-    if (dif.n>=tolerance) {
-        t = 0.0;
-        return  -HUGE_VALF; 
-    }
-    t = (T)((v1.n*v2.t + v2.n*v1.t)/(v2.n*v2.n));   // 誤差
+    if (!(dif.n<tolerance)) return -HUGE_VALF;  // 比例しない
+
+    // 誤差（計算式は従来と同じ）．有限で T の範囲内の場合だけ t に入れる．失敗の場合は t=0 のまま．
+    double et = (v1.n*v2.t + v2.n*v1.t)/nn;
+    if (!std::isfinite(et) || Xabs(et)>(double)(std::numeric_limits<T>::max)()) return -HUGE_VALF;
+    t = (T)et;
     return cc;
 }
 
