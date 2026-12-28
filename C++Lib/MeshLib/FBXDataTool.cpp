@@ -88,14 +88,20 @@ void  FBXData::addShell(MeshObjectData* meshdata, bool collider, SkinJointData* 
 {
     //PRINT_MESG("FBXData::addShell: start\n");
 
-    if (meshdata==NULL) return;
+    // joints_data と joints_template が NULL でなければ，joints_template の所有権はこのオブジェクトに移る．
+    // 最初のリストを joints_list として保持し，その後の異なるリストは解放する．既に所有している joints_list 自体が
+    // 渡された場合は解放しない．SHELL を追加しない場合も，joints_list 以外は解放する (H-01b)．joints_data は解放しない．
+    if (meshdata==NULL) {
+        if (joints_data!=NULL && joints_template!=NULL && joints_template!=this->joints_list) del_tList(&joints_template);
+        return;
+    }
 
     if (joints_data!=NULL && joints_template!=NULL) {
         if (this->joints_list==NULL && !this->has_joints) {
             this->joints_list = joints_template;
             this->has_joints = true;
         }
-        else {
+        else if (joints_template!=this->joints_list) {
             if (joints_template!=NULL) del_tList(&joints_template);
             joints_template = NULL;
         }

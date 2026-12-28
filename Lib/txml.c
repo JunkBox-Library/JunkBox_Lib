@@ -3035,7 +3035,9 @@ tXML*  find_match_xml_endlist(tXML* pp, tXML* pt)
     while(pp->esis!=NULL) pp = pp->esis;
 
     lp = _find_match_xml_endlist_rcsv(pp, pt, te);
-    if (lp!=NULL) _clear_tTree_ctrl(pp);
+    // 一致する枝が無い場合も，途中まで一致した枝に設定された TREE_ALREADY_FOUND_NODE が残るので，常にクリアする
+    // （以前は結果がある場合だけクリアしていたため，同じツリーの次の検索で一致を見落とす場合があった）
+    _clear_tTree_ctrl(pp);
     
     return lp;
 }
@@ -3046,6 +3048,11 @@ tList*  _find_match_xml_endlist_rcsv(tXML* pp, tXML* pt, tXML* te)
 
 find_match_xml_endlist() の補助関数
 
+検索の順序：各階層で，pp と妹のノードから始まる一致を check_match_*() で見つかった順に全て取り出した後，
+pp の下の階層（pp->next）を同じ方法で探し，pp の妹へ進む．一致した枝の下の階層にある一致も返す．@n
+check_match_*() が一致した枝に設定する TREE_ALREADY_FOUND_NODE により，同じ枝を繰り返し返すことはなく，検索は必ず終了する．@n
+返すリストの順序は insert_tList() の挿入位置による（下の階層の結果が複数ある場合，その後に見つかった結果は，その下の階層の結果の
+先頭の直後に挿入される）．また，既に一致した枝の最後のノードは，同じ検索の中では別の枝の一部として一致しない．これらは修正前と同じ．
 */
 tList*  _find_match_xml_endlist_rcsv(tXML* pp, tXML* pt, tXML* te)
 {
@@ -3061,6 +3068,11 @@ tList*  _find_match_xml_endlist_rcsv(tXML* pp, tXML* pt, tXML* te)
             if (lp==NULL) lp = lt;
             te->altp = NULL;
         }  
+        // 見つかった場合は，同じ階層（pp とその妹）で続けて探す．見つかった枝の最後のノードには check_match_*() が
+        // TREE_ALREADY_FOUND_NODE を設定するので，同じ枝は二度と一致せず，この繰り返しは必ず終わる．
+        // 下の階層（pp->next）はこの階層の検索が終わってから探す．以前は一致した直後に下の階層を探し，その後の
+        // _clear_tTree_ctrl(pp->next) で一致した枝の印も消えるため，同じ枝が再び一致して終了しない場合があった．
+        if (ret) continue;
                             
         if (pp->next!=NULL) {     
             tList* lm = _find_match_xml_endlist_rcsv(pp->next, pt, te);
@@ -3071,7 +3083,7 @@ tList*  _find_match_xml_endlist_rcsv(tXML* pp, tXML* pt, tXML* te)
             }
         }
                                    
-        if (!ret) pp = pp->ysis;    // 見つかった場合はもう一度．見つからなかった場合へ次へ．
+        pp = pp->ysis;
     }
 
     return lp;

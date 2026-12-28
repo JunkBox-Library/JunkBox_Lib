@@ -68,6 +68,140 @@ Buffer  gz_decode_data(Buffer enc)
 
 
 /**
+Buffer  gz_decode_data_limit(Buffer enc, size_t max_output)
+
+gzip/zlib データ encを解凍して返す．解凍後のデータの大きさは max_output バイト以下に制限される．@n
+gz_decode_data() と異なり，成功した場合だけ解凍データを返す．失敗した場合は途中までの解凍データも返さない．
+
+- gzip と zlib の形式を自動判別する（inflateInit2() の windowBits 47）．
+- 圧縮データの後に続く別の圧縮メンバ（gzip/zlib）も続けて解凍する（gz_decode_data() と同じ）．
+  ただし max_output は全てのメンバの解凍データの合計に適用される（メンバ毎にリセットしない）．
+  メンバの後に圧縮データではない余分なデータ（0x00 の詰め物を含む）がある場合は破損とする．
+- max_output が 0 の場合は，解凍データが空（0バイト）の場合だけ成功する．0 は無制限を意味しない．
+- inflate() が出力したデータは，追加する前に累積サイズを max_output と比較し，超えた場合は直ちに中止する．
+  一度の inflate() の出力は max_output の残り +1 バイト以下に制限されるので，内部の一時領域も max_output を大きく超えない．
+  解凍データの領域は実際の出力に応じて拡張され，max_output +1 バイトを超えて確保されることは無い．
+- 入力 enc は変更も解放もしない（所有権は呼び出し側に残る）．
+
+@param  enc         解凍する gzip/zlib データが格納された Buffer変数．enc.vldsz バイトを解凍する（0 <= vldsz <= bufsz）．
+@param  max_output  解凍後のデータの最大バイト数（終端の 0x00 は含まない）．GZ_DECODE_LIMIT_MAX 以下．
+
+@return 解凍データが格納された Buffer変数．成功した場合は state が JBXL_NORMAL で，vldsz が解凍データの大きさ（0 の場合もある）．
+        buf[vldsz] は 0x00 となる．呼び出し側で free_Buffer() する．
+@return 失敗した場合は buf が NULL，vldsz が -1 で，state に以下の負の値が入る．
+@retval JBXL_ARGS_ERROR         @b state 引数が不正（enc.buf が NULL，enc.vldsz < 0，enc.vldsz > enc.bufsz，max_output > GZ_DECODE_LIMIT_MAX）
+@retval JBXL_NODATA             @b state 入力データが空（enc.vldsz == 0）
+@retval JBXL_TOOLS_BUFSZ_ERROR  @b state 解凍データが max_output を超える
+@retval JBXL_INCOMPLETE         @b state 圧縮データが途中で切れている
+@retval JBXL_ERROR              @b state 圧縮データが壊れている（zlib のデータエラー，辞書が必要，余分なデータ，解凍が進まない等）
+@retval JBXL_MALLOC_ERROR       @b state メモリの確保に失敗した
+*/
+Buffer  gz_decode_data_limit(Buffer enc, size_t max_output)
+{
+    Buffer result = init_Buffer();
+    if (enc.buf==NULL || enc.vldsz<0 || enc.bufsz<0 || enc.vldsz>enc.bufsz || max_output>GZ_DECODE_LIMIT_MAX) {
+        result.state = JBXL_ARGS_ERROR;
+        return result;
+    }
+    if (enc.vldsz==0) {
+        result.state = JBXL_NODATA;
+        return result;
+    }
+
+    z_stream stream;
+    memset(&stream, 0, sizeof(stream));
+    int status = inflateInit2(&stream, 47);
+    if (status!=Z_OK) {
+        result.state = (status==Z_MEM_ERROR) ? JBXL_MALLOC_ERROR : JBXL_ERROR;
+        return result;
+    }
+
+    unsigned char  chunk[BUFSZ];
+    unsigned char* out = NULL;      // 解凍データ（out[cap] まで確保する）
+    size_t cap   = 0;
+    size_t len   = 0;
+    int    state = JBXL_NORMAL;
+
+    stream.next_in  = enc.buf;
+    stream.avail_in = (uInt)enc.vldsz;          // 0 < vldsz <= INT_MAX
+    while (1) {
+        size_t remain = max_output - len;       // len <= max_output
+        size_t room = sizeof(chunk);
+        if (room>remain) room = remain + 1;     // 上限を 1バイトでも超えれば検出できる大きさ（>= 1）
+        stream.next_out  = chunk;
+        stream.avail_out = (uInt)room;
+        uInt avail_in = stream.avail_in;
+
+        status = inflate(&stream, Z_NO_FLUSH);
+        size_t produced = room - (size_t)stream.avail_out;
+        if (produced>remain) {                  // 追加する前に検査する
+            state = JBXL_TOOLS_BUFSZ_ERROR;
+            break;
+        }
+        if (produced>0) {
+            if (produced>cap-len) {             // 領域の拡張（max_output を超えない）
+                size_t need = len + produced;   // <= max_output
+                size_t ncap = (cap<BUFSZ) ? BUFSZ : cap;
+                if (ncap<=max_output/2) ncap *= 2;
+                else ncap = max_output;
+                if (ncap<need) ncap = need;
+                unsigned char* tmp = (unsigned char*)realloc(out, ncap + 1);
+                if (tmp==NULL) {
+                    state = JBXL_MALLOC_ERROR;
+                    break;
+                }
+                out = tmp;
+                cap = ncap;
+            }
+            memcpy(out + len, chunk, produced);
+            len += produced;
+        }
+
+        if (status==Z_STREAM_END) {
+            if (stream.avail_in==0) break;      // 正常終了
+            if (inflateReset(&stream)!=Z_OK) {  // 次の圧縮メンバ
+                state = JBXL_ERROR;
+                break;
+            }
+            continue;
+        }
+        if (status==Z_OK) {
+            if (produced==0 && stream.avail_in==avail_in) {     // 解凍が進まない（通常は起こらない）
+                state = JBXL_ERROR;
+                break;
+            }
+            continue;
+        }
+        if (status==Z_BUF_ERROR) state = (stream.avail_in==0) ? JBXL_INCOMPLETE : JBXL_ERROR;
+        else if (status==Z_MEM_ERROR) state = JBXL_MALLOC_ERROR;
+        else state = JBXL_ERROR;                // Z_DATA_ERROR, Z_NEED_DICT, Z_STREAM_ERROR
+        break;
+    }
+    inflateEnd(&stream);
+
+    if (state!=JBXL_NORMAL) {
+        if (out!=NULL) free(out);
+        result.state = state;
+        return result;
+    }
+    if (out==NULL) {                            // 解凍データが空
+        result = make_Buffer(0);
+        if (result.buf==NULL) {
+            result = init_Buffer();
+            result.state = JBXL_MALLOC_ERROR;
+        }
+        return result;
+    }
+    out[len] = '\0';
+    result.buf   = out;
+    result.bufsz = (int)cap;                    // cap <= max_output <= GZ_DECODE_LIMIT_MAX
+    result.vldsz = (int)len;
+    result.state = JBXL_NORMAL;
+    return result;
+}
+
+
+/**
 deflateデータを gzipのデータ構造に変換する．
 
 zlibの関数群は deflateを自動判別するようなので，zlibの関数を直接使用する場合はこの関数は必要ない．@n

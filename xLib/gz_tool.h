@@ -11,6 +11,8 @@
 //#include "buffer.h"
 #include "xtools.h"
 
+#include <limits.h>
+#include <stddef.h>
 #include <zlib.h>
 
 /*
@@ -26,9 +28,13 @@
 #define  GZIP_DEFLATE_ID1   0x78
 #define  GZIP_DEFLATE_ID2   0xda
 
+// gz_decode_data_limit() で指定できる解凍後の最大サイズ（max_output）の上限．Buffer の int で表現できる大きさ．
+#define  GZ_DECODE_LIMIT_MAX  ((size_t)(INT_MAX - 16))
+
 
 // gzipデータ
 Buffer  gz_decode_data(Buffer enc);                             ///< 圧縮データ encを解凍する．
+Buffer  gz_decode_data_limit(Buffer enc, size_t max_output);    ///< 圧縮データ encを解凍後の最大サイズ max_output以下で解凍する．
 void    deflate2gzip(Buffer* def);                              ///< deflateデータを gzipのデータ構造に変換する．
 
 

@@ -506,13 +506,27 @@ outputFile() はファイルを出力しない．
 @param  shelldata    SHELLデータ．複数の FACETを含む．
 @param  collider     コライダーのサポート
 @param  skin_joint   ジョイントデータ．デフォルトは NULL
-@param  joints_connection  ジョイントの連結情報．デフォルトは NULL
+@param  joints_connection  ジョイントの連結情報．デフォルトは NULL．skin_joint が NULL でなければ所有権はこのオブジェクトに移る
+                           (SHELL を追加しない場合も，このオブジェクトの joints_list 以外は解放する)．skin_joint は解放しない．
+                           既に所有している joints_list 自体を渡した場合は，そのまま使う (解放しない)．
 */
 void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData* skin_joint, tList* joints_connection)
 {
-    if (shelldata==NULL) return;
+    // SHELL を追加しない場合も，所有権を渡されたジョイントの連結情報は解放する（facet==NULL の場合と同じ）．
+    if (shelldata==NULL) {
+        if (skin_joint!=NULL && joints_connection!=NULL && joints_connection!=this->joints_list) del_tList(&joints_connection);
+        return;
+    }
     if (this->data_error) {
         PRINT_MESG("GLTFData::addShell: ERROR: an error has already occurred. the shell is skipped.\n");
+        if (skin_joint!=NULL && joints_connection!=NULL && joints_connection!=this->joints_list) del_tList(&joints_connection);
+        return;
+    }
+    // 形状（FACET）の無い SHELL は追加しない．ノードだけを追加すると，存在しないメッシュを参照する glTF になる（G-02）．
+    // ジョイントの連結情報は，追加する場合はこのオブジェクトが所有するので，追加しない場合はここで解放する．
+    if (shelldata->facet==NULL) {
+        PRINT_MESG("GLTFData::addShell: WARNING: the shell has no facet (no geometry). the shell is skipped.\n");
+        if (skin_joint!=NULL && joints_connection!=NULL && joints_connection!=this->joints_list) del_tList(&joints_connection);
         return;
     }
 
@@ -534,7 +548,9 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
             if (this->joints_list==NULL) {
                 this->joints_list = joints_connection;
             }
-            else {
+            // 既に所有しているリスト (this->joints_list) 自体が渡された場合は，解放も置換もしない (H-01a)．
+            // 異なる新しいリストの場合だけ，前のリストを解放して置き換える．
+            else if (joints_connection!=this->joints_list) {
                 if (this->joints_list!=NULL) del_tList(&this->joints_list);
                 this->joints_list = NULL;
                 if (this->has_joints) {
@@ -2540,6 +2556,17 @@ void  GLTFData::outputFile(const char* fname, const char* out_dirn, const char* 
         PRINT_MESG("GLTFData::outputFile: ERROR: data error has occurred. file is not output.\n");
         return;
     }
+    // 形状の無いデータ（SHELL が無い，又は BIN データが空）は出力しない（G-02．以前は存在しないメッシュを参照し，
+    // byteLength の不正な glTF を出力していた）．BIN データの大きさがあるのに領域が無い場合はエラーにする．
+    if (this->shell_no==0 || this->bin_buffer.vldsz<=0) {
+        PRINT_MESG("GLTFData::outputFile: WARNING: no geometry data. file is not output. (%s)\n", fname!=NULL ? fname : "");
+        return;
+    }
+    if (this->bin_buffer.buf==NULL) {
+        PRINT_MESG("GLTFData::outputFile: ERROR: binary data is lost. file is not output. (%s)\n", fname!=NULL ? fname : "");
+        this->data_error = true;
+        return;
+    }
 
     char* packname = pack_head_tail_char(get_file_name(fname), ' ');
     Buffer file_name = make_Buffer_bystr(packname);
@@ -2604,17 +2631,23 @@ void  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_
     FILE* fp = fopen((char*)out_path.buf, "w");
     if (fp!=NULL) {
         print_json(fp, this->json_data, JSON_INDENT_FORMAT);
-        fclose(fp);
+        bool werr = (ferror(fp)!=0);
+        if (fclose(fp)!=0) werr = true;
+        if (werr) PRINT_MESG("GLTFData::output_gltf: ERROR: Json file write Error! (%s)\n", (char*)out_path.buf);
     }
     else {
         PRINT_MESG("GLTFData::output_gltf: ERROR: Json file open Error! (%s)\n", (char*)out_path.buf);
     }
 
-    // output binary data
+    // output binary data（outputFile() で bin_buffer が空でないことを確認している）
     fp = fopen((char*)bin_path.buf, "wb");
     if (fp!=NULL) {
-        fwrite((void*)(this->bin_buffer.buf), this->bin_buffer.vldsz, 1, fp);
-        fclose(fp);
+        bool wok = true;
+        if (this->bin_buffer.buf!=NULL && this->bin_buffer.vldsz>0) {
+            wok = (fwrite((void*)(this->bin_buffer.buf), (size_t)this->bin_buffer.vldsz, 1, fp)==1);
+        }
+        if (fclose(fp)!=0) wok = false;
+        if (!wok) PRINT_MESG("GLTFData::output_gltf: ERROR: Binary file write Error! (%s)\n", (char*)bin_path.buf);
     }
     else {
         PRINT_MESG("GLTFData::output_gltf: ERROR: Binary file open Error! (%s)\n", (char*)bin_path.buf);
@@ -2744,9 +2777,9 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
         fwrite((void*)(&json_chunk), sizeof(uDWord)*2, 1, fp);
         fwrite((void*)(json_chunk.data), json_out.vldsz, 1, fp);
         for (uDWord i=0; i<json_chunk.pad; i++) fwrite((void*)" ", 1, 1, fp);
-        // Bin
+        // Bin（outputFile() で bin_buffer が空でないことを確認している．空の場合は書かない）
         fwrite((void*)(&bin_chunk), sizeof(uDWord)*2, 1, fp);
-        fwrite((void*)(bin_chunk.data), bin_buffer.vldsz, 1, fp);
+        if (bin_chunk.data!=NULL && bin_buffer.vldsz>0) fwrite((void*)(bin_chunk.data), (size_t)bin_buffer.vldsz, 1, fp);
         for (uDWord i=0; i<bin_chunk.pad; i++) fwrite((void*)"\0", 1, 1, fp);
         // Texrure
         glbTextureInfo* tex_info = texture_info;
@@ -2776,7 +2809,9 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
             for (uDWord i=0; i<tex_info->pad; i++) fwrite((void*)"\0", 1, 1, fp);
             tex_info = tex_info->next;
         }
-        fclose(fp);
+        bool werr = (ferror(fp)!=0);
+        if (fclose(fp)!=0) werr = true;
+        if (werr) PRINT_MESG("GLTFData::output_glb: ERROR: GLB file write Error! (%s)\n",  (char*)out_path.buf);
     }
     else {
         PRINT_MESG("GLTFData::output_glb: ERROR: GLB file open Error! (%s)\n",  (char*)out_path.buf);

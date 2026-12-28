@@ -6,6 +6,28 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v1.11.x
+	C++Lib/MeshLib/GLTFDataTool.cpp
+		GLTFData::addShell() で，FACET の無い SHELL を追加しない (存在しないメッシュを参照するノードを作っていた)．
+		outputFile() で，形状の無いデータ (SHELL が無い，又は BIN データが空) は出力しない (byteLength が 4294967295 の glTF と空の BIN を出力し，fwrite() に NULL を渡していた)．
+		BIN データの大きさがあるのに領域が無い場合はエラーにする．glTF/BIN/GLB ファイルの書き込みエラーを報告する．2026/12/28
+		addShell() で，既にエラーが発生している場合 (data_error) と SHELL が NULL の場合に，所有権を渡されたジョイントの連結情報 (joints_connection) を解放していなかったのを修正
+		(メモリリーク．FACET の無い SHELL の場合と同じく，このオブジェクトの joints_list 以外を解放する)．2026/12/28
+		addShell() で，既に所有しているジョイントの連結情報 (joints_list) 自体を有効な SHELL と共に渡すと，解放してから同じポインタを保持していたのを修正
+		(解放後の使用．同じリストの場合は解放も置換もせずにそのまま使う．異なる新しいリストの場合は従来どおり置き換える)．2026/12/28
+	C++Lib/MeshLib/FBXDataTool.cpp
+		FBXData::addShell() で，既に所有しているジョイントのリスト (joints_list) 自体が渡されると解放していたのを修正 (最初のリストを保持し，その後の異なるリストだけを解放する)．
+		SHELL が NULL の場合に，所有権を渡されたリストを解放していなかったのを修正 (メモリリーク．joints_list 以外を解放する)．FBX の出力の機能は変更していない．2026/12/28
+	xLib/llsd_tool.c
+		llsd_bin_main_parse() で，長さ 0 の binary を確保の失敗として扱い解析を止めていたのを修正 (正当な空の値として，内容が空文字列の binary にする)．2026/12/28
+	Lib/txml.c, Lib/ttree.c
+		_find_match_xml_endlist_rcsv(), _find_match_tTree_endlist_rcsv() で，同じ名前のノードが入れ子になっていると，一致した枝を繰り返し返して検索が終了しない (無限ループ)，
+		又は同じ結果を重複して返す場合があったのを修正 (一致した場合は同じ階層で続けて探し，下の階層はその階層の検索の後に探す)．
+		find_match_xml_endlist(), find_match_tTree_endlist() は，検索結果が無い場合も検索用の印 (TREE_ALREADY_FOUND_NODE) を消去する (次の検索で一致を見落とさない)．
+		正当な検索の順序，入れ子の検索の機能，API は変更していない．2026/12/28
+	xLib/gz_tool.c, gz_tool.h
+		解凍後の最大サイズを指定できる gz_decode_data_limit(Buffer enc, size_t max_output) を追加 (上限 GZ_DECODE_LIMIT_MAX)．
+		最大サイズを越える場合，データが途中で切れている又は壊れている場合，確保に失敗した場合等は，buf が NULL で state に負の値 (JBXL_TOOLS_BUFSZ_ERROR 等) の Buffer を返す．
+		従来の解凍の API (gz_decode_data() 等) は変更していない．2026/12/27
 	C++Lib/MeshLib/OBJDataTool.cpp
 		OBJFacetMtlNode::init() で，仮想関数を持つ material_param を memset() で 0 にして vptr を壊していたのを修正 (MaterialParam::init() で初期化する)．2026/12/27
 	C++Lib/BREPLib/TriBrep.cpp

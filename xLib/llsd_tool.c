@@ -442,11 +442,19 @@ tXML*  llsd_bin_main_parse(tXML* xml, uByte* ptr, int sz)
             if (xml==NULL) goto allocation_failed;
             Buffer bin = llsd_bin_get_bin(&ptr);
             if (bin.buf==NULL) goto allocation_failed;
-            Buffer b64 = encode_base64_Buffer(bin);
-            free_Buffer(&bin);
-            if (b64.buf==NULL) goto allocation_failed;
-            xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, (char*)b64.buf, NULL, NULL, 0);
-            free_Buffer(&b64);
+            if (bin.vldsz==0) {
+                // 長さ 0 の binary は正当な空の値．内容は空文字列にする（長さ 0 の string と同じ形）．
+                // encode_base64_Buffer() は長さ 0 で空の Buffer（buf==NULL）を返すので，確保の失敗と区別してここで処理する．
+                free_Buffer(&bin);
+                xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, "", NULL, NULL, 0);
+            }
+            else {
+                Buffer b64 = encode_base64_Buffer(bin);
+                free_Buffer(&bin);
+                if (b64.buf==NULL) goto allocation_failed;
+                xml = add_tTree_node_bystr(xml, XML_CONTENT_NODE, 0, (char*)b64.buf, NULL, NULL, 0);
+                free_Buffer(&b64);
+            }
             if (xml==NULL) goto allocation_failed;
             xml->state = JBXL_XML_NODE_CLOSED;
             xml = xml->prev;
