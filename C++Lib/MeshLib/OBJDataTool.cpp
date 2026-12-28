@@ -6,6 +6,8 @@
 
 #include  "OBJDataTool.h"
 
+#include  <cmath>
+
 
 using namespace jbxl;
 
@@ -184,15 +186,28 @@ Vector<double>  OBJData::execAffineTrans(void)
     }
 
     while (obj!=NULL) {
-        if (obj->affineTrans!=NULL) {
-            OBJFacetGeoNode* facet = obj->geo_node;
-            while(facet!=NULL) {
-                for (int i=0; i<facet->num_vertex; i++) {
-                    facet->vv[i] = obj->affineTrans->execTrans(facet->vv[i]) - center;  // 頂点座標
-                    facet->vn[i] = obj->affineTrans->execRotation(facet->vn[i]);        // 法線ベクトル
+        AffineTrans<double>* affine = obj->affineTrans;
+        Vector<double> scale(1.0, 1.0, 1.0);
+        if (affine!=NULL) scale = affine->getScale();
+        OBJFacetGeoNode* facet = obj->geo_node;
+        while(facet!=NULL) {
+            for (int i=0; i<facet->num_vertex; i++) {
+                if (affine!=NULL) {
+                    facet->vv[i] = affine->execTrans(facet->vv[i]);                     // 頂点座標
+                    // 法線ベクトル．拡大縮小の逆数を掛けてから回転し，正規化する（拡大縮小が等方でない場合も面に垂直になる．
+                    // 以前は回転だけだったので，拡大縮小が等方でない SHELL の法線が傾いていた）
+                    Vector<double> vn = facet->vn[i];
+                    if (scale.x!=0.0) vn.x /= scale.x;
+                    if (scale.y!=0.0) vn.y /= scale.y;
+                    if (scale.z!=0.0) vn.z /= scale.z;
+                    vn = affine->execRotation(vn);
+                    double len = sqrt(vn.x*vn.x + vn.y*vn.y + vn.z*vn.z);
+                    if (std::isfinite(len) && len>Zero_Eps) facet->vn[i] = vn/len;
+                    else                                    facet->vn[i] = affine->execRotation(facet->vn[i]);
                 }
-                facet = facet->next;
+                facet->vv[i] = facet->vv[i] - center;      // 変換の無い SHELL も中心を原点に戻す
             }
+            facet = facet->next;
         }
         obj = obj->next;
     }

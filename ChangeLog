@@ -6,6 +6,12 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v1.11.x
+	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h
+		FBX 7.4 のバイナリ形式のファイルの出力を実装 (FBX SDK は使用しない)．形状 (頂点，法線，UV，三角形)，マテリアル (拡散色，不透明度，発光色)，拡散テクスチャ (外部ファイルの参照) を出力する．
+		エンジン毎に OBJData と同じ座標変換を行い，GlobalSettings に軸と単位を設定する．形状の無いデータは出力しない．ジョイント (スキン) は未対応．2026/12/28
+	C++Lib/MeshLib/OBJDataTool.cpp
+		execAffineTrans() で，拡大縮小が等方でない SHELL の法線を回転だけで変換していたのを修正 (拡大縮小の逆数を掛けてから回転し，正規化する)．
+		変換の無い SHELL も no_offset の中心を原点に戻す．2026/12/28
 	C++Lib/MeshLib/GLTFDataTool.cpp
 		GLTFData::addShell() で，FACET の無い SHELL を追加しない (存在しないメッシュを参照するノードを作っていた)．
 		outputFile() で，形状の無いデータ (SHELL が無い，又は BIN データが空) は出力しない (byteLength が 4294967295 の glTF と空の BIN を出力し，fwrite() に NULL を渡していた)．
