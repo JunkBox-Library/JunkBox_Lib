@@ -5,7 +5,7 @@
   glTF/glb ファイル用ツール
 
   JBXL glTF/glb Tool Library (C) 2024 v1.0 by Fumi.Iseki and Austin Tate
-  v1.2.0
+  v1.3.0
 */
 
 #include  "tools++.h"
@@ -182,7 +182,7 @@ public:
 struct  GLTFSkeletonJoint
 {
     std::string name;           ///< ジョイントの名前．joints_list と同じく " が付く．例："\"mPelvis\""
-    std::string parent;         ///< テンプレートでの親ジョイントの名前．分からない場合は空
+    std::string parent;         ///< 統合した階層での親ジョイントの名前 (registerSkinJoints())．分からない場合は空
     double      mtx[4][4];      ///< バインド時のジョイントの行列（Armature 空間）
     double      inv[4][4];      ///< mtx の逆行列
     int         node;           ///< ノード番号．closeSolid() で決まる
@@ -192,13 +192,28 @@ struct  GLTFSkeletonJoint
 /**
  glTF のスケルトン．
  同じ骨格にリグされた SHELL は，ジョイントを名前で統合して同じスケルトンを使う（バインド空間の単位や向きが違っても良い）．
- 共通するジョイントが無い SHELL と，共通するジョイントのバインド時の行列が整合しない SHELL は別のスケルトンを使う．詳細は GLTFData::registerSkinJoints() を参照．
+ 共通するジョイントが無い SHELL と，共通するジョイントのバインド時の行列や階層が整合しない SHELL は別のスケルトンを使う．詳細は GLTFData::registerSkinJoints() を参照．
 */
 struct  GLTFSkeleton
 {
     double      armature[4][4];         ///< Armature ノードの行列（Root 空間）
     double      inv_armature[4][4];     ///< armature の逆行列
     std::vector<GLTFSkeletonJoint> joints;
+    std::vector<std::vector<int> > view_joints;     ///< このスケルトンを使う SHELL 毎の，SHELL のジョイントのスケルトン内のインデックス
+    std::vector<std::vector<int> > view_parents;    ///< 同じく，SHELL での親のスケルトン内のインデックス (無い場合は -1)．階層の統合に使う
+    int         tmpl;                   ///< 正規の階層 (GLTFData::joints_templates のインデックス)．不明な場合は -1
+
+    GLTFSkeleton(void) { tmpl = -1; for (int i=0; i<4; i++) for (int j=0; j<4; j++) armature[i][j] = inv_armature[i][j] = (i==j) ? 1.0 : 0.0;}
+};
+
+
+/**
+ 正規のジョイントの階層（間引く前のジョイントのテンプレートの木）．GLTFData::setJointsHierarchy() で設定する (FBXJointsTemplate と同じ)．
+*/
+struct  GLTFJointsTemplate
+{
+    std::vector<std::string> names; ///< ジョイントの名前（joints_list と同じく " が付く）
+    std::vector<int>         parent;///< 親のインデックス．根は -1
 };
 
 
@@ -294,6 +309,8 @@ public:
     bool    data_error;         ///< addShell() 等でデータの不整合 (ジョイント数や順序，サイズ) や確保失敗を検出した．outputFile() は出力しない．init() で false に戻る
 
     std::vector<GLTFSkeleton>   skeletons;      ///< スケルトン．closeSolid() でノードを出力する
+    std::vector<GLTFJointsTemplate> joints_templates;   ///< setJointsHierarchy() で設定された正規の階層
+    int     joints_template_no;                 ///< 以後の addShell() で使う joints_templates のインデックス．不明な場合は -1
     std::vector<GLTFSkinJoints> skin_joints;    ///< 各 skin とスケルトンの対応
     GLTFSkinJoints              shell_skin;     ///< addShell() 中の SHELL のスケルトンとの対応．addSkins() で skin_joints に追加される
 
@@ -314,6 +331,7 @@ public:
 
     void    addScenes(void);
     void    addRootNode(AffineTrans<double>* affine);
+    bool    setJointsHierarchy(tList* hierarchy);
     bool    registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double>* affine);
     void    addSkeletonNodes(void);
     void    addNodes(AffineTrans<double>* affine);
@@ -351,9 +369,9 @@ public:
     void    createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>* ue_trans=NULL);
 
     // output
-    void    outputFile (const char* fn, const char* out_dirn, const char* tex_dirn, const char* bin_dirn);
-    void    output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
-    void    output_glb (char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
+    bool    outputFile (const char* fn, const char* out_dirn, const char* tex_dirn, const char* bin_dirn);    ///< 失敗した場合は false
+    bool    output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
+    bool    output_glb (char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
     void    convertJson_TexturePath(char* tex_dirn);
 
     gltfFacetMinMax getFacetMinMax(MeshFacetNode* facet);
@@ -362,6 +380,12 @@ public:
     uDWord  convertJson_gltf2glb(glbTextureInfo* tex_info);
     glbTextureInfo*  getGLBTextureInfo(const char* tex_dirn);
     void    freeGLBTextureInfo(glbTextureInfo* tex_info);
+
+private:
+    // スケルトンの統合 (registerSkinJoints() の内部処理)．登録の途中の状態 (shell_skin 等) に依存するので外部からは呼ばない
+    bool    mergeSkeletons(int a, int b);
+    // SHELL の頂点，法線，UV が float で出力できる (有限で FLT_MAX 以下) か
+    bool    checkShellFloat(MeshFacetNode* facet);
 };
 
 

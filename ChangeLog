@@ -6,6 +6,83 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v1.11.x
+	C++Lib/BasicLib/tools++.cpp, tools++.h (第45回)
+		SafeOutputFile: link() が使えないファイルシステムでの新規の確定を，存在の確認と rename() の組み合わせ (その間に他の出力が
+		確定したファイルを上書きする) から，Linux の renameat2(RENAME_NOREPLACE) に変える．置き換えないことを保証する方法が無い場合
+		(古いカーネル，対応しないファイルシステム，Linux 以外の POSIX) は失敗する (新規の出力はできない)．既存のファイルの置き換えは
+		従来どおり rename() (Windows は MoveFileExA(MOVEFILE_REPLACE_EXISTING))．2026/12/29
+	C++Lib/BREPLib/BrepLib.cpp, BrepLib.h (第45回)
+		BrepSolidList::outputFile(): getMerge() で面を作り直す前に，全ての面の頂点の座標と法線が有限であることを調べる (作り直しで
+		有限でない面が落ちて成功していた)．有限でない値があれば false で何も出力しない．v2.2.0．2026/12/29
+	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h (第45回)
+		書き込みが許可されていない既存の FBX ファイル (POSIX は access(W_OK)，Windows は読み取り専用の属性) は，他の形式と同じく
+		置き換えない．FBX の第2段階 (ジョイントとスキン) の版 v1.2.0．2026/12/29
+	C++Lib/MeshLib/OBJDataTool.h, GLTFDataTool.h (第45回)
+		第2段階 (第40回から第45回) の修正の版: OBJDataTool v1.2.0，GLTFDataTool v1.3.0．2026/12/29
+	C++Lib/BasicLib/tools++.cpp, tools++.h (第44回)
+		SafeOutputFile: 新規の場合も同じディレクトリに排他的に作成した一時ファイルに書いて確定する．失敗や破棄では自分の一時ファイル
+		だけを削除し，出力先のパスは削除しない (他の出力が確定したファイルを消さない)．新規の確定は link() (Windows は置き換えない
+		MoveFileExA()) で行い，他の出力が先に確定していた場合は競合として失敗する．通常のファイルとシンボリックリンク (リンク自体) 以外の
+		出力先 (FIFO，ソケット，デバイス等) は置き換えない (確定の直前にも調べる)．新規の許可属性は 0666 で作成 (umask に従う)．
+		POSIX ではディレクトリの区切りは '/' だけ．2026/12/29
+	C++Lib/MeshLib/MeshFacetNode.cpp (第44回)
+		FillEmptyWeights() の最近傍の距離を縮尺しない元の座標で比べる (全体の縮尺で微小な座標が 0 になる問題の修正)．距離の二乗が
+		アンダーフロー又はオーバーフローする場合は仮数 [1,2) と指数で比べる (隣り合う指数の比較の誤りの修正)．探索の打ち切りの判定に
+		添字の丸めの余裕を入れる．2026/12/29
+	C++Lib/MeshLib/OBJDataTool.cpp, C++Lib/BREPLib/STL.cpp, BrepLib.cpp (第44回)
+		OBJ/MTL と STL (ASCII，Binary) に有限でない値 (NaN，Inf) を書かない (false，-1)．UE 用の OBJ の頂点 (100 倍) も調べる．
+		ASCII STL の有限の値は従来どおり書く．2026/12/29
+	C++Lib/MeshLib/FBXDataTool.cpp (第44回)
+		出力先がディレクトリ，FIFO，ソケット，デバイス等の場合は置き換えない (確定の直前にも調べる)．POSIX ではディレクトリの区切りは '/' だけ．2026/12/29
+	C++Lib/BasicLib/tools++.cpp, tools++.h (第43回)
+		SafeOutputFile を追加: 出力ファイルを新規なら排他的に作成し，既存なら同じディレクトリの一時ファイルに書いてから置き換える．
+		fflush()，ferror()，fclose() と置き換えを確認し，失敗した場合は自分で作ったファイルだけを削除する (FBX と同じ方式)．
+		従来の fopen() が失敗する既存のパス (ディレクトリ，書き込みが許可されていないファイル) は置き換えない．2026/12/29
+	C++Lib/MeshLib/ColladaTool.cpp, ColladaTool.h, OBJDataTool.cpp, OBJDataTool.h, GLTFDataTool.cpp, GLTFDataTool.h (第43回)
+		outputFile() (DAE，OBJ/MTL，glTF/BIN，GLB) が bool を返す (true: 成功又は出力対象が無い．false: 失敗)．SafeOutputFile で書き，
+		書き込みの失敗や事前のエラー (xml_error，data_error) では既存のファイルを壊さず，途中までのファイルを残さない．
+		複数のファイルは全てを書き終えてから確定する (複数のファイルの置き換えは原子的ではない)．GLB の画像が読めない場合はエラー．
+		DAE に有限でない値を書かない (xml_error)．mPelvis の位置合わせの行列が特異又は有限でない場合も xml_error．
+		glTF: mergeSkeletons() を private にし，追加するジョイントの大域変換が float の範囲外の場合は統合しない．
+		ノードの行列，頂点，法線，UV が float の範囲外の場合は data_error．2026/12/29
+	C++Lib/BREPLib/BrepLib.cpp, BrepLib.h, STL.cpp (第43回)
+		BrepSolidList::outputFile() が bool を返す．writeSTLFileA/B() を SafeOutputFile で書く (戻り値は従来どおり面数，失敗は負)．
+		Binary STL で float の範囲外の有限の値は書かない (-1)．2026/12/29
+	C++Lib/MeshLib/MeshFacetNode.cpp, MeshFacetNode.h (第43回)
+		FillEmptyWeights() を FindEmptyWeightSources() と CopyEmptyWeights() に分ける (API は変更しない)．格子の添字を浮動小数点のまま
+		制限してから整数にする (範囲外のキャストの未定義動作の修正)．座標を 2 のべき乗で縮尺し，距離の二乗のアンダーフローと
+		オーバーフローでも最も近い頂点を選ぶ．有限でない座標は -1．2026/12/29
+	C++Lib/MeshLib/FBXDataTool.cpp (第43回)
+		重みの補完の前に，補完後の実際の重みの総数 (補完元の影響の数の合計) を上限 (_fbx_limit) と比べ，複製の前にエラーにする．2026/12/29
+	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h (第42回)
+		setJointsHierarchy() を追加: 間引く前の正規のジョイントの階層を設定すると，途中のジョイントを省略した SHELL も正しい親で統合する．
+		正規の階層が不明な場合は，全ての SHELL の親子の関係を推移的に辿って統合する．後から登録した SHELL が別々のスケルトンの
+		橋渡しになる場合は，共有と同じ条件 (バインド行列と階層の整合) でスケルトンを統合する．登録と統合の途中の例外では元に戻す．
+		重みの作業領域を有効な影響だけの (c, w) の組の並びにし，確保の前に無効な重みだけの SHELL を判定する．出力する重みの数の
+		下限を事前に検査する．出力時に Armature とジョイントの TRS の有限性を検査する．_fbx_mtx_inv() で入力と演算の途中の
+		有限性を検査する (途中で桁あふれした誤った逆行列を返さない．失敗時は結果を変更しない)．2026/12/29
+	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h (第42回)
+		_inv_matrix4() で入力，演算の途中，結果の有限性を検査する．行列の比較で NaN を一致としない．IBM，Armature，ジョイントの
+		TRS，Root の行列が有限で float の範囲にない場合は data_error にする．setJointsHierarchy()，mergeSkeletons() を追加
+		(FBX と同じ方法の骨格の統合)．registerSkinJoints() の確保の失敗を data_error にする．2026/12/29
+	C++Lib/MeshLib/MeshFacetNode.cpp (第42回)
+		FillEmptyWeights(): 頂点の数が int の範囲を超える場合は -1 を返す (格子の要素と補完した数の桁あふれの防止)．2026/12/29
+	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h (第41回)
+		スケルトンを共有する場合も bind_shape，skin，ジョイントの行列が有限で正則なことを検査する．不正な SHELL は静的に出力する．
+		スケルトンの共有に階層の整合を条件に加え，SHELL 毎の階層を一つの木に統合する（途中のジョイントを省略した SHELL は
+		テンプレートの親に統合し，矛盾する場合は別スケルトン．登録の順番によらない）．出力時の循環は黙って切り離さずエラーにする．
+		重みは FBX 用の作業領域で選別（正の値と SHELL のジョイントの添字だけ）してから補完し，元の重みを変更しない．
+		有効な重みの無い頂点が残る SHELL は静的に出力する．出力時に全頂点の重みの正規化を検査する．2026/12/29
+	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h (第41回)
+		registerSkinJoints(): bind_shape の検査をスケルトンの共有時にも行う．共有に階層の整合を条件に加え，FBX と同じ方法で
+		階層を統合する（GLTFSkeleton に view_joints, view_parents を追加）．エラー時の扱い（data_error）は従来どおり．2026/12/29
+	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h (第40回)
+		リグ付きメッシュのスケルトンとスキンを出力する (joints_data と joints_template を指定した addShell())．FBX SDK は使用しない．アニメーションは出力しない．
+		スケルトンは Armature (Null) の下の LimbNode の Model と NodeAttribute，スキンは Deformer の Skin と Cluster (Indexes, Weights, Transform, TransformLink)，BindPose．
+		スケルトンの統合 (バインド空間の違う SHELL の共有) と rez された形状の歪みの補正は GLTFDataTool と同じ方法．頂点は Armature * X * bind_shape で焼き込み，
+		TransformLink は出力した TRS から作った実際の大域変換，Transform はその逆行列 (メッシュの Model は単位変換)．重みは正規化し，重みの無い頂点は FillEmptyWeights() で補う．
+		スキンのデータが不正な場合や重みを持つ頂点が無い場合は，警告を表示して静的な SHELL として出力する．joints_template は addShell() の中で解放する．
+		スキンの無いデータの出力は変更しない．2026/12/29
 	C++Lib/MeshLib/FBXDataTool.cpp (第38回，第39回)
 		outputFile() で umask() を変更しない．一時ファイルは create_temp_file() で作り (POSIX では 0600．書き込み中に他のユーザーは読み書きできない)，新規の FBX は 0600 (umask でさらに制限され得る) のまま確定する．
 		既存の通常のファイル (lstat()) を置き換える場合は，書き込みの後，置き換える直前に fchmod() でその許可属性 (下位 9 ビット) を設定する．設定に失敗した場合は置き換えない (ERR_RENAME)．
@@ -38,7 +115,7 @@ working now ..... v1.11.x
 		COLLADA_STR_AUTHOR の年を 2014-2026 にする．2026/12/28
 	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h
 		FBX 7.4 のバイナリ形式のファイルの出力を実装 (FBX SDK は使用しない)．形状 (頂点，法線，UV，三角形)，マテリアル (拡散色，不透明度，発光色)，拡散テクスチャ (外部ファイルの参照) を出力する．
-		エンジン毎に OBJData と同じ座標変換を行い，GlobalSettings に軸と単位を設定する．形状の無いデータは出力しない．ジョイント (スキン) は未対応．2026/12/28
+		エンジン毎に OBJData と同じ座標変換を行い，GlobalSettings に軸と単位を設定する．形状の無いデータは出力しない．ジョイント (スキン) は未対応 (第1段階．第2段階 (第40回以降) で対応した)．2026/12/28
 	C++Lib/MeshLib/OBJDataTool.cpp
 		execAffineTrans() で，拡大縮小が等方でない SHELL の法線を回転だけで変換していたのを修正 (拡大縮小の逆数を掛けてから回転し，正規化する)．
 		変換の無い SHELL も no_offset の中心を原点に戻す．2026/12/28

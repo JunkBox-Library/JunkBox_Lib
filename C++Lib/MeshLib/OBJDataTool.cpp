@@ -6,6 +6,7 @@
 
 #include  "OBJDataTool.h"
 
+#include  <cfloat>
 #include  <cmath>
 
 
@@ -284,40 +285,152 @@ Vector<double>  OBJData::execAffineTrans(void)
 }
 
 
-//void  OBJData::outputFile(const char* fname, const char* out_dirn, const char* ptm_dirn, const char* tex_dirn, const char* mtl_dirn)
-void  OBJData::outputFile(const char* fname, const char* out_dirn, const char* tex_dirn, const char* mtl_dirn)
+// 全てのファイルを確定する．途中で失敗した場合は false（先に確定したファイルは元に戻らない）
+static bool  _obj_commit_files(std::list<SafeOutputFile>& files)
 {
+    for (std::list<SafeOutputFile>::iterator it=files.begin(); it!=files.end(); it++) {
+        if (!it->commit()) {
+            PRINT_MESG("OBJData: ERROR: failed to replace the file %s\n", it->get_path());
+            return false;
+        }
+    }
+    return true;
+}
+
+
+// 出力できる値か．NaN と Inf は正常なメッシュとして扱えないので出力しない．有限で FLT_MAX を超える値の float への
+// キャストは未定義動作になるので出力しない
+static bool  _obj_float(double v)
+{
+    return std::isfinite(v) && fabs(v)<=(double)FLT_MAX;
+}
+
+
+// UE 用の頂点の座標 (float にしてから 100 倍して出力する) が有限か．_obj_float() を満たす値について調べる
+static bool  _obj_float_ue(double v)
+{
+    return std::isfinite((float)v*100.f);
+}
+
+
+//void  OBJData::outputFile(const char* fname, const char* out_dirn, const char* ptm_dirn, const char* tex_dirn, const char* mtl_dirn)
+/**
+bool  OBJData::outputFile(const char* fname, const char* out_dirn, const char* tex_dirn, const char* mtl_dirn)
+
+OBJ ファイル (out_dirn + 正規化した fname + ".obj"．Unity 用に分割した場合は "_1.obj" 等も) と，MTL ファイル
+(out_dirn + mtl_dirn + fname + ".mtl") を出力する．
+各ファイルは SafeOutputFile で作成し，全てのファイルの書き込み，フラッシュ，クローズが成功した場合だけ確定する (MTL，OBJ の順)．
+どれかが失敗した場合は，自分で作った一時ファイル又は新規のファイルを削除し，既存のファイルは変更しない．
+確定の途中で失敗した場合は，先に確定したファイルは元に戻らない (複数のファイルを原子的には置き換えない)．
+
+@retval true   全てのファイルを出力した
+@retval false  出力に失敗した
+*/
+bool  OBJData::outputFile(const char* fname, const char* out_dirn, const char* tex_dirn, const char* mtl_dirn)
+{
+    if (fname==NULL) {
+        PRINT_MESG("OBJData::outputFile: ERROR: file name is NULL.\n");
+        return false;
+    }
     char* packname = pack_head_tail_char(get_file_name(fname), ' ');
+    if (packname==NULL) {
+        PRINT_MESG("OBJData::outputFile: ERROR: no more memory. (%s)\n", fname);
+        return false;
+    }
     Buffer file_name = make_Buffer_bystr(packname);
     ::free(packname);
+    if (file_name.buf==NULL) {
+        PRINT_MESG("OBJData::outputFile: ERROR: no more memory. (%s)\n", fname);
+        return false;
+    }
     //
     canonical_filename_Buffer(&file_name, TRUE);
     if (file_name.buf[0]=='.') file_name.buf[0] = '_';
 
     //this->output_mtl((char*)file_name.buf, (char*)out_dirn, (char*)ptm_dirn, (char*)tex_dirn, (char*)mtl_dirn);
     //this->output_obj((char*)file_name.buf, (char*)out_dirn, (char*)ptm_dirn, (char*)tex_dirn, (char*)mtl_dirn);
-    this->output_mtl((char*)file_name.buf, (char*)out_dirn, (char*)tex_dirn, (char*)mtl_dirn);
-    this->output_obj((char*)file_name.buf, (char*)out_dirn, (char*)tex_dirn, (char*)mtl_dirn);
+    bool ret = false;
+    try {
+        std::list<SafeOutputFile> files;        // 確定しなかったファイルはデストラクタで削除する
+        ret = this->prepare_mtl(files, (char*)file_name.buf, (char*)out_dirn, (char*)tex_dirn, (char*)mtl_dirn) &&
+              this->prepare_obj(files, (char*)file_name.buf, (char*)out_dirn, (char*)tex_dirn, (char*)mtl_dirn) &&
+              _obj_commit_files(files);
+    }
+    catch (std::bad_alloc&) {
+        PRINT_MESG("OBJData::outputFile: ERROR: no more memory. (%s)\n", fname);
+        ret = false;
+    }
+    if (!ret) PRINT_MESG("OBJData::outputFile: ERROR: failed to output the OBJ/MTL files. (%s)\n", (char*)file_name.buf);
     //
     free_Buffer(&file_name);
-    return;
+    return ret;
 }
 
 
 //void  OBJData::output_mtl(char* fname, char* out_dirn, char* ptm_dirn, char* tex_dirn, char* mtl_dirn)
-void  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
+/**
+bool  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
+
+MTL ファイルだけを出力する．ファイルの作成と確定は outputFile() と同じ．失敗した場合は false．
+*/
+bool  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
 {
+    try {
+        std::list<SafeOutputFile> files;
+        return this->prepare_mtl(files, fname, out_dirn, tex_dirn, mtl_dirn) && _obj_commit_files(files);
+    }
+    catch (std::bad_alloc&) {
+        PRINT_MESG("OBJData::output_mtl: ERROR: no more memory.\n");
+    }
+    return false;
+}
+
+
+//void  OBJData::output_obj(char* fname, char* out_dirn, char* ptm_dirn, char* tex_dirn, char* mtl_dirn)
+/**
+bool  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
+
+OBJ ファイル (Unity 用に分割した場合は全て) だけを出力する．ファイルの作成と確定は outputFile() と同じ．失敗した場合は false．
+*/
+bool  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
+{
+    try {
+        std::list<SafeOutputFile> files;
+        return this->prepare_obj(files, fname, out_dirn, tex_dirn, mtl_dirn) && _obj_commit_files(files);
+    }
+    catch (std::bad_alloc&) {
+        PRINT_MESG("OBJData::output_obj: ERROR: no more memory.\n");
+    }
+    return false;
+}
+
+
+/*
+bool  OBJData::prepare_mtl(std::list<SafeOutputFile>& files, char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
+
+MTL ファイルを作成して書き込み，閉じる (確定はしない)．内容は従来の output_mtl() と同じ．
+std::bad_alloc を投げる場合がある (files の要素の追加)．
+*/
+bool  OBJData::prepare_mtl(std::list<SafeOutputFile>& files, char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
+{
+    if (fname==NULL) return false;
     Buffer mtl_path = make_Buffer_bystr(out_dirn);
     //if (phantom_out && ptm_dirn!=NULL) cat_s2Buffer(ptm_dirn, &mtl_path);
     cat_s2Buffer(mtl_dirn, &mtl_path);
     cat_s2Buffer(fname,    &mtl_path);
     change_file_extension_Buffer(&mtl_path, ".mtl");
+    if (mtl_path.buf==NULL) {
+        PRINT_MESG("OBJData::output_mtl: ERROR: no more memory.\n");
+        return false;
+    }
 
-    FILE* fp = fopen((char*)mtl_path.buf, "wb");
+    files.emplace_back();
+    SafeOutputFile& out = files.back();
+    FILE* fp = out.open((char*)mtl_path.buf);
     if (fp==NULL) {
         PRINT_MESG("OBJData::output_mtl: ERROR: Material file open Error! (%s)\n", (char*)mtl_path.buf);
         free_Buffer(&mtl_path);
-        return;
+        return false;
     }
 
     fprintf(fp, "# %s\n", OBJDATATOOL_STR_MTLFL);
@@ -330,9 +443,10 @@ void  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl
     replace_char(tex_path.buf, tex_path.vldsz, '\\', '/');        // for MS Windows
 #endif
 
+    bool ok = true;
     tList* material_list = NULL;
     OBJData* obj = this->next;
-    while (obj!=NULL) {
+    while (obj!=NULL && ok) {
         OBJFacetMtlNode* node = obj->mtl_node;
         while(node!=NULL) {
             if (!node->same_material && node->material.buf!=NULL) {
@@ -340,6 +454,11 @@ void  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl
                 tList* mat = search_key_tList(material_list, (char*)node->material.buf, 1);
                 if (mat==NULL) {
                     tList* lt = add_tList_node_str(material_list, node->material.buf, NULL);
+                    if (lt==NULL) {
+                        PRINT_MESG("OBJData::output_mtl: ERROR: no more memory.\n");
+                        ok = false;
+                        break;
+                    }
                     if (material_list==NULL) material_list = lt;
 
                     // outpust
@@ -356,6 +475,15 @@ void  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl
                         fprintf(fp, "map_bump %s%s\n", (char*)tex_path.buf, node->map_bump.buf);   // Bump Map ファイル名
                     }
 
+                    double vals[11] = { node->ka.x, node->ka.y, node->ka.z, node->kd.x, node->kd.y, node->kd.z,
+                                        node->ks.x, node->ks.y, node->ks.z, node->dd, node->ni };
+                    for (int i=0; i<11; i++) {
+                        if (!_obj_float(vals[i])) {
+                            PRINT_MESG("OBJData::output_mtl: ERROR: material value is not finite or out of float range. (%s)\n", (char*)mtl_path.buf);
+                            ok = false;
+                        }
+                    }
+                    if (!ok) break;
                     fprintf(fp, "Ka %f %f %f\n", (float)node->ka.x, (float)node->ka.y, (float)node->ka.z);
                     fprintf(fp, "Kd %f %f %f\n", (float)node->kd.x, (float)node->kd.y, (float)node->kd.z);
                     fprintf(fp, "Ks %f %f %f\n", (float)node->ks.x, (float)node->ks.y, (float)node->ks.z);
@@ -372,18 +500,25 @@ void  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl
     }
     del_tList(&material_list);
 
-    fclose(fp);
+    if (!out.close()) ok = false;
+    if (!ok) PRINT_MESG("OBJData::output_mtl: ERROR: Material file write Error! (%s)\n", (char*)mtl_path.buf);
     free_Buffer(&mtl_path);
     free_Buffer(&tex_path);
-    return;
+    return ok;
 }
 
 
-//void  OBJData::output_obj(char* fname, char* out_dirn, char* ptm_dirn, char* tex_dirn, char* mtl_dirn)
-void  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
+/*
+bool  OBJData::prepare_obj(std::list<SafeOutputFile>& files, char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
+
+OBJ ファイル (Unity 用に分割する場合は全て) を作成して書き込み，閉じる (確定はしない)．内容は従来の output_obj() と同じ．
+std::bad_alloc を投げる場合がある (files の要素の追加)．
+*/
+bool  OBJData::prepare_obj(std::list<SafeOutputFile>& files, char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
 {
     UNUSED(tex_dirn);
 //PRINT_MESG("===> %s, %s, %s, %s, %s, %s\n", fname, out_dirn, ptm_dirn, tex_dirn, mtl_dirn);
+    if (fname==NULL) return false;
 
     Buffer obj_path = make_Buffer_bystr((char*)out_dirn);
     //if (phantom_out && ptm_dirn!=NULL) cat_s2Buffer(ptm_dirn, &obj_path);
@@ -396,14 +531,22 @@ void  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl
 #ifdef WIN32
     replace_char(mtl_path.buf, mtl_path.vldsz, '\\', '/');        // for MS Windows
 #endif
+    if (obj_path.buf==NULL || mtl_path.buf==NULL) {
+        PRINT_MESG("OBJData::output_obj: ERROR: no more memory.\n");
+        free_Buffer(&obj_path);
+        free_Buffer(&mtl_path);
+        return false;
+    }
 
     //
-    FILE* fp = fopen((char*)obj_path.buf, "wb");
+    files.emplace_back();
+    SafeOutputFile* out = &files.back();
+    FILE* fp = out->open((char*)obj_path.buf);
     if (fp==NULL) {
         PRINT_MESG("OBJData::output_obj: ERROR: Object file open Error! (%s)\n", (char*)obj_path.buf);
         free_Buffer(&obj_path);
         free_Buffer(&mtl_path);
-        return;
+        return false;
     }
 
     fprintf(fp, "# %s\n", OBJDATATOOL_STR_OBJFL);
@@ -414,24 +557,32 @@ void  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl
     int facet_num = 0;
     int file_num  = 1;
 
+    bool ok = true;
     int p_num = 1;
     OBJData* obj = this->next;
-    while (obj!=NULL) {
+    while (obj!=NULL && ok) {
         // file division for Unity
         if (facet_num>OBJDATATOOL_MAX_FACET && this->engine==JBXL_3D_ENGINE_UNITY) {
-            fclose(fp);
+            if (!out->close()) {
+                PRINT_MESG("OBJData::output_obj: ERROR: Object file write Error! (%s)\n", out->get_path());
+                ok = false;
+                break;
+            }
             Buffer obj_file = dup_Buffer(obj_path);
             del_file_extension_Buffer(&obj_file);
             cat_s2Buffer("_", &obj_file);
             cat_s2Buffer(itostr(file_num), &obj_file);
             cat_s2Buffer(".obj", &obj_file);
 
-            fp = fopen((char*)obj_file.buf, "wb");
+            files.emplace_back();
+            out = &files.back();
+            fp = (obj_file.buf!=NULL) ? out->open((char*)obj_file.buf) : NULL;
             if (fp==NULL) {
-                PRINT_MESG("OBJData::output_obj: ERROR: Object file re-open Error! (%s)\n", (char*)obj_file.buf);
+                PRINT_MESG("OBJData::output_obj: ERROR: Object file re-open Error! (%s)\n", obj_file.buf!=NULL ? (char*)obj_file.buf : "");
                 free_Buffer(&obj_path);
+                free_Buffer(&mtl_path);
                 free_Buffer(&obj_file);
-                return;
+                return false;
             }
             free_Buffer(&obj_file);
 
@@ -442,7 +593,20 @@ void  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl
 
         fprintf(fp, "# \n# SHELL\n");
         OBJFacetGeoNode* facet = obj->geo_node;
-        while(facet!=NULL) {
+        while(facet!=NULL && ok) {
+            // 有限でない値と float にキャストできない値は出力しない (ファイルは確定しない)
+            for (int i=0; i<facet->num_vertex && ok; i++) {
+                if (!_obj_float(facet->vv[i].x) || !_obj_float(facet->vv[i].y) || !_obj_float(facet->vv[i].z) ||
+                    !_obj_float(facet->vt[i].u) || !_obj_float(facet->vt[i].v) ||
+                    !_obj_float(facet->vn[i].x) || !_obj_float(facet->vn[i].y) || !_obj_float(facet->vn[i].z) ||
+                    (this->engine==JBXL_3D_ENGINE_UE &&
+                     (!_obj_float_ue(facet->vv[i].x) || !_obj_float_ue(facet->vv[i].y) || !_obj_float_ue(facet->vv[i].z)))) {
+                    PRINT_MESG("OBJData::output_obj: ERROR: value is not finite or out of float range. (%s)\n", out->get_path());
+                    ok = false;
+                }
+            }
+            if (!ok) break;
+
             fprintf(fp, "#\n# FACET\n");
             fprintf(fp, "mtllib %s\n", (char*)mtl_path.buf);            // ファイル名
 
@@ -486,10 +650,13 @@ void  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl
         obj = obj->next;
     }
 
-    fclose(fp);
+    if (!out->close()) {
+        if (ok) PRINT_MESG("OBJData::output_obj: ERROR: Object file write Error! (%s)\n", out->get_path());
+        ok = false;
+    }
     free_Buffer(&obj_path);
     free_Buffer(&mtl_path);
-    return;
+    return ok;
 }
 
 

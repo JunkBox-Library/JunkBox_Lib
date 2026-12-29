@@ -46,8 +46,8 @@ public:
     void    clear(float  meter,     int axis=COLLADA_Z_UP, const char* ver=NULL) { clear((double)meter, axis, ver); }
     void    free (void);
 
-    void    outputFile(const char* fn, const char* path=NULL, int mode=XML_SPACE_FORMAT);
-    void    output_dae (FILE* fp, int mode=XML_SPACE_FORMAT) { print_xml(fp, xml_tag, mode);}
+    bool    outputFile(const char* fn, const char* path=NULL, int mode=XML_SPACE_FORMAT);   ///< 失敗した場合は false
+    bool    output_dae (FILE* fp, int mode=XML_SPACE_FORMAT);   ///< XML を fp に書く．XML を作れない場合と書き込みに失敗した場合は false
     void    output_tree(FILE* fp) { print_xml_tree(fp, xml_tag, "    ");}
 
 public:
@@ -94,6 +94,8 @@ public:
 private:
     /// XML 構築関数の戻り値を確認する．NULL（失敗）なら xml_error を立てる．
     tXML*   checkXml(tXML* xml) { if (xml==NULL) xml_error = true; return xml;}
+    /// 出力する数値を文字列にする (dtostr() と同じ書式)．有限でない値は xml_error を立てる (DAE を出力しない)．
+    char*   numToStr(double v);
 
 public:
     tXML*   xml_tag;
@@ -137,7 +139,7 @@ public:
     bool    no_offset;
     bool    phantom_out;
     Buffer  blank_texture;
-    bool    xml_error;          ///< XML の構築（またはスキンの重みの補完）に失敗した．outputFile() は出力しない．init(), clear() で false に戻る
+    bool    xml_error;          ///< XML の構築（スキンの重みの補完，有限でない数値，逆行列を含む）に失敗した．outputFile() は出力しない．init(), clear() で false に戻る
 
 // for Unity
 public:

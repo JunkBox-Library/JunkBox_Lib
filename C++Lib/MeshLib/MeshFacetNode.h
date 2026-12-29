@@ -10,6 +10,8 @@
 #include  "ContourBaseData.h"
 #include  "MaterialParam.h"
 
+#include  <vector>
+
 
 namespace jbxl {
 
@@ -93,6 +95,21 @@ MeshFacetNode*  DelMeshFacetNode(MeshFacetNode* node);
 MeshFacetNode*  AddMeshFacetNode(MeshFacetNode* list, MeshFacetNode* node);
 
 int   FillEmptyWeights(MeshFacetNode* facet);   ///< 重みの無い頂点に最も近い頂点の重みをコピー．0: 正常，1: 重みを持つ頂点が無い，-1: エラー
+
+
+/// 重みの補完先 (重みを持たない頂点) と補完元 (最も近い重みを持つ頂点)．FindEmptyWeightSources() の結果
+struct  EmptyWeightSource
+{
+    MeshFacetNode* dst_facet;       ///< 補完先の FACET
+    int            dst_index;       ///< 補完先の頂点の番号
+    MeshFacetNode* src_facet;       ///< 補完元の FACET (weight_value は NULL でない)
+    int            src_index;       ///< 補完元の頂点の番号
+};
+
+/// FillEmptyWeights() の補完元の選択だけを行う (重みは変更しない)．0: 正常 (補完不要の場合 sources は空)，1: 重みを持つ頂点が無い，-1: エラー
+int   FindEmptyWeightSources(MeshFacetNode* facet, std::vector<EmptyWeightSource>& sources);
+/// FindEmptyWeightSources() の結果に従って重みをコピーする．0: 正常，-1: 確保の失敗 (一部だけコピーされている)
+int   CopyEmptyWeights(const std::vector<EmptyWeightSource>& sources);
 
 
 }       // namespace

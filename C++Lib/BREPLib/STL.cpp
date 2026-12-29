@@ -7,7 +7,9 @@
 */
 
 #include "STL.h"
+#include "tools++.h"
 
+#include <cfloat>
 #include <cmath>
 #include <limits>
 #include <stdint.h>
@@ -256,28 +258,25 @@ DllExport STLData*  jbxl::readSTLFileB(char* fname, long int* fno)
 }
 
 
-/**
-int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
-
-BREP_SOLID のデータをアスキー形式の STLファイルとして書き込む
-@return 書き込んだ面の数．
-@retval -1 ファイルを開けない，または書き込み・クローズに失敗した (ファイルは途中まで書かれている場合がある)．
-*/
-DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
+// ASCII STL の1つのソリッドの面を書き込む．nn に書いた面の数を加える．
+// 面の数が int の範囲を超える場合と，法線か頂点に有限でない値 (NaN，Inf) がある場合は false (有限の double はそのまま書く)
+static bool writeAsciiSTLFacets(FILE* fp, BREP_SOLID* solid, int& nn)
 {
-    FILE* fp;
-    int   nn = 0;
-
-    fp = fopen(fname, "w");
-    if (fp==NULL) {
-        PRINT_MESG("JBXL::writeSTLFileA: ERROR: Solid file open Error! (%s)\n", fname);
-        return -1;
-    }
-
-    fprintf(fp, "solid %s\n", fname);
-
     BREP_CONTOUR_LIST::iterator icon;
     for (icon=solid->contours.begin(); icon!=solid->contours.end(); icon++){
+        if (nn==INT_MAX) return false;
+        const Vector<double>& nv = (*icon)->normal;
+        bool finite = std::isfinite(nv.x) && std::isfinite(nv.y) && std::isfinite(nv.z);
+        BREP_WING* cw = (*icon)->wing;
+        for (int i=0; i<3 && finite; i++) {
+            const Vector<double>& pt = cw->vertex->point;
+            finite = std::isfinite(pt.x) && std::isfinite(pt.y) && std::isfinite(pt.z);
+            cw = cw->next;
+        }
+        if (!finite) {
+            PRINT_MESG("JBXL::writeSTLFileA: ERROR: value is not finite.\n");
+            return false;
+        }
         fprintf(fp, "facet normal %g %g %g\n", (*icon)->normal.x, (*icon)->normal.y, (*icon)->normal.z);
         fprintf(fp, "    outer loop\n");
 
@@ -291,11 +290,38 @@ DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
         fprintf(fp,"endfacet\n");
         nn++;
     }
+    return true;
+}
+
+
+/**
+int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
+
+BREP_SOLID のデータをアスキー形式の STLファイルとして書き込む．
+ファイルは SafeOutputFile で作成し，書き込み，フラッシュ，クローズがすべて成功した場合だけ確定する（既存のファイルは
+置き換えるまで変更しない．失敗した場合は自分で作った不完全なファイルを削除する）．
+@return 書き込んだ面の数．
+@retval -1 引数が NULL，ファイルを開けない，書き込み・クローズ・確定に失敗した，法線か頂点に有限でない値 (NaN，Inf) がある，又は面の数が int の範囲を超える．
+*/
+DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
+{
+    if (fname==NULL || solid==NULL) return -1;
+
+    SafeOutputFile out;
+    FILE* fp = out.open(fname, true);
+    if (fp==NULL) {
+        PRINT_MESG("JBXL::writeSTLFileA: ERROR: Solid file open Error! (%s)\n", fname);
+        return -1;
+    }
+
+    int  nn = 0;
+    fprintf(fp, "solid %s\n", fname);
+    bool ok = writeAsciiSTLFacets(fp, solid, nn);
     fprintf(fp, "endsolid %s\n", fname);
 
-    // 書き込みの失敗 (fprintf はエラー指示子を設定する) とクローズの失敗を確認する
-    bool ok = !ferror(fp);
-    if (fclose(fp)!=0) ok = false;
+    // 書き込みの失敗 (fprintf はエラー指示子を設定する)，フラッシュとクローズの失敗，確定の失敗を確認する
+    if (!out.close()) ok = false;
+    if (ok && !out.commit()) ok = false;
     if (!ok) {
         PRINT_MESG("JBXL::writeSTLFileA: ERROR: Solid file write Error! (%s)\n", fname);
         return -1;
@@ -318,29 +344,42 @@ static bool writeBinarySTLHeader(FILE* fp, uint32_t count)
 }
 
 
+// 書き込める値か．NaN と Inf は正常なメッシュとして扱えないので書き込まない．有限で FLT_MAX を超える値の float への
+// キャストは未定義動作になるので書き込まない
+static bool isSTLFloat(double v)
+{
+    return std::isfinite(v) && fabs(v)<=(double)FLT_MAX;
+}
+
+
 static bool writeBinarySTLFacets(FILE* fp, BREP_SOLID* solid)
 {
     static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559,
                   "Binary STL requires IEEE 754 binary32 floats");
     for (BREP_CONTOUR* contour : solid->contours) {
-        float values[12];
-        values[0] = (float)contour->normal.x;
-        values[1] = (float)contour->normal.y;
-        values[2] = (float)contour->normal.z;
+        double dvals[12];
+        dvals[0] = contour->normal.x;
+        dvals[1] = contour->normal.y;
+        dvals[2] = contour->normal.z;
 
         BREP_WING* wing = contour->wing;
         for (int i=0; i<3; i++) {
             const Vector<double>& point = wing->vertex->point;
-            values[3*i+3] = (float)point.x;
-            values[3*i+4] = (float)point.y;
-            values[3*i+5] = (float)point.z;
+            dvals[3*i+3] = point.x;
+            dvals[3*i+4] = point.y;
+            dvals[3*i+5] = point.z;
             wing = wing->next;
         }
 
         unsigned char facet[stlFacetSize] = {};
         for (int i=0; i<12; i++) {
+            if (!isSTLFloat(dvals[i])) {
+                PRINT_MESG("JBXL::writeSTLFileB: ERROR: value is not finite or out of float range.\n");
+                return false;
+            }
+            float value = (float)dvals[i];
             uint32_t bits;
-            memcpy(&bits, &values[i], sizeof(bits));
+            memcpy(&bits, &value, sizeof(bits));
             writeLittleUint32(facet+4*i, bits);
         }
         if (fwrite(facet, 1, sizeof(facet), fp)!=sizeof(facet)) return false;
@@ -355,67 +394,66 @@ static const uint64_t stlWriteMaxCount = Min((uint64_t)INT_MAX, (uint64_t)UINT32
 /**
 int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
 
-BREP_SOLID のデータをバイナリ形式の STLファイルとして書き込む．
-成功時は面数，入出力エラーまたは表現範囲を超える面数の場合は -1 を返す．
+BREP_SOLID のデータをバイナリ形式の STLファイルとして書き込む．ファイルの作成と確定は writeSTLFileA() と同じ．
+成功時は面数，引数が NULL，入出力エラー，有限でない値 (NaN，Inf) 又は float の範囲を超える値，又は表現範囲を超える面数の場合は -1 を返す．
 */
 DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
 {
+    if (fname==NULL || solid==NULL) return -1;
     size_t count = solid->contours.size();
-    if (count>stlWriteMaxCount) return -1;
+    if (count>stlWriteMaxCount) {
+        PRINT_MESG("JBXL::writeSTLFileB: ERROR: too many facets. (%s)\n", fname);
+        return -1;
+    }
 
-    FILE* fp = fopen(fname, "wb");
-    if (fp==NULL) return -1;
+    SafeOutputFile out;
+    FILE* fp = out.open(fname);
+    if (fp==NULL) {
+        PRINT_MESG("JBXL::writeSTLFileB: ERROR: Solid file open Error! (%s)\n", fname);
+        return -1;
+    }
 
     bool ok = writeBinarySTLHeader(fp, (uint32_t)count) && writeBinarySTLFacets(fp, solid);
-    if (fclose(fp)!=0) ok = false;
-    return ok ? (int)count : -1;
+    if (!out.close()) ok = false;
+    if (ok && !out.commit()) ok = false;
+    if (!ok) {
+        PRINT_MESG("JBXL::writeSTLFileB: ERROR: Solid file write Error! (%s)\n", fname);
+        return -1;
+    }
+    return (int)count;
 }
 
 
 /**
 DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID_LIST solid_list)
 
-BREP_SOLID のデータをアスキー形式の STLファイルとして書き込む
+全ソリッドを1つのアスキー形式の STLファイルとして書き込む．ファイルの作成と確定は writeSTLFileA(char*, BREP_SOLID*) と同じ．
 @return 書き込んだ面の数．
-@retval -1 ファイルを開けない，または書き込み・クローズに失敗した (ファイルは途中まで書かれている場合がある)．
+@retval -1 引数が NULL，ファイルを開けない，書き込み・クローズ・確定に失敗した，法線か頂点に有限でない値 (NaN，Inf) がある，又は面の数が int の範囲を超える．
 */
 DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID_LIST solid_list)
 {
-    FILE* fp;
-    int   nn = 0;
+    if (fname==NULL) return -1;
+    for (BREP_SOLID* solid : solid_list) if (solid==NULL) return -1;
 
-    fp = fopen(fname, "w");
+    SafeOutputFile out;
+    FILE* fp = out.open(fname, true);
     if (fp==NULL) {
         PRINT_MESG("JBXL::writeSTLFileA: ERROR: Solid list file open Error! (%s)\n", fname);
         return -1;
     }
 
+    int  nn = 0;
+    bool ok = true;
     fprintf(fp, "solid %s\n", fname);
-
     BREP_SOLID_LIST::iterator isolid;
-    for (isolid=solid_list.begin(); isolid!=solid_list.end(); isolid++){
-        //
-        BREP_CONTOUR_LIST::iterator icon;
-        for (icon=(*isolid)->contours.begin(); icon!=(*isolid)->contours.end(); icon++){
-            fprintf(fp, "facet normal %g %g %g\n", (*icon)->normal.x, (*icon)->normal.y, (*icon)->normal.z);
-            fprintf(fp, "    outer loop\n");
-
-            BREP_WING* wing = (*icon)->wing;
-            for (int i=0; i<3; i++) {
-                Vector<double> vect = wing->vertex->point;
-                fprintf(fp, "        vertex %g %g %g\n", vect.x, vect.y, vect.z);
-                wing = wing->next;
-            }
-            fprintf(fp,"    endloop\n");
-            fprintf(fp,"endfacet\n");
-            nn++;
-        }
+    for (isolid=solid_list.begin(); isolid!=solid_list.end() && ok; isolid++){
+        ok = writeAsciiSTLFacets(fp, *isolid, nn);
     }
     fprintf(fp, "endsolid %s\n", fname);
 
-    // 書き込みの失敗 (fprintf はエラー指示子を設定する) とクローズの失敗を確認する
-    bool ok = !ferror(fp);
-    if (fclose(fp)!=0) ok = false;
+    if (!out.close()) ok = false;
+    if (ok && !out.commit()) ok = false;
     if (!ok) {
         PRINT_MESG("JBXL::writeSTLFileA: ERROR: Solid list file write Error! (%s)\n", fname);
         return -1;
@@ -427,27 +465,41 @@ DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID_LIST solid_list)
 /**
 int  jbxl::writeSTLFileB(char* fname, BREP_SOLID_LIST solid_list)
 
-全ソリッドを1つのバイナリ STLファイルとして書き込む．
-成功時は面数，入出力エラーまたは表現範囲を超える面数の場合は -1 を返す．
+全ソリッドを1つのバイナリ STLファイルとして書き込む．ファイルの作成と確定は writeSTLFileA() と同じ．
+成功時は面数，引数が NULL，入出力エラー，有限でない値 (NaN，Inf) 又は float の範囲を超える値，又は表現範囲を超える面数の場合は -1 を返す．
 */
 DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID_LIST solid_list)
 {
+    if (fname==NULL) return -1;
     uint64_t count = 0;
     for (BREP_SOLID* solid : solid_list) {
-        if (solid->contours.size()>stlWriteMaxCount-count) return -1;
+        if (solid==NULL) return -1;
+        if (solid->contours.size()>stlWriteMaxCount-count) {
+            PRINT_MESG("JBXL::writeSTLFileB: ERROR: too many facets. (%s)\n", fname);
+            return -1;
+        }
         count += solid->contours.size();
     }
 
-    FILE* fp = fopen(fname, "wb");
-    if (fp==NULL) return -1;
+    SafeOutputFile out;
+    FILE* fp = out.open(fname);
+    if (fp==NULL) {
+        PRINT_MESG("JBXL::writeSTLFileB: ERROR: Solid list file open Error! (%s)\n", fname);
+        return -1;
+    }
 
     bool ok = writeBinarySTLHeader(fp, (uint32_t)count);
     for (BREP_SOLID* solid : solid_list) {
         if (!ok) break;
         ok = writeBinarySTLFacets(fp, solid);
     }
-    if (fclose(fp)!=0) ok = false;
-    return ok ? (int)count : -1;
+    if (!out.close()) ok = false;
+    if (ok && !out.commit()) ok = false;
+    if (!ok) {
+        PRINT_MESG("JBXL::writeSTLFileB: ERROR: Solid list file write Error! (%s)\n", fname);
+        return -1;
+    }
+    return (int)count;
 }
 
 

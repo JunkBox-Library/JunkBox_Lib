@@ -7,6 +7,8 @@
 #include  "MeshFacetNode.h"
 #include  <vector>
 #include  <new>
+#include  <cfloat>
+#include  <cmath>
 
 
 using namespace jbxl;
@@ -551,65 +553,206 @@ MeshFacetNode*  jbxl::AddMeshFacetNode(MeshFacetNode* list, MeshFacetNode* node)
 }
 
 
-// jbxl::FillEmptyWeights() の本体．std::bad_alloc は呼び出し元の FillEmptyWeights() で捕まえる．
-static int  _fill_empty_weights(MeshFacetNode* facet)
+// 重みの補完の格子と距離の計算 (_find_empty_weight_sources())
+//
+// 格子には，全ての頂点の座標の絶対値の最大値が [1, 2) になるように 2 のべき乗で縮尺した座標を使う (格子の大きさが
+// オーバーフローしないように)．縮尺で 0 や非正規化数になる微小な座標は，格子の上では区別できない場合があるが，
+// 距離の比較には縮尺しない元の座標を使うので，同じセル (又は近いセル) の中の最近傍は正しく選ぶ．
+// 格子の添字は浮動小数点のまま範囲を制限してから整数にする (範囲外の値の int へのキャストは未定義動作)．
+
+// 距離の比較用の値．通常は距離の二乗 d2 (正規化数) で比べる (fast)．d2 がアンダーフロー (正規化数の最小値未満) 又は
+// オーバーフローする場合は，距離の二乗を m * 2^e (m は [1, 2)) で表して比べる．zero は距離 0．
+// m と e は，差の各成分を最大の成分が [1, 2) になるように 2 のべき乗で縮尺して二乗の和を計算し，その指数を e に移して求める．
+// 2 のべき乗の縮尺は (アンダーフローとオーバーフローが無ければ) 丸めを変えないので，d2 が正規化数の範囲では
+// 両方の表し方の大小 (同じ距離を含む) は一致する．
+struct _WDist {
+    bool   fast;
+    bool   zero;
+    double d2;
+    int    e;
+    double m;
+};
+
+
+// 距離の二乗 (dx^2 + dy^2 + dz^2) * 2^ex2 の m * 2^e の表現．dx, dy, dz は有限の値
+static _WDist  _wdist_scaled(double dx, double dy, double dz, int ex2)
+{
+    _WDist d = { false, true, 0.0, 0, 0.0 };
+    double am = Max(fabs(dx), Max(fabs(dy), fabs(dz)));
+    if (am==0.0) return d;
+    int    k = ilogb(am);
+    double x = ldexp(dx, -k), y = ldexp(dy, -k), z = ldexp(dz, -k);     // 最大の成分は [1, 2)．二乗の和は [1, 12)
+    int    q;
+    double f = frexp(x*x + y*y + z*z, &q);                             // [0.5, 1) * 2^q
+    d.zero = false;
+    d.m    = 2.0*f;
+    d.e    = 2*k + q - 1 + ex2;
+    return d;
+}
+
+
+// 元の座標の点 w と v の距離の比較用の値．差が double の範囲を超える場合は半分にした座標の差で計算する
+static _WDist  _wdist(const double* w, const double* v)
+{
+    double dx = w[0] - v[0], dy = w[1] - v[1], dz = w[2] - v[2];
+    if (std::isfinite(dx) && std::isfinite(dy) && std::isfinite(dz)) {
+        double d2 = dx*dx + dy*dy + dz*dz;
+        if (d2>=DBL_MIN && d2<=DBL_MAX) {
+            _WDist d = { true, false, d2, 0, 0.0 };
+            return d;
+        }
+        if (dx==0.0 && dy==0.0 && dz==0.0) {
+            _WDist d = { true, true, 0.0, 0, 0.0 };
+            return d;
+        }
+        return _wdist_scaled(dx, dy, dz, 0);
+    }
+    dx = 0.5*w[0] - 0.5*v[0];
+    dy = 0.5*w[1] - 0.5*v[1];
+    dz = 0.5*w[2] - 0.5*v[2];
+    return _wdist_scaled(dx, dy, dz, 2);
+}
+
+
+// fast の値を m * 2^e の表現にする
+static _WDist  _wdist_slow(const _WDist& a)
+{
+    if (!a.fast || a.zero) return a;
+    _WDist d = { false, false, 0.0, 0, 0.0 };
+    int q;
+    double f = frexp(a.d2, &q);
+    d.m = 2.0*f;
+    d.e = q - 1;
+    return d;
+}
+
+
+// a が b より近いか (同じ距離は false．先に見つけた頂点を選ぶ従来の規則)
+static bool  _wdist_less(const _WDist& a, const _WDist& b)
+{
+    if (b.zero) return false;
+    if (a.zero) return true;
+    if (a.fast && b.fast) return a.d2<b.d2;
+    _WDist x = _wdist_slow(a), y = _wdist_slow(b);
+    return x.e<y.e || (x.e==y.e && x.m<y.m);
+}
+
+
+// 探索の打ち切りの判定の余裕 (縮尺した座標．座標は 2 未満なので，添字の計算の丸めの誤差は 2^-49 程度以下)
+#define  _WGRID_MARGIN  (1.0/(double)(1LL<<46))
+
+
+// 縮尺した座標 v の格子の添字．格子の外の値は端のセルにする．cell は正の有限の値
+static int  _wgrid_index(double v, double mn, double cell, int n)
+{
+    double t = (v - mn)/cell;
+    if (!(t>0.0)) return 0;                     // 負の方向の格子の外 (と 0)
+    if (t>=(double)(n - 1)) return n - 1;       // 正の方向の格子の外 (Inf を含む)．キャストする前に制限する
+    return (int)t;                              // 0 <= t < n-1 なので floor と同じ
+}
+
+
+// jbxl::FindEmptyWeightSources() の本体．std::bad_alloc は呼び出し元で捕まえる．
+static int  _find_empty_weight_sources(MeshFacetNode* facet, std::vector<EmptyWeightSource>& sources)
 {
     // llmesh では，どのジョイントにも結び付いていない頂点が含まれる場合がある（重みデータが 0xff だけ）．
     // そのままでは glTF の規格違反となり，スキニングで原点に移動してしまう．DAE では Unity が重みの無い頂点を
     // 警告して，参照しているジョイントの重みを 1 にする．
     // 重みの無い FACET (weight_value==NULL) の頂点も対象にする．
-    struct WPoint { MeshFacetNode* facet; int index;};
+    sources.clear();
+    struct WPoint { MeshFacetNode* facet; int index; double p[3];};      // p: 元の座標 (距離の比較に使う)
     std::vector<WPoint> weighted, empty;
 
     for (MeshFacetNode* fp=facet; fp!=NULL; fp=fp->next) {
+        if (fp->num_vertex>0 && fp->vertex_value==NULL) {
+            PRINT_MESG("JBXL::FillEmptyWeights: ERROR: vertex data is lost.\n");
+            return -1;
+        }
         for (int i=0; i<fp->num_vertex; i++) {
             long long total = 0;
             if (fp->weight_value!=NULL) {
                 int jnum = fp->weight_value[i].get_size();
                 for (int j=0; j<jnum; j++) total += fp->weight_value[i].get_value(j);
             }
-            WPoint wp = { fp, i };
+            WPoint wp = { fp, i, {0.0, 0.0, 0.0} };
             if (total>0) weighted.push_back(wp);
             else         empty.push_back(wp);
         }
     }
     if (empty.empty()) return 0;
     if (weighted.empty()) return 1;
+    // 格子の要素 (int) と補完した数 (int) が桁あふれしないこと (頂点の数が int の範囲を超える場合は作業できない)
+    if (weighted.size()>(size_t)0x7fffffff || empty.size()>(size_t)0x7fffffff) {
+        PRINT_MESG("JBXL::FillEmptyWeights: ERROR: too many vertexes.\n");
+        return -1;
+    }
 
-    // 重みを持つ頂点を格子に登録する
-    Vector<double> vmin = weighted[0].facet->vertex_value[weighted[0].index];
-    Vector<double> vmax = vmin;
+    // 座標が有限であること．全ての座標の絶対値の最大値で縮尺する (2 のべき乗)
+    double amax = 0.0;
+    for (int pass=0; pass<2; pass++) {
+        std::vector<WPoint>& pts = (pass==0) ? weighted : empty;
+        for (size_t k=0; k<pts.size(); k++) {
+            const Vector<double>& v = pts[k].facet->vertex_value[pts[k].index];
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) {
+                PRINT_MESG("JBXL::FillEmptyWeights: ERROR: vertex coordinate is not finite.\n");
+                return -1;
+            }
+            amax = Max(amax, Max(fabs(v.x), Max(fabs(v.y), fabs(v.z))));
+        }
+    }
+    int sexp = (amax>0.0) ? -ilogb(amax) : 0;
+    for (int pass=0; pass<2; pass++) {
+        std::vector<WPoint>& pts = (pass==0) ? weighted : empty;
+        for (size_t k=0; k<pts.size(); k++) {
+            const Vector<double>& v = pts[k].facet->vertex_value[pts[k].index];
+            pts[k].p[0] = v.x;
+            pts[k].p[1] = v.y;
+            pts[k].p[2] = v.z;
+        }
+    }
+
+    // 重みを持つ頂点を格子に登録する (格子は縮尺した座標)
+    double vmin[3], vmax[3];
+    for (int a=0; a<3; a++) vmin[a] = vmax[a] = ldexp(weighted[0].p[a], sexp);
     for (size_t k=1; k<weighted.size(); k++) {
-        Vector<double> v = weighted[k].facet->vertex_value[weighted[k].index];
-        vmin.x = Min(vmin.x, v.x); vmin.y = Min(vmin.y, v.y); vmin.z = Min(vmin.z, v.z);
-        vmax.x = Max(vmax.x, v.x); vmax.y = Max(vmax.y, v.y); vmax.z = Max(vmax.z, v.z);
+        for (int a=0; a<3; a++) {
+            double sv = ldexp(weighted[k].p[a], sexp);
+            vmin[a] = Min(vmin[a], sv);
+            vmax[a] = Max(vmax[a], sv);
+        }
     }
     int div = (int)ceil(cbrt((double)weighted.size()));
     if (div<1)   div = 1;
     if (div>128) div = 128;
-    double size[3] = { vmax.x-vmin.x, vmax.y-vmin.y, vmax.z-vmin.z };
+    double size[3] = { vmax[0]-vmin[0], vmax[1]-vmin[1], vmax[2]-vmin[2] };     // 縮尺した座標なので 4 未満
     double cell = Max(size[0], Max(size[1], size[2]))/div;
-    if (cell<=0.0) cell = 1.0;
+    if (!(cell>0.0)) cell = 1.0;
     int nc[3];
-    for (int a=0; a<3; a++) nc[a] = Min((int)(size[a]/cell) + 1, div + 1);
+    for (int a=0; a<3; a++) {
+        double q = size[a]/cell;
+        int na = (q>=(double)div) ? div : (int)q;          // キャストする前に制限する
+        nc[a] = Min(na + 1, div + 1);
+    }
 
     std::vector<std::vector<int> > grid((size_t)nc[0]*nc[1]*nc[2]);
 
-    #define _WGRID_IDX(v, a, mn)  Max(0, Min(nc[a]-1, (int)floor(((v) - (mn))/cell)))
     for (size_t k=0; k<weighted.size(); k++) {
-        Vector<double> v = weighted[k].facet->vertex_value[weighted[k].index];
-        int gx = _WGRID_IDX(v.x, 0, vmin.x), gy = _WGRID_IDX(v.y, 1, vmin.y), gz = _WGRID_IDX(v.z, 2, vmin.z);
+        const double* v = weighted[k].p;
+        int gx = _wgrid_index(ldexp(v[0], sexp), vmin[0], cell, nc[0]);
+        int gy = _wgrid_index(ldexp(v[1], sexp), vmin[1], cell, nc[1]);
+        int gz = _wgrid_index(ldexp(v[2], sexp), vmin[2], cell, nc[2]);
         grid[((size_t)gz*nc[1] + gy)*nc[0] + gx].push_back((int)k);
     }
 
     // 重みの無い頂点毎に，最も近い重みを持つ頂点を探す（格子を内側から外側へ探索する）
-    int ret    = 0;
-    int filled = 0;
+    sources.reserve(empty.size());
     for (size_t e=0; e<empty.size(); e++) {
-        Vector<double> v = empty[e].facet->vertex_value[empty[e].index];
-        int gx = _WGRID_IDX(v.x, 0, vmin.x), gy = _WGRID_IDX(v.y, 1, vmin.y), gz = _WGRID_IDX(v.z, 2, vmin.z);
+        const double* v = empty[e].p;
+        int gx = _wgrid_index(ldexp(v[0], sexp), vmin[0], cell, nc[0]);
+        int gy = _wgrid_index(ldexp(v[1], sexp), vmin[1], cell, nc[1]);
+        int gz = _wgrid_index(ldexp(v[2], sexp), vmin[2], cell, nc[2]);
         int    best = -1;
-        double best_d2 = 0.0;
+        _WDist best_d = { true, true, 0.0, 0, 0.0 };
         int    maxr = Max(nc[0], Max(nc[1], nc[2]));
         for (int r=0; r<=maxr; r++) {
             // 半径 r の殻のセルを調べる
@@ -622,23 +765,79 @@ static int  _fill_empty_weights(MeshFacetNode* facet)
                         if (abs(x-gx)!=r && abs(y-gy)!=r && abs(z-gz)!=r) continue;
                         std::vector<int>& bucket = grid[((size_t)z*nc[1] + y)*nc[0] + x];
                         for (size_t b=0; b<bucket.size(); b++) {
-                            Vector<double> w = weighted[bucket[b]].facet->vertex_value[weighted[bucket[b]].index];
-                            double d2 = (w.x-v.x)*(w.x-v.x) + (w.y-v.y)*(w.y-v.y) + (w.z-v.z)*(w.z-v.z);
-                            if (best<0 || d2<best_d2) { best = bucket[b]; best_d2 = d2;}
+                            // 元の座標で比べる．距離の二乗が正規化数の範囲なら，そのまま比べる (_wdist() と同じ結果)
+                            const double* w = weighted[bucket[b]].p;
+                            double dx = w[0] - v[0], dy = w[1] - v[1], dz = w[2] - v[2];
+                            double d2 = dx*dx + dy*dy + dz*dz;
+                            if (d2>=DBL_MIN && d2<=DBL_MAX && best>=0 && best_d.fast && !best_d.zero) {
+                                if (d2<best_d.d2) { best = bucket[b]; best_d.d2 = d2;}
+                                continue;
+                            }
+                            _WDist d = _wdist(w, v);
+                            if (best<0 || _wdist_less(d, best_d)) { best = bucket[b]; best_d = d;}
                         }
                     }
                 }
             }
-            // 半径 r の殻より外側のセルは，距離が r*cell 以上ある（v が格子の外にある場合も含めて安全側）
-            if (best>=0 && sqrt(best_d2)<=r*cell) break;
+            // 半径 r の殻より外側のセルは，縮尺した座標で距離が r*cell 以上ある（v が格子の外にある場合も含めて安全側）．
+            // 添字の計算の丸めでセルの境界の点が隣のセルに入る場合に備えて，_WGRID_MARGIN だけ小さい値で判定する．
+            // 元の座標の距離に戻して (2^-sexp) best と比べる
+            if (best>=0) {
+                double lim = r*cell - _WGRID_MARGIN;
+                if (lim>0.0 && !_wdist_less(_wdist_scaled(lim, 0.0, 0.0, -2*sexp), best_d)) break;
+            }
         }
         if (best<0) {       // weighted が空でなければ，全セルを調べるので起きない
             PRINT_MESG("JBXL::FillEmptyWeights: ERROR: nearest weighted vertex is not found. this is coding miss!\n");
-            ret = -1;
-            break;
+            sources.clear();
+            return -1;
         }
+        EmptyWeightSource src = { empty[e].facet, empty[e].index, weighted[best].facet, weighted[best].index };
+        sources.push_back(src);
+    }
+    return 0;
+}
 
-        MeshFacetNode* ef = empty[e].facet;
+
+/**
+int  jbxl::FindEmptyWeightSources(MeshFacetNode* facet, std::vector<EmptyWeightSource>& sources)
+
+FillEmptyWeights() の補完元の選択だけを行う．SHELL（facet のリスト）の中で重みを持たない（重みの合計が 0 の）頂点ごとに，
+最も近い（メッシュ座標で）重みを持つ頂点を sources に返す (補完先の順番は FACET と頂点の順)．重みは変更しない．
+補完後の重みの総量を，複製する前に呼出し側で検査するために使う (FBXData)．
+
+@retval  0  正常．補完する頂点が無い場合は sources は空．
+@retval  1  SHELL の中に重みを持つ頂点が無い．sources は空．
+@retval -1  作業領域を確保できない，頂点の数が int の範囲を超える，頂点の座標が有限でない，又は頂点の領域が無い．sources は空．
+*/
+int  jbxl::FindEmptyWeightSources(MeshFacetNode* facet, std::vector<EmptyWeightSource>& sources)
+{
+    try {
+        return _find_empty_weight_sources(facet, sources);
+    }
+    catch (const std::bad_alloc&) {
+        sources.clear();
+        PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
+    }
+    return -1;
+}
+
+
+/**
+int  jbxl::CopyEmptyWeights(const std::vector<EmptyWeightSource>& sources)
+
+FindEmptyWeightSources() の結果に従って，補完元の頂点の重みの配列を補完先の頂点に複製する．
+補完先の FACET の weight_value が NULL の場合は確保する．補完した頂点の数を表示する (従来の FillEmptyWeights() と同じ)．
+
+@retval  0  正常
+@retval -1  確保に失敗した．エラーを表示する．重みは一部だけ書き換えられている．
+*/
+int  jbxl::CopyEmptyWeights(const std::vector<EmptyWeightSource>& sources)
+{
+    int ret    = 0;
+    int filled = 0;
+    for (size_t e=0; e<sources.size(); e++) {
+        MeshFacetNode* ef = sources[e].dst_facet;
         if (ef->weight_value==NULL) {
             ef->weight_value = newArray<ArrayParam<int> >(ef->num_vertex);
             if (ef->weight_value==NULL) {
@@ -647,15 +846,14 @@ static int  _fill_empty_weights(MeshFacetNode* facet)
                 break;
             }
         }
-        ArrayParam<int>& src = weighted[best].facet->weight_value[weighted[best].index];
-        if (!ef->weight_value[empty[e].index].dup(src, true)) {
+        ArrayParam<int>& src = sources[e].src_facet->weight_value[sources[e].src_index];
+        if (!ef->weight_value[sources[e].dst_index].dup(src, true)) {
             PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
             ret = -1;
             break;
         }
         filled++;
     }
-    #undef _WGRID_IDX
 
     if (filled>0) {
         PRINT_MESG("JBXL::FillEmptyWeights: weights of %d vertexes without weights are copied from the nearest vertexes.\n", filled);
@@ -668,20 +866,25 @@ static int  _fill_empty_weights(MeshFacetNode* facet)
 int  jbxl::FillEmptyWeights(MeshFacetNode* facet)
 
 SHELL（facet のリスト）の中で重みを持たない（重みの合計が 0 の）頂点に，最も近い（メッシュ座標で）重みを持つ頂点の重みをコピーする．
-GLTFData::fillEmptyWeights() の処理を，DAE (ColladaXML) と共通に使えるように移したもの．処理の内容は変えていない．
-作業領域の確保で std::bad_alloc が発生した場合に -1 を返すことだけを追加した（従来は例外がそのまま呼び出し元へ伝わっていた）．
+GLTFData::fillEmptyWeights() の処理を，DAE (ColladaXML) と共通に使えるように移したもの．
+補完元の選択 (FindEmptyWeightSources()) と複製 (CopyEmptyWeights()) を続けて行う．選択の規則 (同じ距離の場合を含む) は従来と同じ．
+格子の計算は縮尺した座標で行い，範囲外の値を整数にキャストしない．有限でない座標がある場合はエラーにする．
 
-@param  facet  SHELL の facet リストの先頭．facet の weight_value は書き換えられる．
+@param  facet  SHELL の facet のリストの先頭．facet の weight_value は書き換えられる．
 
 @retval  0  正常．すべての頂点が重みを持つ．
 @retval  1  SHELL の中に重みを持つ頂点が無い．何もしない．
-@retval -1  作業領域を確保できない．エラーを表示する．facet の weight_value は一部だけ書き換えられている．
+@retval -1  作業領域を確保できない，頂点の数が int の範囲を超える，又は頂点の座標が有限でない．エラーを表示する．
+            確保の失敗の場合，facet の weight_value は一部だけ書き換えられている．
 */
 int  jbxl::FillEmptyWeights(MeshFacetNode* facet)
 {
     // 作業領域 (std::vector) の確保に失敗した場合は -1 を返す（Debug 版の std::vector はコンストラクタでも確保する）．
     try {
-        return _fill_empty_weights(facet);
+        std::vector<EmptyWeightSource> sources;
+        int ret = FindEmptyWeightSources(facet, sources);
+        if (ret!=0) return ret;
+        return CopyEmptyWeights(sources);
     }
     catch (const std::bad_alloc&) {
         PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");

@@ -4,9 +4,9 @@
 /**
 @brief    BREP (Boundary REPresentation model) Library
 @file     BrepLib.h
-@version  2.1.0
+@version  2.2.0
 @author   Fumi.Iseki
-@date     2019 11/29
+@date     2026 12/29
 
 @attention
 注：Octreeのポリゴンの衝突検出は高速化が不十分．
@@ -16,7 +16,7 @@
 #include  "MeshObjectData.h"
 
 
-#define  BREPLIB_VERSION    "v2.1.0   '20 11/29" 
+#define  BREPLIB_VERSION    "v2.2.0   '26 12/29"
 #define  BREPLIB_NAME       "BREPLib" 
 #define  BREPLIB_COPYRIGHT  "by Fumi.Iseki 2003" 
 
@@ -42,7 +42,7 @@ public:
     int     addShell(MeshObjectData* mesh)  { return addSolid(mesh);}   // 有効なファセットの数を返す
     int     addSolid (MeshObjectData* mesh);                            // 有効なファセットの数を返す
     void    closeSolid(void) {}
-    void    outputFile(const char* fn, const char* path=NULL, bool asciifile=true);
+    bool    outputFile(const char* fn, const char* path=NULL, bool asciifile=true);    ///< 失敗した場合は false
 
     BREP_SOLID*  getMerge(CVCounter* counter=NULL);
 };

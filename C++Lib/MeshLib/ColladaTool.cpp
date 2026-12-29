@@ -276,7 +276,7 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
     tXML* bind_shape_tag = checkXml(add_xml_node(skin_tag, "bind_shape_matrix"));
     for (int i=1; i<=4; i++) {
         for (int j=1; j<=4; j++) {
-            checkXml(append_xml_content_node(bind_shape_tag, dtostr(skin_joint->bind_shape.element(i, j))));
+            checkXml(append_xml_content_node(bind_shape_tag, numToStr(skin_joint->bind_shape.element(i, j))));
         }
     }
 
@@ -316,7 +316,7 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
     for (int jnt=0; jnt<num_joints; jnt++) {
         for (int i=1; i<=4; i++) {
             for (int j=1; j<=4; j++) {
-                checkXml(append_xml_content_node(invbind_float_tag, dtostr(skin_joint->inverse_bind[jnt].element(i, j))));
+                checkXml(append_xml_content_node(invbind_float_tag, numToStr(skin_joint->inverse_bind[jnt].element(i, j))));
             }
         }
     }
@@ -475,9 +475,9 @@ char*  ColladaXML::addVertexSource(tXML* tag, MeshObjectData* shelldata)
         while (facet!=NULL) {
             Vector<double>* vect = facet->vertex_value;
             for (int i=0; i<facet->num_vertex; i++) {
-                checkXml(append_xml_content_node(source_array_tag, dtostr(vect[i].x)));
-                checkXml(append_xml_content_node(source_array_tag, dtostr(vect[i].y)));
-                checkXml(append_xml_content_node(source_array_tag, dtostr(vect[i].z)));
+                checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].x)));
+                checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].y)));
+                checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].z)));
             }
             facet = facet->next;
         }   
@@ -513,9 +513,9 @@ char*  ColladaXML::addNormalSource(tXML* tag, MeshObjectData* shelldata)
         while (facet!=NULL) {
             Vector<double>* vect = facet->normal_value;
             for (int i=0; i<facet->num_vertex; i++) {
-                checkXml(append_xml_content_node(source_array_tag, dtostr(vect[i].x)));
-                checkXml(append_xml_content_node(source_array_tag, dtostr(vect[i].y)));
-                checkXml(append_xml_content_node(source_array_tag, dtostr(vect[i].z)));
+                checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].x)));
+                checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].y)));
+                checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].z)));
             }
             facet = facet->next;
         }
@@ -562,8 +562,8 @@ char*  ColladaXML::addTexcrdSource(tXML* tag, MeshObjectData* shelldata)
                 facet->execAffineTransUVMap(uvmap, facet->num_texcrd);
 
                 for (int i=0; i<facet->num_texcrd; i++) {
-                    checkXml(append_xml_content_node(source_array_tag, dtostr(uvmap[i].u)));
-                    checkXml(append_xml_content_node(source_array_tag, dtostr(uvmap[i].v)));
+                    checkXml(append_xml_content_node(source_array_tag, numToStr(uvmap[i].u)));
+                    checkXml(append_xml_content_node(source_array_tag, numToStr(uvmap[i].v)));
                 }
             }
             deleteArrayNull(uvmap);
@@ -626,7 +626,7 @@ char*  ColladaXML::addWeightSource(tXML* tag, MeshObjectData* shelldata, Vector<
 
                         if (weight_value!=0) {
                             double value = weight_value/(double)total;
-                            checkXml(append_xml_content_node(source_array_tag, dtostr(value)));
+                            checkXml(append_xml_content_node(source_array_tag, numToStr(value)));
                             weight_index[vnum*num_joints + j].z = TRUE;
                             count++;
                         }
@@ -907,7 +907,7 @@ tXML*  ColladaXML::addEffect(const char* material_url, const char* file_id, Mate
     if (mparam.isSetGlow()) {
         tXML* emission_tag = checkXml(add_xml_node(phong_tag, "emission"));
         tXML* color_tag = checkXml(add_xml_node(emission_tag, "color"));
-        for (int i=0; i<3; i++) checkXml(append_xml_content_node(color_tag, dtostr(mparam.getGlow())));
+        for (int i=0; i<3; i++) checkXml(append_xml_content_node(color_tag, numToStr(mparam.getGlow())));
         checkXml(append_xml_content_node(color_tag, "1.0"));   // alpha
     }
 
@@ -915,7 +915,7 @@ tXML*  ColladaXML::addEffect(const char* material_url, const char* file_id, Mate
     if (mparam.isSetBright()) {
         tXML* ambient_tag = checkXml(add_xml_node(phong_tag, "ambient"));
         tXML* color_tag = checkXml(add_xml_node(ambient_tag, "color"));
-        for (int i=0; i<3; i++) checkXml(append_xml_content_node(color_tag, dtostr(mparam.getBright())));
+        for (int i=0; i<3; i++) checkXml(append_xml_content_node(color_tag, numToStr(mparam.getBright())));
         checkXml(append_xml_content_node(color_tag, "1.0"));   // alpha
     }
 
@@ -945,7 +945,7 @@ tXML*  ColladaXML::addEffect(const char* material_url, const char* file_id, Mate
         for (int i=0; i<4; i++) {
             double col = mparam.texture.getColor(i);
             if (forUnity && col==0.0) col = 0.0001;
-            checkXml(append_xml_content_node(color_tag, dtostr(col)));
+            checkXml(append_xml_content_node(color_tag, numToStr(col)));
         }
     }
 
@@ -956,18 +956,18 @@ tXML*  ColladaXML::addEffect(const char* material_url, const char* file_id, Mate
         if (forUnity && alpha<0.01) alpha = 0.01;
         tXML* transparency_tag = checkXml(add_xml_node(phong_tag, "transparency"));
         tXML* transfloat_tag   = checkXml(add_xml_node(transparency_tag, "float"));
-        checkXml(append_xml_content_node(transfloat_tag, dtostr(alpha)));
+        checkXml(append_xml_content_node(transfloat_tag, numToStr(alpha)));
     }
 
     // specular map & shininess 
     if (mparam.isSetShininess()) {
         tXML* specular_tag = checkXml(add_xml_node(phong_tag, "specular"));
         tXML* color_tag = checkXml(add_xml_node(specular_tag, "color"));
-        for (int i=0; i<4; i++) checkXml(append_xml_content_node(color_tag, dtostr(mparam.specmap.getColor(i))));
+        for (int i=0; i<4; i++) checkXml(append_xml_content_node(color_tag, numToStr(mparam.specmap.getColor(i))));
         //
         tXML* shininess_tag = checkXml(add_xml_node(phong_tag, "shininess"));
         tXML* shinfloat_tag = checkXml(add_xml_node(shininess_tag, "float"));
-        checkXml(append_xml_content_node(shinfloat_tag, dtostr(mparam.getShininess())));
+        checkXml(append_xml_content_node(shinfloat_tag, numToStr(mparam.getShininess())));
     }
 
     free_Buffer(&fid);
@@ -1029,6 +1029,50 @@ void  ColladaXML::addExtraBumpmap(tXML* profile_tag, const char* bump_id)
 /**
  Scene への配置（位置，サイズ，回転，コライダー, Joints_data）
 */
+// getInverseAffine() の結果 inv が a の逆変換か．getInverseAffine() は失敗すると単位変換を返すので，a が単位変換でないのに
+// inv が単位変換の場合は失敗とする．a，inv の行列の成分が有限でない場合も失敗とする．
+static bool  _dae_inverse_affine_ok(AffineTrans<double>& a, AffineTrans<double>& inv)
+{
+    bool a_identity = true, inv_identity = true;
+    for (int i=1; i<=4; i++) {
+        for (int j=1; j<=4; j++) {
+            double e = (i==j) ? 1.0 : 0.0;
+            double x = a.element(i, j), y = inv.element(i, j);
+            if (!std::isfinite(x) || !std::isfinite(y)) return false;
+            if (x!=e) a_identity = false;
+            if (y!=e) inv_identity = false;
+        }
+    }
+    return a_identity || !inv_identity;
+}
+
+
+// a の行列から成分 (computeComponents()) を計算できるか．AffineTrans の operator * は成分を使うが，computeComponents() は
+// 線形部分の列の長さが JBXL_EPS 未満の場合に何もせずに戻る (成分は単位変換のまま) ので，特異な行列は単位変換として扱われる．
+// 成分が有限で，列の長さが JBXL_EPS 以上，線形部分の行列式 / (列の長さの積) の絶対値が JBXL_EPS 以上 (退化していない) かを調べる．
+static bool  _dae_affine_components_ok(AffineTrans<double>& a)
+{
+    double m[3][3], len[3];
+    for (int i=1; i<=4; i++) {
+        for (int j=1; j<=4; j++) {
+            if (!std::isfinite(a.element(i, j))) return false;
+        }
+    }
+    for (int j=0; j<3; j++) {
+        len[j] = 0.0;
+        for (int i=0; i<3; i++) {
+            m[i][j] = a.element(i+1, j+1);
+            len[j] += m[i][j]*m[i][j];
+        }
+        len[j] = sqrt(len[j]);
+        if (!(len[j]>=JBXL_EPS) || !std::isfinite(len[j])) return false;
+    }
+    double det = m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1]) - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0]) + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]);
+    double nrm = det/len[0]/len[1]/len[2];
+    return std::isfinite(nrm) && fabs(nrm)>=JBXL_EPS;
+}
+
+
 void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObjectData* shelldata, bool collider, SkinJointData* skin_joint)
 {
     if ((geometry_id==NULL && controller_id==NULL) || shelldata==NULL) return;
@@ -1075,8 +1119,8 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
                     for (int i=1; i<=4; i++) {
                         for (int j=1; j<=4; j++) {
                             double element = skin_joint->alt_inverse_bind[jnt].element(i, j);
-                            if (i==1 && j==1) checkXml(set_xml_content_node(matrix_tag, dtostr(element)));                // 最初にタグを生成
-                            else           checkXml(append_xml_content_node(matrix_tag, dtostr(element)));
+                            if (i==1 && j==1) checkXml(set_xml_content_node(matrix_tag, numToStr(element)));                // 最初にタグを生成
+                            else           checkXml(append_xml_content_node(matrix_tag, numToStr(element)));
                         }
                     }
                 }
@@ -1107,9 +1151,20 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
 
         //**********************************************************************************
         // jointの位置合わせ用変換行列を計算
-        if (pelvis_num >= 0) {
+        if (pelvis_num >= 0 && (!_dae_affine_components_ok(skin_joint->inverse_bind[pelvis_num]) || !_dae_affine_components_ok(skin_joint->bind_shape))) {
+            // 特異な行列は operator * で単位変換として扱われる (computeComponents() が成分を計算しない) ので，積の前に調べる
+            PRINT_MESG("ERROR: ColladaXML::addScene: inverse_bind of mPelvis or bind_shape is not finite or singular. the DAE is not output.\n");
+            this->xml_error = true;
+        }
+        else if (pelvis_num >= 0) {
             AffineTrans<double> joint_space = skin_joint->inverse_bind[pelvis_num] * skin_joint->bind_shape;
             AffineTrans<double> joint_trans = joint_space.getInverseAffine();
+            // getInverseAffine() は逆変換できない (特異，又は有限でない) 場合に単位変換を返すので，失敗を検出する．
+            // 位置合わせの行列が作れない場合は，誤った配置の DAE を出力しない (xml_error)．
+            if (!_dae_inverse_affine_ok(joint_space, joint_trans)) {
+                PRINT_MESG("ERROR: ColladaXML::addScene: matrix of mPelvis (inverse_bind * bind_shape) is not finite or singular. the DAE is not output.\n");
+                this->xml_error = true;
+            }
 
             Vector<double> shift = joint_trans.execRotationScale(pelvis);
             joint_trans.setShift(joint_trans.getShift() - shift);
@@ -1156,7 +1211,7 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
     tXML* matrix_tag = checkXml(add_xml_node(node_tag, "matrix"));
     for (int i = 1; i <= 4; i++) {
         for (int j = 1; j <= 4; j++) {
-            checkXml(append_xml_content_node(matrix_tag, dtostr(affine.element(i, j))));
+            checkXml(append_xml_content_node(matrix_tag, numToStr(affine.element(i, j))));
         }
     }
 
@@ -1250,11 +1305,39 @@ bool  ColladaXML::existSameID(tXML* top, const char* tag, const char* id)
 }
 
 
-void  ColladaXML::outputFile(const char* fname, const char* path, int mode)
+/**
+bool  ColladaXML::outputFile(const char* fname, const char* path, int mode)
+
+DAE ファイル (path + 正規化した fname，拡張子は .dae) を出力する．
+XML の構築に失敗している場合 (xml_error．有限でない数値や逆行列の失敗を含む) は出力しない．
+ファイルは SafeOutputFile で作成し，書き込み，フラッシュ，クローズがすべて成功した場合だけ確定する．
+既存のファイルは置き換えるまで変更しない．失敗した場合は自分で作った不完全なファイルを削除する．
+
+@retval true   出力した
+@retval false  出力しなかった (xml_error，ファイル名が NULL，確保の失敗，ファイルの作成・書き込み・確定の失敗)
+*/
+bool  ColladaXML::outputFile(const char* fname, const char* path, int mode)
 {
+    if (fname==NULL) {
+        PRINT_MESG("ColladaXML::outputFile: ERROR: file name is NULL.\n");
+        return false;
+    }
+    if (this->xml_error) {          // XML の構築に失敗している．不完全な DAE は出力しない
+        PRINT_MESG("ColladaXML::outputFile: ERROR: failed to build the XML tree. file is not output. (%s)\n", fname);
+        return false;
+    }
+
     char* packname = pack_head_tail_char(get_file_name(fname), ' ');
+    if (packname==NULL) {
+        PRINT_MESG("ColladaXML::outputFile: ERROR: no more memory. (%s)\n", fname);
+        return false;
+    }
     Buffer file_name = make_Buffer_bystr(packname);
     ::free(packname);
+    if (file_name.buf==NULL) {
+        PRINT_MESG("ColladaXML::outputFile: ERROR: no more memory. (%s)\n", fname);
+        return false;
+    }
     //
     canonical_filename_Buffer(&file_name, TRUE);
     if (file_name.buf[0]=='.') file_name.buf[0] = '_';
@@ -1262,19 +1345,22 @@ void  ColladaXML::outputFile(const char* fname, const char* path, int mode)
     Buffer out_path;
     if (path==NULL) out_path = make_Buffer_bystr("./");
     else            out_path = make_Buffer_bystr(path);
-    cat_Buffer(&file_name, &out_path);
-    change_file_extension_Buffer(&out_path, ".dae");
-    //
-    if (this->xml_error) {          // XML の構築に失敗している．不完全な DAE は出力しない
-        PRINT_MESG("ColladaXML::outputFile: ERROR: failed to build the XML tree (%s)\n", (char*)out_path.buf);
+    if (out_path.buf==NULL || cat_Buffer(&file_name, &out_path)<0) {
+        PRINT_MESG("ColladaXML::outputFile: ERROR: no more memory. (%s)\n", fname);
         free_Buffer(&file_name);
         free_Buffer(&out_path);
-        return;
+        return false;
     }
-    FILE* fp = fopen((char*)out_path.buf, "wb");
+    change_file_extension_Buffer(&out_path, ".dae");
+    //
+    bool ret = false;
+    SafeOutputFile out;
+    FILE* fp = out.open((char*)out_path.buf);
     if (fp!=NULL) {
-        output_dae(fp, mode);
-        fclose(fp);
+        ret = output_dae(fp, mode);
+        if (!out.close()) ret = false;
+        if (ret && !out.commit()) ret = false;
+        if (!ret) PRINT_MESG("ColladaXML::outputFile: ERROR: File write Error! (%s)\n", (char*)out_path.buf);
     }
     else {
         PRINT_MESG("ColladaXML::outputFile: ERROR: File open Error! (%s)\n", (char*)out_path.buf);
@@ -1282,8 +1368,52 @@ void  ColladaXML::outputFile(const char* fname, const char* path, int mode)
 
     free_Buffer(&file_name);
     free_Buffer(&out_path);
+    return ret;
+}
 
-    return;
+
+/**
+bool  ColladaXML::output_dae(FILE* fp, int mode)
+
+XML を fp に書く (従来の print_xml() と同じ内容．fp が NULL の場合は stderr)．fp は閉じない (所有権は変わらない)．
+XML の文字列を作れない場合 (確保の失敗)，xml_error の場合，書き込みとフラッシュに失敗した場合 (ferror()) は false．
+*/
+bool  ColladaXML::output_dae(FILE* fp, int mode)
+{
+    if (fp==NULL) fp = stderr;
+    if (this->xml_error) return false;
+
+    tXML* pp = this->xml_tag;
+    if (pp!=NULL && pp->ldat.id==XML_ANCHOR_NODE) pp = pp->next;
+    if (pp==NULL) return false;
+
+    Buffer buf = xml_inverse_parse(pp, mode);
+    if (buf.buf==NULL) {
+        PRINT_MESG("ColladaXML::output_dae: ERROR: failed to generate the XML text.\n");
+        return false;
+    }
+    size_t len = strlen((const char*)buf.buf);
+    bool ok = (len==0 || fwrite(buf.buf, 1, len, fp)==len);
+    free_Buffer(&buf);
+    if (fflush(fp)!=0 || ferror(fp)) ok = false;
+    return ok;
+}
+
+
+/**
+char*  ColladaXML::numToStr(double v)
+
+出力する数値を dtostr() と同じ書式 ("%f") の文字列にする．DAE の float_array 等は xs:double なので，有限の値はそのまま書ける．
+有限でない値 (NaN，Inf) は DAE に書けないので，xml_error を立てて (最初の1回だけ表示する) DAE を出力しない．
+値を 0 や単位行列等に置き換えて出力することはしない．戻り値は dtostr() の内部の領域 (free しない)．
+*/
+char*  ColladaXML::numToStr(double v)
+{
+    if (!std::isfinite(v)) {
+        if (!this->xml_error) PRINT_MESG("ColladaXML: ERROR: value is not finite. the DAE is not output.\n");
+        this->xml_error = true;
+    }
+    return dtostr(v);
 }
 
 
@@ -1320,8 +1450,8 @@ void  ColladaXML::setJointLocationMatrix(void)
         for (int i=1; i<=4; i++) {
             for (int j=1; j<=4; j++) {
                 double element = affineSkeleton.element(i, j);
-                if (i==1 && j==1) checkXml(set_xml_content_node(avatar_tag, dtostr(element)));        // 最初にタグを生成
-                else           checkXml(append_xml_content_node(avatar_tag, dtostr(element)));
+                if (i==1 && j==1) checkXml(set_xml_content_node(avatar_tag, numToStr(element)));        // 最初にタグを生成
+                else           checkXml(append_xml_content_node(avatar_tag, numToStr(element)));
             }
         }
     }
@@ -1431,7 +1561,7 @@ void  ColladaXML::addCenterScene(void)
     tXML* matrix_tag = checkXml(add_xml_node(node_tag, "matrix"));
     for (int i=1; i<=4; i++) {
         for (int j=1; j<=4; j++) {
-            checkXml(append_xml_content_node(matrix_tag, dtostr(affine.element(i, j))));
+            checkXml(append_xml_content_node(matrix_tag, numToStr(affine.element(i, j))));
         }
     }
     affine.free();

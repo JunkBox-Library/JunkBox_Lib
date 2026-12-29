@@ -4,6 +4,11 @@
 @author   Fumi.Iseki (C)
 */
 
+#include  <algorithm>
+#include  <cmath>
+#include  <cfloat>
+#include  <map>
+#include  <new>
 #include  "GLTFDataTool.h"
 
 
@@ -157,6 +162,8 @@ void  GLTFData::init(void)
     this->data_error        = false;
 
     this->skeletons.clear();
+    this->joints_templates.clear();
+    this->joints_template_no = -1;
     this->skin_joints.clear();
     this->shell_skin.skin     = NULL;
     this->shell_skin.skeleton = -1;
@@ -186,6 +193,8 @@ void  GLTFData::free(void)
     this->joints_list = NULL;       // unnecessary. just to be sure
 
     this->skeletons.clear();
+    this->joints_templates.clear();
+    this->joints_template_no = -1;
     this->skin_joints.clear();
     this->shell_skin.joints.clear();
 
@@ -266,9 +275,34 @@ static void  _mul_matrix4(const double a[4][4], const double b[4][4], double c[4
 }
 
 
-// 部分ピボット選択付きの Gauss-Jordan 法．特異な場合は false
+// 全ての要素が有限か
+static bool  _finite_matrix4(const double m[4][4])
+{
+    for (int i=0; i<4; i++) for (int j=0; j<4; j++) if (!std::isfinite(m[i][j])) return false;
+    return true;
+}
+
+
+// 全ての要素が有限で，float に変換できる範囲 (絶対値が FLT_MAX 以下) か．float で出力する行列 (IBM，Armature) の検査
+static bool  _float_matrix4(const double m[4][4])
+{
+    for (int i=0; i<4; i++) for (int j=0; j<4; j++) if (!std::isfinite(m[i][j]) || fabs(m[i][j])>(double)FLT_MAX) return false;
+    return true;
+}
+
+
+// 有限で，float に変換できる範囲 (絶対値が FLT_MAX 以下) か．範囲外の値の float へのキャストは未定義動作になる
+static bool  _float_value(double v)
+{
+    return std::isfinite(v) && fabs(v)<=(double)FLT_MAX;
+}
+
+
+// 部分ピボット選択付きの Gauss-Jordan 法．特異な場合 (ピボットの絶対値が JBXL_EPS 未満)，入力，演算の途中，結果のいずれかに
+// 有限でない値がある場合は false (inv は変更しない)．NaN の比較は false になるので，ピボットの判定は「JBXL_EPS 以上でない」で行う．
 static bool  _inv_matrix4(const double m[4][4], double inv[4][4])
 {
+    if (!_finite_matrix4(m)) return false;
     double a[4][8];
     for (int i=0; i<4; i++) {
         for (int j=0; j<4; j++) {
@@ -279,14 +313,22 @@ static bool  _inv_matrix4(const double m[4][4], double inv[4][4])
     for (int c=0; c<4; c++) {
         int p = c;
         for (int r=c+1; r<4; r++) if (fabs(a[r][c])>fabs(a[p][c])) p = r;
-        if (fabs(a[p][c])<JBXL_EPS) return false;
+        if (!(fabs(a[p][c])>=JBXL_EPS)) return false;
         if (p!=c) for (int j=0; j<8; j++) { double t = a[c][j]; a[c][j] = a[p][j]; a[p][j] = t;}
         double pv = a[c][c];
-        for (int j=0; j<8; j++) a[c][j] /= pv;
+        for (int j=0; j<8; j++) {
+            a[c][j] /= pv;
+            if (!std::isfinite(a[c][j])) return false;
+        }
         for (int r=0; r<4; r++) {
             if (r==c) continue;
             double f = a[r][c];
-            if (f!=0.0) for (int j=0; j<8; j++) a[r][j] -= f*a[c][j];
+            if (f!=0.0) {
+                for (int j=0; j<8; j++) {
+                    a[r][j] -= f*a[c][j];
+                    if (!std::isfinite(a[r][j])) return false;
+                }
+            }
         }
     }
     for (int i=0; i<4; i++) {
@@ -602,19 +644,42 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
     this->addScenes();
     if (this->node_no==0) {
         this->addRootNode(affine);
+        if (this->data_error) {         // Root の行列を float で出力できない
+            free_Buffer(&this->alt_name);
+            return;
+        }
     }
-    if (this->has_joints && !this->registerSkinJoints(skin_joint, affine)) {
-        this->data_error = true;
+    if (this->has_joints) {
+        bool registered = false;
+        try {
+            registered = this->registerSkinJoints(skin_joint, affine);
+        }
+        catch (std::bad_alloc&) {       // スケルトンの作業用の複製や統合の確保の失敗．data_error なので出力しない
+            PRINT_MESG("GLTFData::addShell: ERROR: no more memory for the skeleton.\n");
+        }
+        if (!registered) {
+            this->data_error = true;
+            free_Buffer(&this->alt_name);
+            return;
+        }
+    }
+    this->addNodes(affine);
+    if (this->data_error) {             // ノードの行列を float で出力できない
         free_Buffer(&this->alt_name);
         return;
     }
-    this->addNodes(affine);
 
     this->addTextures(facet);
     this->addMaterials(facet);
 
     this->addMeshes(facet);
     this->execAffineUVMap(facet, affine);
+    // 頂点，法線，(変換後の) UV が float で出力できること (BIN データと accessor の min/max は float に変換する)
+    if (!this->checkShellFloat(facet)) {
+        this->data_error = true;
+        free_Buffer(&this->alt_name);
+        return;
+    }
 
     // for bin data
     if (this->bin_mode==JBXL_GLTF_BIN_AOS) {
@@ -675,6 +740,39 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
     free_Buffer(&this->alt_name);
     this->shell_no++;
     return;
+}
+
+
+/*
+bool  GLTFData::checkShellFloat(MeshFacetNode* facet)
+
+SHELL の全ての FACET の頂点，法線，UV が float で出力できる (有限で，絶対値が FLT_MAX 以下) か．
+BIN データ (createBinDataSeqAoS() 等) と accessor の min/max (getFacetMinMax()) は double を float に変換するので，
+範囲外の値をキャストする前に検査する (範囲外の値のキャストは未定義動作)．UV は execAffineUVMap() の後の値を検査する．
+false の場合は，エラーを表示する (呼出し側が data_error にする)．値は変更しない．
+*/
+bool  GLTFData::checkShellFloat(MeshFacetNode* facet)
+{
+    while (facet!=NULL) {
+        for (int i=0; i<facet->num_vertex; i++) {
+            bool ok = true;
+            if (facet->vertex_value!=NULL) {
+                ok = ok && _float_value(facet->vertex_value[i].x) && _float_value(facet->vertex_value[i].y) && _float_value(facet->vertex_value[i].z);
+            }
+            if (facet->normal_value!=NULL) {
+                ok = ok && _float_value(facet->normal_value[i].x) && _float_value(facet->normal_value[i].y) && _float_value(facet->normal_value[i].z);
+            }
+            if (facet->texcrd_value!=NULL && i<facet->num_texcrd) {
+                ok = ok && _float_value(facet->texcrd_value[i].u) && _float_value(facet->texcrd_value[i].v);
+            }
+            if (!ok) {
+                PRINT_MESG("GLTFData::checkShellFloat: ERROR: vertex, normal or uv of the shell is not finite or out of float range.\n");
+                return false;
+            }
+        }
+        facet = facet->next;
+    }
+    return true;
 }
 
 
@@ -849,6 +947,20 @@ void  GLTFData::addRootNode(AffineTrans<double>* affine)
             }
         }
         this->affineRoot.computeComponents();
+        // float で出力できない値 (有限でない，又は FLT_MAX を超える) は出力しない．data_error にする
+        for (int j=1; j<=4; j++) {
+            for (int i=1; i<=4; i++) {
+                double v = this->affineRoot.element(i, j);
+                if (!std::isfinite(v) || fabs(v)>(double)FLT_MAX) {
+                    if (!this->data_error) PRINT_MESG("GLTFData::addRootNode: ERROR: root matrix is not finite or out of float range.\n");
+                    this->data_error = true;
+                }
+            }
+        }
+        if (this->data_error) {
+            this->node_no++;
+            return;
+        }
         //
         tJson* root_matrix  = json_append_array_key(nodes_root, "matrix");
         for (int j=1; j<=4; j++) {
@@ -899,11 +1011,24 @@ void  GLTFData::addNodes(AffineTrans<double>* affine)
             bstrans.affineMatrixBefore(invroot);
             bstrans.computeMatrix();
 
+            // float で出力できない値 (有限でない，又は FLT_MAX を超える) はキャストしない．data_error にする
+            bool fok = true;
             for (int j=1; j<=4; j++) {
                 for (int i=1; i<=4; i++) {
-                    float element = (float)bstrans.element(i, j);
-                    json_append_array_real_val(matrix, element);
+                    if (!_float_value(bstrans.element(i, j))) fok = false;
                 }
+            }
+            if (fok) {
+                for (int j=1; j<=4; j++) {
+                    for (int i=1; i<=4; i++) {
+                        float element = (float)bstrans.element(i, j);
+                        json_append_array_real_val(matrix, element);
+                    }
+                }
+            }
+            else {
+                PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is not finite or out of float range.\n");
+                this->data_error = true;
             }
             bstrans.free();
             invroot.free();
@@ -956,6 +1081,324 @@ static bool  _get_common_linear_matrix(std::vector<GLTFSkeletonJoint>& joints, d
 }
 
 
+// 正規の階層 tmpl の名前からインデックスへの対応を作る．名前の重複，親のインデックスの範囲外，循環がある場合は false
+static bool  _joints_template_index(const GLTFJointsTemplate& tmpl, std::map<std::string, int>& index)
+{
+    index.clear();
+    int num = (int)tmpl.names.size();
+    if ((int)tmpl.parent.size()!=num) return false;
+    for (int i=0; i<num; i++) {
+        if (tmpl.parent[i]<-1 || tmpl.parent[i]>=num || tmpl.parent[i]==i) return false;
+        if (!index.insert(std::make_pair(tmpl.names[i], i)).second) return false;
+    }
+    for (int i=0; i<num; i++) {
+        int p = tmpl.parent[i], cnt = 0;
+        while (p>=0 && cnt<=num) { p = tmpl.parent[p]; cnt++;}
+        if (cnt>num) return false;
+    }
+    return true;
+}
+
+
+// スケルトンの全ての SHELL の階層 (vjoints, vparents) と矛盾しない一つの木 (parent) を作る (FBXDataTool の _fbx_merge_hierarchy() と同じ)．
+// names はスケルトンのジョイントの名前．
+// 正規の階層 tmpl がある場合: ジョイント j の親は，tmpl での j の祖先のうちスケルトンにある最も近いもの (無い場合は根)．
+//   tmpl に無いジョイントがある場合は false．
+// tmpl が無い場合: j の親は，j を含む各 SHELL での親の候補のうち，他の全ての候補を祖先に持つもの (最も深いもの)．祖先の関係は，
+//   全ての SHELL の親子の関係を合わせて推移的に辿る．そのような候補が無い場合は false (関係が分からないものは推測しない)．
+// どちらの場合も，循環する場合，統合した木を各 SHELL のジョイントに制限したときの最も近い祖先がその SHELL での親と一致しない
+// 場合は false (矛盾)．
+static bool  _merge_joint_hierarchy(const std::vector<std::string>& names, const std::vector<std::vector<int> >& vjoints,
+                                    const std::vector<std::vector<int> >& vparents, const GLTFJointsTemplate* tmpl, std::vector<int>& parent)
+{
+    int njnt = (int)names.size();
+    parent.assign(njnt, -1);
+    if (vjoints.size()!=vparents.size()) return false;
+    std::vector<std::vector<int> > vp(vjoints.size(), std::vector<int>(njnt, -2));     // SHELL v でのジョイント j の親．SHELL に無い場合は -2
+    for (size_t v=0; v<vjoints.size(); v++) {
+        if (vjoints[v].size()!=vparents[v].size()) return false;
+        for (size_t k=0; k<vjoints[v].size(); k++) {
+            int j = vjoints[v][k], p = vparents[v][k];
+            if (j<0 || j>=njnt || p<-1 || p>=njnt || p==j || vp[v][j]!=-2) return false;
+            vp[v][j] = p;
+        }
+        for (size_t k=0; k<vjoints[v].size(); k++) {
+            int p = vparents[v][k];
+            if (p>=0 && vp[v][p]==-2) return false;
+        }
+    }
+    if (tmpl!=NULL) {
+        std::map<std::string, int> index;
+        if (!_joints_template_index(*tmpl, index)) return false;
+        int ntmp = (int)tmpl->names.size();
+        std::vector<int> t2s(ntmp, -1), s2t(njnt, -1);
+        for (int j=0; j<njnt; j++) {
+            std::map<std::string, int>::const_iterator it = index.find(names[j]);
+            if (it==index.end() || t2s[it->second]>=0) return false;
+            t2s[it->second] = j;
+            s2t[j] = it->second;
+        }
+        for (int j=0; j<njnt; j++) {
+            int p = tmpl->parent[s2t[j]], cnt = 0;
+            while (p>=0 && t2s[p]<0 && cnt<=ntmp) { p = tmpl->parent[p]; cnt++;}
+            parent[j] = (p>=0 && cnt<=ntmp) ? t2s[p] : -1;
+        }
+    }
+    else {
+        std::vector<std::vector<int> > up(njnt);        // 全ての SHELL の子 → 親の辺
+        for (size_t v=0; v<vp.size(); v++) {
+            for (int j=0; j<njnt; j++) {
+                int p = vp[v][j];
+                if (p>=0 && std::find(up[j].begin(), up[j].end(), p)==up[j].end()) up[j].push_back(p);
+            }
+        }
+        for (int j=0; j<njnt; j++) {
+            const std::vector<int>& cand = up[j];
+            if (cand.empty()) continue;
+            int best = -1;
+            for (size_t c=0; c<cand.size() && best<0; c++) {
+                bool deepest = true;
+                for (size_t d=0; d<cand.size() && deepest; d++) {
+                    if (d==c) continue;
+                    // cand[d] が cand[c] の祖先か (辺を推移的に辿る)
+                    bool anc = false;
+                    std::vector<char> seen(njnt, 0);
+                    std::vector<int>  stack(1, cand[c]);
+                    seen[cand[c]] = 1;
+                    while (!stack.empty() && !anc) {
+                        int q = stack.back();
+                        stack.pop_back();
+                        for (size_t k=0; k<up[q].size(); k++) {
+                            int r = up[q][k];
+                            if (r==cand[d]) { anc = true; break;}
+                            if (!seen[r]) { seen[r] = 1; stack.push_back(r);}
+                        }
+                    }
+                    if (!anc) deepest = false;
+                }
+                if (deepest) best = cand[c];
+            }
+            if (best<0) return false;
+            parent[j] = best;
+        }
+    }
+    for (int j=0; j<njnt; j++) {
+        int p = parent[j], cnt = 0;
+        while (p>=0 && cnt<=njnt) { p = parent[p]; cnt++;}
+        if (cnt>njnt) return false;
+    }
+    for (size_t v=0; v<vjoints.size(); v++) {
+        for (size_t k=0; k<vjoints[v].size(); k++) {
+            int p = parent[vjoints[v][k]];
+            while (p>=0 && vp[v][p]==-2) p = parent[p];
+            if (p!=vparents[v][k]) return false;
+        }
+    }
+    return true;
+}
+
+
+// スケルトンのジョイントの名前
+static std::vector<std::string>  _skeleton_joint_names(const std::vector<GLTFSkeletonJoint>& joints)
+{
+    std::vector<std::string> names(joints.size());
+    for (size_t k=0; k<joints.size(); k++) names[k] = joints[k].name;
+    return names;
+}
+
+
+/**
+bool  GLTFData::setJointsHierarchy(tList* hierarchy)
+
+以後の addShell() で使う正規のジョイントの階層（間引く前のジョイントのテンプレートの木）を設定する (FBXData::setJointsHierarchy() と同じ)．
+hierarchy は joints_list と同じ形式のリスト（先頭はアンカー．ldat.id は ID，ldat.lv は親の ID，ldat.val は " が付いた名前）．
+内容は複製する（所有権は移らない）．NULL の場合は，以後の SHELL の正規の階層を不明にする．
+
+@retval false  ID や名前の重複，親子の循環がある．警告を表示して，以後の SHELL の正規の階層を不明にする．
+              std::bad_alloc の場合は data_error にする．
+*/
+bool  GLTFData::setJointsHierarchy(tList* hierarchy)
+{
+    this->joints_template_no = -1;
+    if (hierarchy==NULL) return true;
+
+    try {
+        GLTFJointsTemplate tmpl;
+        std::map<int, int> ids;
+        std::vector<int>   pid;
+        for (tList* lp=hierarchy->next; lp!=NULL; lp=lp->next) {
+            if (lp->ldat.val.buf==NULL || !ids.insert(std::make_pair(lp->ldat.id, (int)tmpl.names.size())).second) {
+                PRINT_MESG("GLTFData::setJointsHierarchy: WARNING: joints hierarchy is invalid (duplicated id). it is not used.\n");
+                return false;
+            }
+            tmpl.names.push_back((const char*)lp->ldat.val.buf);
+            pid.push_back(lp->ldat.lv);
+        }
+        tmpl.parent.assign(tmpl.names.size(), -1);
+        for (size_t i=0; i<pid.size(); i++) {
+            std::map<int, int>::const_iterator it = ids.find(pid[i]);
+            if (it!=ids.end()) tmpl.parent[i] = it->second;
+        }
+        std::map<std::string, int> index;
+        if (tmpl.names.empty() || !_joints_template_index(tmpl, index)) {
+            PRINT_MESG("GLTFData::setJointsHierarchy: WARNING: joints hierarchy is invalid (empty, duplicated name or cycle). it is not used.\n");
+            return false;
+        }
+        for (size_t t=0; t<this->joints_templates.size(); t++) {
+            if (this->joints_templates[t].names==tmpl.names && this->joints_templates[t].parent==tmpl.parent) {
+                this->joints_template_no = (int)t;
+                return true;
+            }
+        }
+        this->joints_templates.push_back(tmpl);
+        this->joints_template_no = (int)this->joints_templates.size() - 1;
+    }
+    catch (std::bad_alloc&) {
+        this->data_error = true;
+        PRINT_MESG("GLTFData::setJointsHierarchy: ERROR: no more memory.\n");
+        return false;
+    }
+    return true;
+}
+
+
+// スケルトン a と b の内容を交換する（例外を投げない）
+static void  _swap_skeleton(GLTFSkeleton& a, GLTFSkeleton& b)
+{
+    a.joints.swap(b.joints);
+    a.view_joints.swap(b.view_joints);
+    a.view_parents.swap(b.view_parents);
+    double t[4][4];
+    memcpy(t, a.armature, sizeof(t));     memcpy(a.armature, b.armature, sizeof(t));         memcpy(b.armature, t, sizeof(t));
+    memcpy(t, a.inv_armature, sizeof(t)); memcpy(a.inv_armature, b.inv_armature, sizeof(t)); memcpy(b.inv_armature, t, sizeof(t));
+    int n = a.tmpl; a.tmpl = b.tmpl; b.tmpl = n;
+}
+
+
+/**
+bool  GLTFData::mergeSkeletons(int a, int b)
+
+スケルトン b (a < b) を a に統合できる場合は統合する (後から登録した SHELL が，別々に作られたスケルトンの橋渡しになる場合．
+FBXDataTool の _fbx_merge_skeletons() と同じ)．条件は SHELL の共有と同じ: 正規の階層が同じで，共通するジョイントがあり，
+共通する全てのジョイントで Ga(j) = Y * Gb(j) となる定数行列 Y が存在し，階層を統合できること．名前が同じだけでは統合しない．
+追加するジョイントの大域変換 Armature_a * Y * Gb(j) が float で出力できない (有限でない，又は FLT_MAX を超える) 場合や特異な場合も
+統合しない (registerSkinJoints() の新規／共有の検査と同じ．既存のスケルトンは変更しない)．
+内部の処理であり，registerSkinJoints() からだけ呼ぶ (private)．
+b を使っていた skin (skin_joints と登録中の shell_skin) は a を使う．b の SHELL のバインドポーズは Armature_a * Y * Gb(j) * IBM になる
+(b の SHELL を後から共有で登録した場合と同じ．IBM は SHELL のデータなので変わらない)．
+全ての検査と確保を作業用のデータで行い，最後に例外を投げない処理だけで確定する．std::bad_alloc を投げる場合がある (何も変更しない)．
+*/
+bool  GLTFData::mergeSkeletons(int a, int b)
+{
+    if (a<0 || b<=a || b>=(int)this->skeletons.size()) return false;
+    const GLTFSkeleton& sa = this->skeletons[a];
+    const GLTFSkeleton& sb = this->skeletons[b];
+    if (sa.tmpl!=sb.tmpl || sa.tmpl>=(int)this->joints_templates.size()) return false;
+    const GLTFJointsTemplate* tmpl = (sa.tmpl>=0) ? &this->joints_templates[sa.tmpl] : NULL;
+
+    int nb = (int)sb.joints.size();
+    std::vector<int> bmap(nb, -1);
+    int ref = -1;
+    for (int k=0; k<nb; k++) {
+        for (int m=0; m<(int)sa.joints.size(); m++) {
+            if (sa.joints[m].name==sb.joints[k].name) { bmap[k] = m; break;}
+        }
+        if (ref<0 && bmap[k]>=0) ref = k;
+    }
+    if (ref<0) return false;
+
+    double y[4][4], yinv[4][4];
+    _mul_matrix4(sa.joints[bmap[ref]].mtx, sb.joints[ref].inv, y);    // Y = Ga(r) * Gb(r)^-1
+    if (!_inv_matrix4(y, yinv)) return false;
+    for (int k=0; k<nb; k++) {
+        if (bmap[k]<0) continue;
+        double e[4][4];
+        _mul_matrix4(y, sb.joints[k].mtx, e);
+        _mul_matrix4(sa.joints[bmap[k]].inv, e, e);
+        for (int i=0; i<3; i++) {
+            for (int m=0; m<4; m++) {
+                if (!(fabs(e[i][m] - ((i==m) ? 1.0 : 0.0))<=JBXL_GLTF_JOINT_EPS)) return false;
+            }
+        }
+    }
+    bool yid = true;
+    for (int i=0; i<4; i++) for (int m=0; m<4; m++) if (y[i][m]!=((i==m) ? 1.0 : 0.0)) yid = false;
+
+    GLTFSkeleton cand = sa;
+    size_t first_new = cand.joints.size();
+    for (int k=0; k<nb; k++) {
+        if (bmap[k]>=0) continue;
+        GLTFSkeletonJoint joint = sb.joints[k];
+        if (!yid) {
+            _mul_matrix4(y, sb.joints[k].mtx, joint.mtx);
+            if (!_inv_matrix4(joint.mtx, joint.inv)) return false;
+        }
+        cand.joints.push_back(joint);
+        bmap[k] = (int)cand.joints.size() - 1;
+    }
+    for (size_t v=0; v<sb.view_joints.size() && v<sb.view_parents.size(); v++) {
+        std::vector<int> vj, vpar;
+        for (size_t k=0; k<sb.view_joints[v].size() && k<sb.view_parents[v].size(); k++) {
+            int j = sb.view_joints[v][k], p = sb.view_parents[v][k];
+            if (j<0 || j>=nb || p<-1 || p>=nb) return false;
+            vj.push_back(bmap[j]);
+            vpar.push_back(p>=0 ? bmap[p] : -1);
+        }
+        cand.view_joints.push_back(vj);
+        cand.view_parents.push_back(vpar);
+    }
+    std::vector<int> merged;
+    if (!_merge_joint_hierarchy(_skeleton_joint_names(cand.joints), cand.view_joints, cand.view_parents, tmpl, merged)) return false;
+    for (size_t k=0; k<cand.joints.size(); k++) cand.joints[k].parent = (merged[k]>=0) ? cand.joints[merged[k]].name : std::string();
+    // 追加するジョイントの大域変換 Armature_a * G(j) が float で出力でき，正則であること (registerSkinJoints() の新規／共有と同じ条件)．
+    // 満たさない場合は統合しない (a，b は別のスケルトンのまま)
+    for (size_t k=first_new; k<cand.joints.size(); k++) {
+        double g[4][4], ginv[4][4];
+        _mul_matrix4(cand.armature, cand.joints[k].mtx, g);
+        if (!_float_matrix4(g) || !_inv_matrix4(g, ginv)) return false;
+    }
+
+    // b を使う skin のジョイントのインデックス
+    std::vector<std::vector<int> > sj(this->skin_joints.size());
+    for (size_t s=0; s<this->skin_joints.size(); s++) {
+        if (this->skin_joints[s].skeleton!=b) continue;
+        sj[s] = this->skin_joints[s].joints;
+        for (size_t c=0; c<sj[s].size(); c++) {
+            if (sj[s][c]<0 || sj[s][c]>=nb) return false;
+            sj[s][c] = bmap[sj[s][c]];
+        }
+    }
+    std::vector<int> cur;
+    if (this->shell_skin.skeleton==b) {
+        cur = this->shell_skin.joints;
+        for (size_t c=0; c<cur.size(); c++) {
+            if (cur[c]<0 || cur[c]>=nb) return false;
+            cur[c] = bmap[cur[c]];
+        }
+    }
+
+    // 確定（例外を投げない処理だけ）
+    this->skeletons[a].joints.swap(cand.joints);
+    this->skeletons[a].view_joints.swap(cand.view_joints);
+    this->skeletons[a].view_parents.swap(cand.view_parents);
+    for (size_t s=0; s<this->skin_joints.size(); s++) {
+        if (this->skin_joints[s].skeleton==b) {
+            this->skin_joints[s].skeleton = a;
+            this->skin_joints[s].joints.swap(sj[s]);
+        }
+        else if (this->skin_joints[s].skeleton>b) this->skin_joints[s].skeleton--;
+    }
+    if (this->shell_skin.skeleton==b) {
+        this->shell_skin.skeleton = a;
+        this->shell_skin.joints.swap(cur);
+    }
+    else if (this->shell_skin.skeleton>b) this->shell_skin.skeleton--;
+    for (int k=b; k+1<(int)this->skeletons.size(); k++) _swap_skeleton(this->skeletons[k], this->skeletons[k+1]);
+    this->skeletons.pop_back();
+    return true;
+}
+
+
 bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double>* affine)
 {
     // SHELL のジョイントをスケルトンに登録する．
@@ -970,7 +1413,9 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
     // そのスケルトンを使う（無いジョイントは X * B_k(j) として追加する）．この SHELL はバインドポーズで Armature * X * bind_shape の
     // 位置になる（スケルトンを共有する他の SHELL との位置関係が保たれる．装着した状態の配置）．
     // 共通するジョイントが無いスケルトンは，X を決められない（バインド空間の関係を確認できない）ので使わない．
+    // 行列が整合しても，階層が矛盾する (_merge_joint_hierarchy()) スケルトンは使わない．
     // そのようなスケルトンが無ければ，新しいスケルトンを作る．
+    // bind_shape は，新しいスケルトンと共有の両方で，有限で正則であることを最初に検査する．
     //
     // inverse_bind はせん断を含む場合があるので，AffineTrans の成分を経由せずに行列のまま計算する．
     // alt_inverse_bind（ジョイント位置）は親からの相対位置で，テンプレートで間引かれたジョイントの分が含まれないので使用しない．
@@ -994,19 +1439,48 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
         joint.node = -1;
         _get_affine_matrix(skin_joint->inverse_bind[jl->ldat.id], joint.inv);
         if (!_inv_matrix4(joint.inv, joint.mtx)) {
-            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: inverse bind matrix of joint %s is singular.\n", joint.name.c_str());
+            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: inverse bind matrix of joint %s is not finite or singular.\n", joint.name.c_str());
             return false;
         }
         shell_joints.push_back(joint);
     }
     int nshell = (int)shell_joints.size();
 
-    // 共通するジョイントで G(j) = X * B_k(j) となるスケルトンを探す
+    double bind_shape[4][4], inv_bind_shape[4][4];
+    _get_affine_matrix(skin_joint->bind_shape, bind_shape);
+    if (!_inv_matrix4(bind_shape, inv_bind_shape)) {        // 有限でない場合も false
+        PRINT_MESG("GLTFData::registerSkinJoints: ERROR: bind shape matrix is not finite or singular.\n");
+        return false;
+    }
+    // SHELL での親 (SHELL 内のインデックス)
+    std::vector<int> sparent(nshell, -1);
+    for (int j=0; j<nshell; j++) {
+        if (shell_joints[j].parent.empty()) continue;
+        for (int k=0; k<nshell; k++) if (k!=j && shell_joints[k].name==shell_joints[j].parent) { sparent[j] = k; break;}
+    }
+    // 正規の階層 (setJointsHierarchy()) が分かる場合は，SHELL の階層がその部分集合として妥当か調べる
+    int tmpl_no = -1;
+    if (this->joints_template_no>=0 && this->joints_template_no<(int)this->joints_templates.size()) {
+        std::vector<std::vector<int> > vj(1, std::vector<int>(nshell)), vpar(1, sparent);
+        for (int j=0; j<nshell; j++) vj[0][j] = j;
+        std::vector<int> merged;
+        if (_merge_joint_hierarchy(_skeleton_joint_names(shell_joints), vj, vpar, &this->joints_templates[this->joints_template_no], merged)) {
+            tmpl_no = this->joints_template_no;
+        }
+        else {
+            PRINT_MESG("GLTFData::registerSkinJoints: WARNING: joint hierarchy of the shell does not match the joints template. the template is not used for the shell.\n");
+        }
+    }
+    const GLTFJointsTemplate* tmpl = (tmpl_no>=0) ? &this->joints_templates[tmpl_no] : NULL;
+
+    // 共通するジョイントで G(j) = X * B_k(j) となり，階層が矛盾しないスケルトンを探す
     int    skl = -1;
-    bool   identity = true;     // X が単位行列
-    double xmtx[4][4];
+    bool   conflict = false;
+    GLTFSkeleton work;          // 共有する場合の，統合したジョイントと階層（作業用の複製．最後に確定する）
+    std::vector<int> jidx;      // SHELL のジョイントの，スケルトン内のインデックス
     for (int s=0; s<(int)this->skeletons.size() && skl<0; s++) {
         GLTFSkeleton& skeleton = this->skeletons[s];
+        if (skeleton.tmpl!=tmpl_no) continue;      // 正規の階層が違う (不明と既知も区別する)
         std::vector<int> shared(nshell, -1);
         int ref = -1;
         for (int j=0; j<nshell; j++) {
@@ -1016,8 +1490,9 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
             if (ref<0 && shared[j]>=0) ref = j;
         }
         if (ref<0) continue;        // 共通するジョイントが無い
-        double x[4][4];
+        double x[4][4], xinv[4][4];
         _mul_matrix4(skeleton.joints[shared[ref]].mtx, shell_joints[ref].inv, x);    // X = G(r) * inverse_bind_k(r)
+        if (!_inv_matrix4(x, xinv)) continue;       // 有限でない，又は特異
 
         // G(j)^-1 * X * B_k(j) が単位行列か（並進はジョイント空間での誤差）
         bool match = true;
@@ -1028,26 +1503,53 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
             _mul_matrix4(skeleton.joints[shared[j]].inv, e, e);
             for (int i=0; i<3 && match; i++) {
                 for (int m=0; m<4; m++) {
-                    if (fabs(e[i][m] - ((i==m) ? 1.0 : 0.0))>JBXL_GLTF_JOINT_EPS) { match = false; break;}
+                    if (!(fabs(e[i][m] - ((i==m) ? 1.0 : 0.0))<=JBXL_GLTF_JOINT_EPS)) { match = false; break;}   // NaN は不一致
                 }
             }
         }
-        if (match) {
-            skl = s;
-            memcpy(xmtx, x, sizeof(x));
-            for (int i=0; i<4; i++) for (int m=0; m<4; m++) if (x[i][m]!=((i==m) ? 1.0 : 0.0)) identity = false;
+        if (!match) continue;
+
+        bool xid = true;
+        for (int i=0; i<4; i++) for (int m=0; m<4; m++) if (x[i][m]!=((i==m) ? 1.0 : 0.0)) xid = false;
+        // 作業用の複製にジョイントと階層を追加して，階層を統合できるか調べる
+        GLTFSkeleton cand = skeleton;
+        std::vector<int> cidx(nshell, -1);
+        for (int j=0; j<nshell; j++) {
+            if (shared[j]>=0) { cidx[j] = shared[j]; continue;}
+            GLTFSkeletonJoint joint = shell_joints[j];
+            if (!xid) {
+                _mul_matrix4(x, shell_joints[j].mtx, joint.mtx);     // G(j) = X * B_k(j)
+                if (!_inv_matrix4(joint.mtx, joint.inv)) {
+                    PRINT_MESG("GLTFData::registerSkinJoints: ERROR: matrix of joint %s is not finite or singular.\n", joint.name.c_str());
+                    return false;
+                }
+            }
+            cand.joints.push_back(joint);
+            cidx[j] = (int)cand.joints.size() - 1;
         }
+        std::vector<int> vpar(nshell, -1);
+        for (int j=0; j<nshell; j++) if (sparent[j]>=0) vpar[j] = cidx[sparent[j]];
+        cand.view_joints.push_back(cidx);
+        cand.view_parents.push_back(vpar);
+        std::vector<int> merged;
+        if (!_merge_joint_hierarchy(_skeleton_joint_names(cand.joints), cand.view_joints, cand.view_parents, tmpl, merged)) {
+            conflict = true;
+            continue;
+        }
+        for (size_t k=0; k<cand.joints.size(); k++) cand.joints[k].parent = (merged[k]>=0) ? cand.joints[merged[k]].name : std::string();
+        skl = s;
+        work.joints.swap(cand.joints);
+        work.view_joints.swap(cand.view_joints);
+        work.view_parents.swap(cand.view_parents);
+        jidx.swap(cidx);
+    }
+    if (conflict && skl<0) {
+        PRINT_MESG("GLTFData::registerSkinJoints: joint hierarchy of the shell conflicts with other shells. another skeleton is used.\n");
     }
 
-    bool new_skeleton = false;
     if (skl<0) {
         GLTFSkeleton skeleton;
-        double bind_shape[4][4], inv_bind_shape[4][4];
-        _get_affine_matrix(skin_joint->bind_shape, bind_shape);
-        if (!_inv_matrix4(bind_shape, inv_bind_shape)) {
-            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: bind shape matrix is singular.\n");
-            return false;
-        }
+        skeleton.tmpl = tmpl_no;
         // trans は addNodes() のメッシュの変換と同じ
         AffineTrans<double> trans   = this->getAffineBaseTrans4Engine();
         AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
@@ -1086,44 +1588,69 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
                 }
             }
         }
-        if (!_inv_matrix4(skeleton.armature, skeleton.inv_armature)) {
-            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: armature matrix is singular.\n");
+        if (!_float_matrix4(skeleton.armature) || !_inv_matrix4(skeleton.armature, skeleton.inv_armature)) {
+            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: armature matrix is not finite or singular.\n");
             return false;
+        }
+        // ジョイントと階層 (SHELL の親．階層が循環する等で統合できない場合は，従来どおり入力の親のまま addSkeletonNodes() に任せる)
+        for (int j=0; j<nshell; j++) {
+            skeleton.joints.push_back(shell_joints[j]);
+            jidx.push_back(j);
+        }
+        skeleton.view_joints.push_back(jidx);
+        skeleton.view_parents.push_back(sparent);
+        std::vector<int> merged;
+        if (_merge_joint_hierarchy(_skeleton_joint_names(skeleton.joints), skeleton.view_joints, skeleton.view_parents, tmpl, merged)) {
+            for (int k=0; k<nshell; k++) skeleton.joints[k].parent = (merged[k]>=0) ? skeleton.joints[merged[k]].name : std::string();
+        }
+        else {
+            PRINT_MESG("GLTFData::registerSkinJoints: WARNING: joint hierarchy of the shell is invalid.\n");
+        }
+        // ジョイントの大域変換 Armature * G(j) が有限で正則であること (出力は float)
+        for (int j=0; j<nshell; j++) {
+            double g[4][4], ginv[4][4];
+            _mul_matrix4(skeleton.armature, skeleton.joints[j].mtx, g);
+            if (!_float_matrix4(g) || !_inv_matrix4(g, ginv)) {
+                PRINT_MESG("GLTFData::registerSkinJoints: ERROR: matrix of joint %s is not finite or singular.\n", shell_joints[j].name.c_str());
+                return false;
+            }
         }
         if (!this->skeletons.empty()) {
             PRINT_MESG("GLTFData::registerSkinJoints: joints of the shell do not match other shells. another skeleton is used.\n");
         }
         this->skeletons.push_back(skeleton);
         skl = (int)this->skeletons.size() - 1;
-        new_skeleton = true;
     }
-
-    // ジョイントを登録する
-    GLTFSkeleton& skeleton = this->skeletons[skl];
-    for (int j=0; j<nshell; j++) {
-        int idx = -1;
-        for (int k=0; k<(int)skeleton.joints.size(); k++) {
-            if (skeleton.joints[k].name==shell_joints[j].name) { idx = k; break;}
-        }
-        if (idx>=0) {
-            // 親が分からなかったジョイントは，この SHELL で分かれば設定する
-            if (skeleton.joints[idx].parent.empty()) skeleton.joints[idx].parent = shell_joints[j].parent;
-        }
-        else {
-            GLTFSkeletonJoint joint = shell_joints[j];
-            if (!new_skeleton && !identity) {
-                _mul_matrix4(xmtx, shell_joints[j].mtx, joint.mtx);     // G(j) = X * B_k(j)
-                if (!_inv_matrix4(joint.mtx, joint.inv)) {
-                    PRINT_MESG("GLTFData::registerSkinJoints: ERROR: matrix of joint %s is singular.\n", joint.name.c_str());
-                    return false;
-                }
+    else {
+        // 追加したジョイントの大域変換 Armature * G(j) が有限で正則であること (出力は float)
+        for (int j=0; j<nshell; j++) {
+            double g[4][4], ginv[4][4];
+            _mul_matrix4(this->skeletons[skl].armature, work.joints[jidx[j]].mtx, g);
+            if (!_float_matrix4(g) || !_inv_matrix4(g, ginv)) {
+                PRINT_MESG("GLTFData::registerSkinJoints: ERROR: matrix of joint %s is not finite or singular.\n", shell_joints[j].name.c_str());
+                return false;
             }
-            skeleton.joints.push_back(joint);
-            idx = (int)skeleton.joints.size() - 1;
         }
-        this->shell_skin.joints.push_back(idx);
+        // 確定
+        this->skeletons[skl].joints.swap(work.joints);
+        this->skeletons[skl].view_joints.swap(work.view_joints);
+        this->skeletons[skl].view_parents.swap(work.view_parents);
     }
+    this->shell_skin.joints = jidx;
     this->shell_skin.skeleton = skl;
+
+    // 後から登録した SHELL が，別々に作られたスケルトンの橋渡しになる場合は統合する
+    int bridged = 0;
+    bool again = true;
+    while (again) {
+        again = false;
+        for (int a=0; a<(int)this->skeletons.size() && !again; a++) {
+            for (int b=a+1; b<(int)this->skeletons.size() && !again; b++) {
+                if (this->mergeSkeletons(a, b)) { bridged++; again = true;}
+            }
+        }
+    }
+    if (bridged>0) PRINT_MESG("GLTFData::registerSkinJoints: skeletons are merged through the joints of the shell.\n");
 
     return true;
 }
@@ -1170,6 +1697,11 @@ void  GLTFData::addSkeletonNodes(void)
             if (parent[j]<0) json_append_array_int_val(skeleton_children, skeleton.joints[j].node);
         }
         tJson* skeleton_matrix = json_append_array_key(skeleton_root, "matrix");
+        if (!_float_matrix4(skeleton.armature)) {           // registerSkinJoints() で検査済み
+            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: armature matrix is not finite.\n");
+            this->data_error = true;
+            return;
+        }
         for (int j=0; j<4; j++) {
             for (int i=0; i<4; i++) {
                 json_append_array_real_val(skeleton_matrix, (float)skeleton.armature[i][j]);
@@ -1200,8 +1732,15 @@ void  GLTFData::addSkeletonNodes(void)
             else              memcpy(local, joint.mtx, sizeof(local));
 
             double trs[10];
-            if (!_decompose_matrix4(local, trs)) {
+            bool trs_ok = _finite_matrix4(local);
+            if (trs_ok && !_decompose_matrix4(local, trs)) {
                 PRINT_MESG("GLTFData::addSkeletonNodes: WARNING: local matrix of joint %s has shear. it is approximated.\n", joint.name.c_str());
+            }
+            for (int i=0; i<10 && trs_ok; i++) if (!std::isfinite(trs[i]) || fabs(trs[i])>(double)FLT_MAX) trs_ok = false;
+            if (!trs_ok) {      // float で出力できない値は出力しない
+                PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: local transform of joint %s is not finite.\n", joint.name.c_str());
+                this->data_error = true;
+                return;
             }
             tJson* shift = json_append_array_key(skltn, "translation");
             for (int i=0; i<3; i++) json_append_array_real_val(shift, (float)trs[i]);
@@ -1530,6 +2069,7 @@ void  GLTFData::closeSolid(void)
     if (!this->has_skeleton_node && !this->skeletons.empty()) {
         this->addSkeletonNodes();
         this->has_skeleton_node = true;
+        if (this->data_error) return;           // float で出力できない値がある
     }
     if (this->bin_buffer.buf==NULL && !this->bin_seq) {
         if (this->bin_mode==JBXL_GLTF_BIN_AOS) createBinDataAoS();
@@ -2277,6 +2817,12 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
             double ibm[4][4];
             AffineTrans<double>* ue = (this->engine==JBXL_3D_ENGINE_UE) ? ue_trans : NULL;    // for UE5 Bug
             _get_ibm_matrix(skin_joint, jnt, ue, ibm);
+            if (!_float_matrix4(ibm)) {         // float に変換できない値はキャストしない
+                PRINT_MESG("GLTFData::createShellGeomertyData: ERROR: inverse bind matrix is not finite or out of float range.\n");
+                this->data_error = true;
+                delete(shell_node);
+                return;
+            }
 
             int ks = (int)jord*16;
             for (int j=0; j<4; j++) {
@@ -2532,6 +3078,11 @@ void  GLTFData::createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>*
         double ibm[4][4];
         AffineTrans<double>* ue = (this->engine==JBXL_3D_ENGINE_UE) ? ue_trans : NULL;    // for UE5 Bug
         _get_ibm_matrix(skin_joint, jnt, ue, ibm);
+        if (!_float_matrix4(ibm)) {             // float に変換できない値はキャストしない．data_error なので出力しない
+            PRINT_MESG("GLTFData::createBinDataIBM: ERROR: inverse bind matrix is not finite or out of float range.\n");
+            this->data_error = true;
+            return;
+        }
 
         for (int j=0; j<4; j++) {
             for (int i=0; i<4; i++) {
@@ -2550,45 +3101,77 @@ void  GLTFData::createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>*
 // Output
 //
 
-void  GLTFData::outputFile(const char* fname, const char* out_dirn, const char* tex_dirn, const char* bin_dirn)
+/**
+bool  GLTFData::outputFile(const char* fname, const char* out_dirn, const char* tex_dirn, const char* bin_dirn)
+
+glTF (out_dirn + 正規化した fname + ".gltf" と out_dirn + bin_dirn + fname + ".bin") 又は GLB (out_dirn + fname + ".glb") を出力する．
+data_error の場合は出力しない．形状の無いデータは出力しない (エラーではない)．
+各ファイルは SafeOutputFile で作成し，必要な全てのファイルの書き込み，フラッシュ，クローズが成功した場合だけ確定する．
+失敗した場合は，自分で作った一時ファイル又は新規のファイルを削除し，既存のファイルは変更しない．
+glTF の確定は BIN，JSON の順で，途中で失敗した場合は先に確定した BIN は元に戻らない．
+出力の処理で JSON を変更する (buffers の追加，テクスチャのパスの変換) ので，同じデータで2回以上は呼ばない (従来と同じ)．
+
+@retval true   出力した，又は形状が無いので出力しなかった
+@retval false  出力に失敗した，又は data_error
+*/
+bool  GLTFData::outputFile(const char* fname, const char* out_dirn, const char* tex_dirn, const char* bin_dirn)
 {
     if (this->data_error) {     // ジョイントの不整合などを検出している．不完全な glTF は出力しない
-        PRINT_MESG("GLTFData::outputFile: ERROR: data error has occurred. file is not output.\n");
-        return;
+        PRINT_MESG("GLTFData::outputFile: ERROR: data error has occurred. file is not output. (%s)\n", fname!=NULL ? fname : "");
+        return false;
+    }
+    if (fname==NULL) {
+        PRINT_MESG("GLTFData::outputFile: ERROR: file name is NULL.\n");
+        return false;
     }
     // 形状の無いデータ（SHELL が無い，又は BIN データが空）は出力しない（G-02．以前は存在しないメッシュを参照し，
     // byteLength の不正な glTF を出力していた）．BIN データの大きさがあるのに領域が無い場合はエラーにする．
     if (this->shell_no==0 || this->bin_buffer.vldsz<=0) {
-        PRINT_MESG("GLTFData::outputFile: WARNING: no geometry data. file is not output. (%s)\n", fname!=NULL ? fname : "");
-        return;
+        PRINT_MESG("GLTFData::outputFile: WARNING: no geometry data. file is not output. (%s)\n", fname);
+        return true;
     }
     if (this->bin_buffer.buf==NULL) {
-        PRINT_MESG("GLTFData::outputFile: ERROR: binary data is lost. file is not output. (%s)\n", fname!=NULL ? fname : "");
+        PRINT_MESG("GLTFData::outputFile: ERROR: binary data is lost. file is not output. (%s)\n", fname);
         this->data_error = true;
-        return;
+        return false;
     }
 
     char* packname = pack_head_tail_char(get_file_name(fname), ' ');
+    if (packname==NULL) {
+        PRINT_MESG("GLTFData::outputFile: ERROR: no more memory. (%s)\n", fname);
+        return false;
+    }
     Buffer file_name = make_Buffer_bystr(packname);
     ::free(packname);
+    if (file_name.buf==NULL) {
+        PRINT_MESG("GLTFData::outputFile: ERROR: no more memory. (%s)\n", fname);
+        return false;
+    }
     //
     canonical_filename_Buffer(&file_name, TRUE);
     if (file_name.buf[0]=='.') file_name.buf[0] = '_';
     
     //
+    bool ret = false;
     if (this->glb_out) {
-        this->output_glb ((char*)file_name.buf, (char*)out_dirn, (char*)tex_dirn, (char*)bin_dirn);
+        ret = this->output_glb ((char*)file_name.buf, (char*)out_dirn, (char*)tex_dirn, (char*)bin_dirn);
     }
     else {
-        this->output_gltf((char*)file_name.buf, (char*)out_dirn, (char*)tex_dirn, (char*)bin_dirn);
+        ret = this->output_gltf((char*)file_name.buf, (char*)out_dirn, (char*)tex_dirn, (char*)bin_dirn);
     }
 
     free_Buffer(&file_name);
-    return;
+    return ret;
 }
 
 
-void  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
+/**
+bool  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
+
+glTF の JSON ファイルと BIN ファイルを出力する (outputFile() から呼ぶ)．両方の書き込みが成功した場合だけ確定する．
+JSON の文字列を作れない場合，ファイルの作成・書き込み・確定に失敗した場合は false．
+*/
+bool  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
 {
     Buffer out_path = make_Buffer_bystr(out_dirn);
     cat_s2Buffer(fn, &out_path);
@@ -2607,6 +3190,14 @@ void  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_
     replace_char(rel_path.buf, rel_path.vldsz, '\\', '/');
     replace_char(tex_path.buf, tex_path.vldsz, '\\', '/');
 #endif
+    if (out_path.buf==NULL || bin_path.buf==NULL || rel_path.buf==NULL) {
+        PRINT_MESG("GLTFData::output_gltf: ERROR: no more memory.\n");
+        free_Buffer(&tex_path);
+        free_Buffer(&rel_path);
+        free_Buffer(&out_path);
+        free_Buffer(&bin_path);
+        return false;
+    }
     convertJson_TexturePath((char*)tex_path.buf);
 
     // update buffers
@@ -2627,41 +3218,73 @@ void  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_
         ::free(big_buf);
     }
 */
-    // output json data
-    FILE* fp = fopen((char*)out_path.buf, "w");
-    if (fp!=NULL) {
-        print_json(fp, this->json_data, JSON_INDENT_FORMAT);
-        bool werr = (ferror(fp)!=0);
-        if (fclose(fp)!=0) werr = true;
-        if (werr) PRINT_MESG("GLTFData::output_gltf: ERROR: Json file write Error! (%s)\n", (char*)out_path.buf);
+    bool ok = true;
+    SafeOutputFile json_out, bin_out;       // 確定しなかったファイルはデストラクタで削除する
+
+    // output json data（従来の print_json(fp, json_data, JSON_INDENT_FORMAT) と同じ内容．テキストモード）
+    Buffer json_buf = json_inverse_parse(this->json_data, JSON_INDENT_FORMAT);
+    if (json_buf.buf==NULL) {
+        PRINT_MESG("GLTFData::output_gltf: ERROR: failed to generate json data. file is not output. (%s)\n", (char*)out_path.buf);
+        ok = false;
     }
     else {
-        PRINT_MESG("GLTFData::output_gltf: ERROR: Json file open Error! (%s)\n", (char*)out_path.buf);
+        FILE* fp = json_out.open((char*)out_path.buf, true);
+        if (fp!=NULL) {
+            size_t len = strlen((const char*)json_buf.buf);
+            if (len>0 && fwrite(json_buf.buf, 1, len, fp)!=len) ok = false;
+            if (!json_out.close()) ok = false;
+            if (!ok) PRINT_MESG("GLTFData::output_gltf: ERROR: Json file write Error! (%s)\n", (char*)out_path.buf);
+        }
+        else {
+            PRINT_MESG("GLTFData::output_gltf: ERROR: Json file open Error! (%s)\n", (char*)out_path.buf);
+            ok = false;
+        }
     }
+    free_Buffer(&json_buf);
 
     // output binary data（outputFile() で bin_buffer が空でないことを確認している）
-    fp = fopen((char*)bin_path.buf, "wb");
-    if (fp!=NULL) {
-        bool wok = true;
-        if (this->bin_buffer.buf!=NULL && this->bin_buffer.vldsz>0) {
-            wok = (fwrite((void*)(this->bin_buffer.buf), (size_t)this->bin_buffer.vldsz, 1, fp)==1);
+    if (ok) {
+        FILE* fp = bin_out.open((char*)bin_path.buf);
+        if (fp!=NULL) {
+            if (this->bin_buffer.buf!=NULL && this->bin_buffer.vldsz>0) {
+                if (fwrite((void*)(this->bin_buffer.buf), (size_t)this->bin_buffer.vldsz, 1, fp)!=1) ok = false;
+            }
+            if (!bin_out.close()) ok = false;
+            if (!ok) PRINT_MESG("GLTFData::output_gltf: ERROR: Binary file write Error! (%s)\n", (char*)bin_path.buf);
         }
-        if (fclose(fp)!=0) wok = false;
-        if (!wok) PRINT_MESG("GLTFData::output_gltf: ERROR: Binary file write Error! (%s)\n", (char*)bin_path.buf);
+        else {
+            PRINT_MESG("GLTFData::output_gltf: ERROR: Binary file open Error! (%s)\n", (char*)bin_path.buf);
+            ok = false;
+        }
     }
-    else {
-        PRINT_MESG("GLTFData::output_gltf: ERROR: Binary file open Error! (%s)\n", (char*)bin_path.buf);
+
+    // 両方の書き込みが成功した場合だけ確定する (BIN，JSON の順)
+    if (ok && !bin_out.commit()) {
+        PRINT_MESG("GLTFData::output_gltf: ERROR: failed to replace the binary file. (%s)\n", (char*)bin_path.buf);
+        ok = false;
+    }
+    if (ok && !json_out.commit()) {
+        PRINT_MESG("GLTFData::output_gltf: ERROR: failed to replace the json file. (%s)\n", (char*)out_path.buf);
+        ok = false;
     }
 
     free_Buffer(&tex_path);
     free_Buffer(&rel_path);
     free_Buffer(&out_path);
     free_Buffer(&bin_path);
-    return;
+    return ok;
 }
 
 
-void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
+/**
+bool  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
+
+GLB ファイルを出力する (outputFile() から呼ぶ)．大きさの上限，テクスチャの情報の取得，JSON の生成，ファイルの書き込みに
+失敗した場合は false (ファイルを確定しない)．存在しない，又は大きさが 0 か 4GB 以上の画像は従来どおり埋め込まずに uri を残す
+(getGLBTextureInfo()．エラーではない)．埋め込むことにした画像を読めない場合 (開けない，読み込みの不足，確保の失敗) は，
+0 で埋めた不正な GLB を出力せずに false を返す．
+*/
+bool  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
 {
     UNUSED(bin_dirn);
 
@@ -2688,7 +3311,7 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
         PRINT_MESG("GLTFData::output_glb: ERROR: failed to get texture information. file is not output. (%s)\n", (char*)out_path.buf);
         free_Buffer(&out_path);
         free_Buffer(&tex_path);
-        return;
+        return false;
     }
 
     // サイズの確認 (1)．BIN チャンク（バイナリデータ + テクスチャ + PAD）と固定長部分が 32bit に収まること．
@@ -2708,7 +3331,7 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
         free_Buffer(&out_path);
         free_Buffer(&tex_path);
         freeGLBTextureInfo(texture_info);
-        return;
+        return false;
     }
 
     uDWord tex_size = convertJson_gltf2glb(texture_info);
@@ -2748,7 +3371,7 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
         free_Buffer(&tex_path);
         free_Buffer(&json_out);
         freeGLBTextureInfo(texture_info);
-        return;
+        return false;
     }
 
     uDWord len        = json_out.vldsz;         // + sizeof(uDWord)*2;
@@ -2770,58 +3393,70 @@ void  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
     header.length = sizeof(glbFileHeader) + json_chunk.length + bin_chunk.length + sizeof(uDWord)*4;
 
     // output
-    FILE* fp = fopen((char*)out_path.buf, "wb");
+    bool ok = true;
+    SafeOutputFile out;                     // 確定しなかったファイルはデストラクタで削除する
+    FILE* fp = out.open((char*)out_path.buf);
     if (fp!=NULL) {
-        fwrite((void*)(&header), sizeof(glbFileHeader), 1, fp);
+        if (fwrite((void*)(&header), sizeof(glbFileHeader), 1, fp)!=1) ok = false;
         // Json
-        fwrite((void*)(&json_chunk), sizeof(uDWord)*2, 1, fp);
-        fwrite((void*)(json_chunk.data), json_out.vldsz, 1, fp);
-        for (uDWord i=0; i<json_chunk.pad; i++) fwrite((void*)" ", 1, 1, fp);
+        if (ok && fwrite((void*)(&json_chunk), sizeof(uDWord)*2, 1, fp)!=1) ok = false;
+        if (ok && fwrite((void*)(json_chunk.data), json_out.vldsz, 1, fp)!=1) ok = false;
+        for (uDWord i=0; i<json_chunk.pad && ok; i++) if (fwrite((void*)" ", 1, 1, fp)!=1) ok = false;
         // Bin（outputFile() で bin_buffer が空でないことを確認している．空の場合は書かない）
-        fwrite((void*)(&bin_chunk), sizeof(uDWord)*2, 1, fp);
-        if (bin_chunk.data!=NULL && bin_buffer.vldsz>0) fwrite((void*)(bin_chunk.data), (size_t)bin_buffer.vldsz, 1, fp);
-        for (uDWord i=0; i<bin_chunk.pad; i++) fwrite((void*)"\0", 1, 1, fp);
-        // Texrure
+        if (ok && fwrite((void*)(&bin_chunk), sizeof(uDWord)*2, 1, fp)!=1) ok = false;
+        if (ok && bin_chunk.data!=NULL && bin_buffer.vldsz>0) {
+            if (fwrite((void*)(bin_chunk.data), (size_t)bin_buffer.vldsz, 1, fp)!=1) ok = false;
+        }
+        for (uDWord i=0; i<bin_chunk.pad && ok; i++) if (fwrite((void*)"\0", 1, 1, fp)!=1) ok = false;
+        if (!ok) PRINT_MESG("GLTFData::output_glb: ERROR: GLB file write Error! (%s)\n",  (char*)out_path.buf);
+        // Texrure（埋め込むことにした画像を読めない場合は，ヘッダに書いた長さを保てないので GLB を確定しない）
         glbTextureInfo* tex_info = texture_info;
-        while (tex_info!=NULL) {
-            // 読めなかった部分は 0 で埋めて，ヘッダに書いた長さとオフセットを保つ
+        while (tex_info!=NULL && ok) {
             size_t got = 0;
             uByte* tex_buf = (uByte*)malloc(tex_info->length>0 ? tex_info->length : 1);
+            if (tex_buf==NULL) {
+                PRINT_MESG("GLTFData::output_glb: ERROR: no more memory for the texture. (%s)\n",  (char*)tex_info->fname->buf);
+                ok = false;
+                break;
+            }
             FILE* tp = fopen((char*)tex_info->fname->buf, "rb");
             if (tp!=NULL) {
-                if (tex_buf!=NULL) got = fread(tex_buf, 1, tex_info->length, tp);
+                got = fread(tex_buf, 1, tex_info->length, tp);
                 fclose(tp);
                 if (got!=(size_t)tex_info->length) {
                     PRINT_MESG("GLTFData::output_glb: ERROR: Texture file read Error! (%s)\n",  (char*)tex_info->fname->buf);
+                    ok = false;
                 }
             }
             else {
                 PRINT_MESG("GLTFData::output_glb: ERROR: Texture file open Error! (%s)\n",  (char*)tex_info->fname->buf);
+                ok = false;
             }
-            if (tex_buf!=NULL) {
-                if (got<(size_t)tex_info->length) memset(tex_buf + got, 0, tex_info->length - got);
-                if (tex_info->length>0) fwrite((void*)tex_buf, tex_info->length, 1, fp);
-                ::free(tex_buf);
-            }
-            else {
-                for (uDWord i=0; i<tex_info->length; i++) fwrite((void*)"\0", 1, 1, fp);
-            }
-            for (uDWord i=0; i<tex_info->pad; i++) fwrite((void*)"\0", 1, 1, fp);
+            if (ok && tex_info->length>0 && fwrite((void*)tex_buf, tex_info->length, 1, fp)!=1) ok = false;
+            ::free(tex_buf);
+            for (uDWord i=0; i<tex_info->pad && ok; i++) if (fwrite((void*)"\0", 1, 1, fp)!=1) ok = false;
+            if (!ok && got==(size_t)tex_info->length) PRINT_MESG("GLTFData::output_glb: ERROR: GLB file write Error! (%s)\n",  (char*)out_path.buf);
             tex_info = tex_info->next;
         }
-        bool werr = (ferror(fp)!=0);
-        if (fclose(fp)!=0) werr = true;
-        if (werr) PRINT_MESG("GLTFData::output_glb: ERROR: GLB file write Error! (%s)\n",  (char*)out_path.buf);
+        bool cok = out.close();
+        if (!cok && ok) PRINT_MESG("GLTFData::output_glb: ERROR: GLB file write Error! (%s)\n",  (char*)out_path.buf);
+        ok = ok && cok;
+        if (ok && !out.commit()) {
+            PRINT_MESG("GLTFData::output_glb: ERROR: failed to replace the GLB file. (%s)\n",  (char*)out_path.buf);
+            ok = false;
+        }
+        if (!ok) PRINT_MESG("GLTFData::output_glb: ERROR: GLB file is not output. (%s)\n",  (char*)out_path.buf);
     }
     else {
         PRINT_MESG("GLTFData::output_glb: ERROR: GLB file open Error! (%s)\n",  (char*)out_path.buf);
+        ok = false;
     }
 
     free_Buffer(&out_path);
     free_Buffer(&tex_path);
     free_Buffer(&json_out);
     freeGLBTextureInfo(texture_info);
-    return;
+    return ok;
 }
 
 

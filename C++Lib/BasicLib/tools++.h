@@ -269,6 +269,81 @@ template <typename T> void   del_tList_object(tList** lp)
 
 
 /////////////////////////////////////////////////////////////////////////////////////////////
+// 出力ファイルの安全な作成と確定
+//
+
+/**
+class  SafeOutputFile
+
+出力ファイルを作成して，書き込みがすべて成功した場合だけ確定する．FBXData::outputFile() と同じ方式を，他の出力形式
+(DAE，OBJ/MTL，glTF/BIN，GLB，STL) でも使えるようにしたもの．
+
+- 新規の場合も既存のファイルを置き換える場合も，同じディレクトリに排他的に作成した一時ファイル (O_CREAT|O_EXCL) に書き，
+  close() で fflush()，ferror()，fclose() を確認し，commit() で出力するファイルに確定する．失敗又は破棄した場合は自分の一時ファイル
+  だけを削除する．出力先のパスは削除しないので，他の出力が確定したファイルを消すことはない．
+- 置き換え: 既存の通常のファイルとシンボリックリンク (リンク自体．リンク先には書き込まない．POSIX では lstat()) だけを置き換える
+  (POSIX は rename()，Windows は MoveFileExA(MOVEFILE_REPLACE_EXISTING))．ディレクトリ，FIFO，ソケット，デバイス等と，
+  書き込みが許可されていないファイル (Windows では読み取り専用の属性) は置き換えずに open() が失敗する．確定の直前にも種類を調べる．
+- 新規: open() の後に他の出力が同じパスに確定した場合は，置き換えずに commit() が失敗する (競合．POSIX は link()，Windows は
+  置き換えない MoveFileExA())．
+- 許可属性 (POSIX): 新規 (とシンボリックリンクの置き換え) は 0666 で作成するので，従来の fopen(path, "w") と同じく umask に従う．
+  既存の通常のファイルの置き換えは 0600 で作成して書き，close() でそのファイルの下位 9 ビットにする．umask は変更しない．
+  所有者，ACL，setuid 等の上位のビット，ハードリンクは引き継がない（置き換えると別のファイルになる）．
+- 置き換えにはディレクトリへの書き込みの許可が必要 (読み取り専用のディレクトリの中の既存のファイルは置き換えられない)．
+- ディレクトリの区切りは POSIX では '/' だけ，Windows では '/'，'\\'，':'．
+
+使い方: open() → (fp に書き込む) → close() → commit()．複数のファイルを一組で出力する場合は，すべての close() が成功してから
+それぞれの commit() を呼ぶ (commit() の途中で失敗した場合，先に確定したファイルは元に戻らない)．commit() しないで破棄する
+（デストラクタ又は discard()）と，一時ファイルを削除する．外部から受け取った FILE* は扱わない．
+*/
+class  SafeOutputFile
+{
+public:
+    SafeOutputFile(void) : fp(NULL), path(NULL), tmp_path(NULL), keep_mode(-1), replace(false), closed(false), committed(false) {}
+    virtual ~SafeOutputFile(void) { discard();}
+
+    FILE*  open(const char* fname, bool text=false);    ///< 書き込み用に開く．失敗した場合は NULL
+    bool   close(void);                                 ///< fflush()，ferror()，(許可属性の設定)，fclose() を確認して閉じる．確定はしない
+    bool   commit(void);                                ///< close() が成功したファイルを確定する（置き換える）
+    void   discard(void);                               ///< 確定していない一時ファイルを削除する（出力先のパスは削除しない）
+
+    FILE*  get_fp(void)   { return fp;}
+    const char* get_path(void) { return (path!=NULL) ? path : "";}
+    bool   is_replace(void) { return replace;}         ///< open() の時に既存のファイル（又はシンボリックリンク）があったか
+
+private:
+    FILE*  fp;
+    char*  path;            ///< 出力するファイル
+    char*  tmp_path;        ///< 書き込んでいる一時ファイル (確定するまで)
+    int    keep_mode;       ///< 置き換える既存の通常のファイルの許可属性 (下位 9 ビット)．-1 なら設定しない
+    bool   replace;         ///< open() の時に既存のファイル（又はシンボリックリンク）があった
+    bool   closed;          ///< close() が成功した
+    bool   committed;       ///< commit() が成功した
+
+    SafeOutputFile(const SafeOutputFile&);              // 複製しない
+    SafeOutputFile& operator=(const SafeOutputFile&);
+};
+
+
+#ifdef JBXL_SAFE_OUTPUT_TEST_HOOKS
+/// 試験用の失敗の注入．0 以外の場合，n 回目 (1から数える) の SafeOutputFile の open()/close()/commit() を失敗させる．
+/// 回数は safe_output_test_count に数える (試験が 0 に戻す)．
+extern int  safe_output_test_fail_open;
+extern int  safe_output_test_fail_close;
+extern int  safe_output_test_fail_commit;
+extern int  safe_output_test_count_open;
+extern int  safe_output_test_count_close;
+extern int  safe_output_test_count_commit;
+/// 試験用: NULL でない場合，commit() の中で出力先の種類を調べた後，確定する前に呼ぶ (その間の競合を作る)
+extern void (*safe_output_test_before_commit)(const char* path);
+/// 試験用: 0 以外の場合，新規の確定の link() をこの errno で失敗させる (link() が使えないファイルシステムの模擬)
+extern int  safe_output_test_link_errno;
+/// 試験用: 0 以外の場合，置き換えない rename (renameat2) をこの errno で失敗させる (対応しない環境の模擬)
+extern int  safe_output_test_rename2_errno;
+#endif
+
+
+/////////////////////////////////////////////////////////////////////////////////////////////
 // for MS Windows
 
 #ifdef WIN32

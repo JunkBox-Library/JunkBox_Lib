@@ -5,6 +5,7 @@
 */
 
 #include "BrepLib.h"
+#include <cmath>
 
 
 using namespace jbxl;
@@ -117,11 +118,64 @@ int  BrepSolidList::addSolid(MeshObjectData* mesh)
 }
 
 
-void  BrepSolidList::outputFile(const char* fname, const char* path, bool ascii)
+/*
+出力する全てのソリッドの面 (contour) の 3 頂点の座標と法線 (getMerge() が使う値) が有限であることを調べる．
+getMerge() で面を作り直す前に調べる (作り直しでは有限でない面が黙って落ちるので)．
+@retval  1  全て有限 (面が無い場合を含む)
+@retval  0  有限でない値 (NaN，Inf) がある
+@retval -1  ソリッド，面，wing，頂点のポインタが欠けている (不整合)
+*/
+static int  _brep_solid_list_finite(BREP_SOLID_LIST& solid_list)
 {
+    BREP_SOLID_LIST::iterator isolid;
+    for (isolid=solid_list.begin(); isolid!=solid_list.end(); isolid++) {
+        if (*isolid==NULL) return -1;
+        BREP_CONTOUR_LIST::iterator icon;
+        for (icon=(*isolid)->contours.begin(); icon!=(*isolid)->contours.end(); icon++) {
+            if (*icon==NULL) return -1;
+            BREP_WING* wing = (*icon)->wing;
+            for (int i=0; i<3; i++) {
+                if (wing==NULL || wing->vertex==NULL) return -1;
+                const Vector<double>& p = wing->vertex->point;
+                const Vector<double>& n = wing->vertex->normal;
+                if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return 0;
+                if (!std::isfinite(n.x) || !std::isfinite(n.y) || !std::isfinite(n.z)) return 0;
+                wing = wing->next;
+            }
+        }
+    }
+    return 1;
+}
+
+
+/**
+bool  BrepSolidList::outputFile(const char* fname, const char* path, bool ascii)
+
+全てのソリッドを1つの STL ファイル (path + 正規化した fname，拡張子は .stl) に出力する．
+ソリッドが無い場合も，従来どおり面の数が 0 の STL を出力する．書き込みは writeSTLFileA()/writeSTLFileB() (SafeOutputFile)．
+面を作り直す (getMerge()) 前に，全ての面の頂点の座標と法線が有限であることを調べる．有限でない値があれば何も出力しない
+(既存のファイルは変わらない)．縮退した面などの作り直しの従来の扱いは変えない．
+
+@retval true   出力した
+@retval false  ファイル名が NULL，作業領域を確保できない，有限でない値 (NaN，Inf) がある，又はファイルの出力に失敗した
+*/
+bool  BrepSolidList::outputFile(const char* fname, const char* path, bool ascii)
+{
+    if (fname==NULL) {
+        PRINT_MESG("BrepSolidList::outputFile: ERROR: file name is NULL.\n");
+        return false;
+    }
     char* packname = pack_head_tail_char(get_file_name(fname), ' ');
+    if (packname==NULL) {
+        PRINT_MESG("BrepSolidList::outputFile: ERROR: no more memory.\n");
+        return false;
+    }
     Buffer file_name = make_Buffer_bystr(packname);
     ::free(packname);
+    if (file_name.buf==NULL) {
+        PRINT_MESG("BrepSolidList::outputFile: ERROR: no more memory.\n");
+        return false;
+    }
     //
     canonical_filename_Buffer(&file_name, TRUE);
     if (file_name.buf[0]=='.') file_name.buf[0] = '_';
@@ -129,24 +183,45 @@ void  BrepSolidList::outputFile(const char* fname, const char* path, bool ascii)
     Buffer out_path;
     if (path==NULL) out_path = make_Buffer_bystr("./");
     else            out_path = make_Buffer_bystr(path);
-    cat_Buffer(&file_name, &out_path);
+    if (out_path.buf==NULL || cat_Buffer(&file_name, &out_path)<0) {
+        PRINT_MESG("BrepSolidList::outputFile: ERROR: no more memory.\n");
+        free_Buffer(&file_name);
+        free_Buffer(&out_path);
+        return false;
+    }
     change_file_extension_Buffer(&out_path, ".stl");
 
-    BREP_SOLID* solid = getMerge(NULL);
+    int fin = _brep_solid_list_finite(solid_list);
+    if (fin!=1) {
+        if (fin==0) PRINT_MESG("BrepSolidList::outputFile: ERROR: vertex or normal is not finite. (%s)\n", (char*)out_path.buf);
+        else        PRINT_MESG("BrepSolidList::outputFile: ERROR: invalid solid data. (%s)\n", (char*)out_path.buf);
+        free_Buffer(&file_name);
+        free_Buffer(&out_path);
+        return false;
+    }
+
+    bool ret = false;
+    BREP_SOLID* solid = NULL;
+    try {
+        solid = getMerge(NULL);
+    }
+    catch (std::bad_alloc&) {
+        solid = NULL;
+    }
     if (solid!=NULL) {
-        if (ascii) {
-            writeSTLFileA((char*)out_path.buf, solid);
-        }
-        else {
-            writeSTLFileB((char*)out_path.buf, solid);
-        }
+        int nn;
+        if (ascii) nn = writeSTLFileA((char*)out_path.buf, solid);
+        else       nn = writeSTLFileB((char*)out_path.buf, solid);
+        ret = (nn>=0);
         delete solid;
+    }
+    else {
+        PRINT_MESG("BrepSolidList::outputFile: ERROR: failed to merge the solids. (%s)\n", (char*)out_path.buf);
     }
 
     free_Buffer(&file_name);
     free_Buffer(&out_path);
-
-    return;
+    return ret;
 }
 
 

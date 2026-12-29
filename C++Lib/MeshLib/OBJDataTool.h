@@ -15,6 +15,8 @@
 #include  "MaterialParam.h"
 #include  "MeshObjectData.h"
 
+#include  <list>
+
 
 namespace jbxl {
 
@@ -23,7 +25,7 @@ namespace jbxl {
 #define  OBJDATATOOL_STR_MTLFL      "MTL File"
 #define  OBJDATATOOL_STR_TOOL       "Created by CBJDataTool in the JunkBox_Lib++ (https://github.com/JunkBox-Library)"
 #define  OBJDATATOOL_STR_AUTHOR     "JBXL OBJ Data Tool Library (C) 2026 by Fumi.Iseki"
-#define  OBJDATATOOL_STR_VER        "version 1.1.0, 29 Dec. 2026"
+#define  OBJDATATOOL_STR_VER        "version 1.2.0, 29 Dec. 2026"
 
 #define  OBJDATATOOL_MAX_FACET      500     ///< Max Facets number per File
 
@@ -86,11 +88,16 @@ public:
     //void    outputFile(const char* fn, const char* out_path, const char* ptm_dirn, const char* tex_dirn, const char* mtl_dirn);
     //void    output_mtl(char* fn, char* out_dirn, char* ptm_dirn, char* tex_dirn, char* bin_dirn);
     //void    output_obj(char* fn, char* out_dirn, char* ptm_dirn, char* tex_dirn, char* bin_dirn);
-    void    outputFile(const char* fn, const char* out_path, const char* tex_dirn, const char* mtl_dirn);
-    void    output_mtl(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
-    void    output_obj(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
+    bool    outputFile(const char* fn, const char* out_path, const char* tex_dirn, const char* mtl_dirn);   ///< 失敗した場合は false
+    bool    output_mtl(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
+    bool    output_obj(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
     //void    output_mtl(const char* mtl_path, const char* tex_dirn);
     //void    output_obj(const char* obj_path, const char* mtl_path);
+
+private:
+    // ファイルを作成して書き込み，閉じる (確定はしない)．作成したファイルは files に加える
+    bool    prepare_mtl(std::list<SafeOutputFile>& files, char* fn, char* out_dirn, char* tex_dirn, char* mtl_dirn);
+    bool    prepare_obj(std::list<SafeOutputFile>& files, char* fn, char* out_dirn, char* tex_dirn, char* mtl_dirn);
 };
 
 
