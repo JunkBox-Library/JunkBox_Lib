@@ -5,7 +5,7 @@
   glTF/glb ファイル用ツール
 
   JBXL glTF/glb Tool Library (C) 2024 v1.0 by Fumi.Iseki and Austin Tate
-  v1.1.0
+  v1.2.0
 */
 
 #include  "tools++.h"

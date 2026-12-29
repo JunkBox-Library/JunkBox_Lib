@@ -168,11 +168,52 @@ void  OBJData::addShell(MeshObjectData* shelldata, bool collider)
 
 
 /**
+static bool  _obj_normal_trans(AffineTrans<double>* affine, const Vector<double>& cof, Vector<double>& vn)
+
+法線を変換して正規化する（FBXDataTool と同じ方法）．線形部分 A = R*S に対して R*cof を作用させる．
+cof は S の余因子 diag(sy*sz, sx*sz, sx*sy) に det(S) の符号を掛け，最大成分の絶対値で割ったもの．S が正則なら
+S^-1 の正の定数倍なので，法線の正しい変換 A^-T と同じ向きになり，拡大縮小率に 0 があっても定義できる．
+det(S)<0（鏡映）の場合は，execAffineTrans() で三角形の頂点の順番を逆にして，面の向きと法線を一致させる．
+
+@retval true  変換した法線 (長さ 1)
+@retval false 有効な法線が得られない (vn は (0,0,0))
+*/
+static bool  _obj_normal_trans(AffineTrans<double>* affine, const Vector<double>& cof, Vector<double>& vn)
+{
+    double len0 = sqrt(vn.x*vn.x + vn.y*vn.y + vn.z*vn.z);
+    if (affine!=NULL) {
+        vn.x *= cof.x;
+        vn.y *= cof.y;
+        vn.z *= cof.z;
+        vn = affine->execRotation(vn);
+    }
+    double len = sqrt(vn.x*vn.x + vn.y*vn.y + vn.z*vn.z);
+    if (std::isfinite(len0) && std::isfinite(len) && len0>Zero_Eps && len>Zero_Eps*len0) {
+        vn = vn/len;
+        return true;
+    }
+    vn = Vector<double>(0.0, 0.0, 0.0);
+    return false;
+}
+
+
+/// 法線が有効か（_obj_normal_trans() の後は，無効な法線は (0,0,0)，有効な法線は長さ 1．頂点毎の作業領域を確保しないで判定する）
+static inline bool  _obj_has_normal(const Vector<double>& vn)
+{
+    return vn.x!=0.0 || vn.y!=0.0 || vn.z!=0.0;
+}
+
+
+/**
 Vector<double>  OBJData::execAffineTrans(void)
 
 アフィン変換を行う．
 
 no_offset が trueの場合，データの中心を原点に戻し，実際の位置をオフセットで返す．
+
+- 法線は _obj_normal_trans() で変換する（平行移動は適用しない）．
+  鏡映 (det(S)<0) の場合は三角形の頂点の順番を逆にする（glTF の読み込み側と同じく，面の表を法線の側にする）．
+- 有効な法線が無い頂点は，その頂点を含む最初の退化していない三角形の面の法線にする．それも無い場合は (0,0,0) のまま．
 
 @retval データのオフセット．
 */
@@ -187,25 +228,52 @@ Vector<double>  OBJData::execAffineTrans(void)
 
     while (obj!=NULL) {
         AffineTrans<double>* affine = obj->affineTrans;
-        Vector<double> scale(1.0, 1.0, 1.0);
-        if (affine!=NULL) scale = affine->getScale();
+        Vector<double> cof(1.0, 1.0, 1.0);          // 拡大縮小の余因子 (sy*sz, sx*sz, sx*sy) x sign(det(S)) を最大成分の絶対値で割ったもの
+        bool mirror = false;
+        if (affine!=NULL) {
+            Vector<double> sc = affine->getScale();
+            cof.set(sc.y*sc.z, sc.x*sc.z, sc.x*sc.y);
+            double m = fabs(cof.x);
+            if (fabs(cof.y)>m) m = fabs(cof.y);
+            if (fabs(cof.z)>m) m = fabs(cof.z);
+            if (std::isfinite(m) && m>0.0 && std::isfinite(cof.x) && std::isfinite(cof.y) && std::isfinite(cof.z)) {
+                int neg = (sc.x<0.0) + (sc.y<0.0) + (sc.z<0.0);
+                if (neg%2==1 && sc.x!=0.0 && sc.y!=0.0 && sc.z!=0.0) { mirror = true; m = -m;}
+                cof = cof/m;
+            }
+            else cof.set(0.0, 0.0, 0.0);
+        }
         OBJFacetGeoNode* facet = obj->geo_node;
         while(facet!=NULL) {
             for (int i=0; i<facet->num_vertex; i++) {
-                if (affine!=NULL) {
-                    facet->vv[i] = affine->execTrans(facet->vv[i]);                     // 頂点座標
-                    // 法線ベクトル．拡大縮小の逆数を掛けてから回転し，正規化する（拡大縮小が等方でない場合も面に垂直になる．
-                    // 以前は回転だけだったので，拡大縮小が等方でない SHELL の法線が傾いていた）
-                    Vector<double> vn = facet->vn[i];
-                    if (scale.x!=0.0) vn.x /= scale.x;
-                    if (scale.y!=0.0) vn.y /= scale.y;
-                    if (scale.z!=0.0) vn.z /= scale.z;
-                    vn = affine->execRotation(vn);
-                    double len = sqrt(vn.x*vn.x + vn.y*vn.y + vn.z*vn.z);
-                    if (std::isfinite(len) && len>Zero_Eps) facet->vn[i] = vn/len;
-                    else                                    facet->vn[i] = affine->execRotation(facet->vn[i]);
-                }
+                if (affine!=NULL) facet->vv[i] = affine->execTrans(facet->vv[i]);     // 頂点座標
                 facet->vv[i] = facet->vv[i] - center;      // 変換の無い SHELL も中心を原点に戻す
+                Vector<double> vn = facet->vn[i];           // 法線ベクトル（以前は回転だけだったので，拡大縮小が等方でない SHELL の法線が傾いていた）
+                _obj_normal_trans(affine, cof, vn);         // 無効な法線は (0,0,0) になる
+                facet->vn[i] = vn;
+            }
+            if (mirror && facet->data_index!=NULL) {
+                for (int i=0; i+2<facet->num_index; i+=3) { int t = facet->data_index[i+1]; facet->data_index[i+1] = facet->data_index[i+2]; facet->data_index[i+2] = t;}
+            }
+            // 有効な法線が無い頂点は面の法線にする
+            if (facet->data_index!=NULL) {
+                for (int i=0; i+2<facet->num_index; i+=3) {
+                    int v[3] = {facet->data_index[i], facet->data_index[i+1], facet->data_index[i+2]};
+                    if (v[0]<0 || v[1]<0 || v[2]<0 || v[0]>=facet->num_vertex || v[1]>=facet->num_vertex || v[2]>=facet->num_vertex) continue;
+                    if (_obj_has_normal(facet->vn[v[0]]) && _obj_has_normal(facet->vn[v[1]]) && _obj_has_normal(facet->vn[v[2]])) continue;
+                    Vector<double> e1 = facet->vv[v[1]] - facet->vv[v[0]];
+                    Vector<double> e2 = facet->vv[v[2]] - facet->vv[v[0]];
+                    Vector<double> fn = e1^e2;
+                    double l1 = sqrt(e1.x*e1.x + e1.y*e1.y + e1.z*e1.z);
+                    double l2 = sqrt(e2.x*e2.x + e2.y*e2.y + e2.z*e2.z);
+                    double ln = sqrt(fn.x*fn.x + fn.y*fn.y + fn.z*fn.z);
+                    if (!std::isfinite(ln) || !(ln>Zero_Eps*l1*l2) || ln<=0.0) continue;    // 退化した三角形
+                    fn = fn/ln;
+                    for (int k=0; k<3; k++) {
+                        if (_obj_has_normal(facet->vn[v[k]])) continue;
+                        facet->vn[v[k]] = fn;
+                    }
+                }
             }
             facet = facet->next;
         }

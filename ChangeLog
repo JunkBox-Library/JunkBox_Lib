@@ -6,6 +6,36 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v1.11.x
+	C++Lib/MeshLib/FBXDataTool.cpp (第38回，第39回)
+		outputFile() で umask() を変更しない．一時ファイルは create_temp_file() で作り (POSIX では 0600．書き込み中に他のユーザーは読み書きできない)，新規の FBX は 0600 (umask でさらに制限され得る) のまま確定する．
+		既存の通常のファイル (lstat()) を置き換える場合は，書き込みの後，置き換える直前に fchmod() でその許可属性 (下位 9 ビット) を設定する．設定に失敗した場合は置き換えない (ERR_RENAME)．
+		addShell() で，テクスチャ名の Buffer を std::string に代入する際の例外でリークしないようにする．2026/12/29
+	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h (第37回)
+		outputFile() の一時ファイルを，同じディレクトリに推測できない名前で排他的に作る (create_temp_file())．既存の同名のファイルやシンボリックリンクを開かない．
+		自分が作った一時ファイルだけを削除する．置き換えは POSIX では rename()，Windows では MoveFileEx() (MOVEFILE_REPLACE_EXISTING) で行い，置き換える前に既存のファイルを削除しない．
+		既存のファイルを置き換える場合はその許可を保つ (新規の FBX の許可は第38回，第39回の項目を参照)．
+		execAffineTrans() で例外 (メモリ不足，大きさの上限) が起きた場合は data_error と output_error (SIZE/MEMORY) を設定し，affine_done は成功した場合だけ true にする．
+		addShell() で領域を確保する前に，頂点とインデックスの数を max_size() と 32bit の上限で検査する．法線の有無の配列 (頂点毎) を使わない．版 1.1.0．2026/12/29
+	C++Lib/MeshLib/OBJDataTool.cpp (第37回)
+		execAffineTrans() で，法線の有無の配列 (頂点毎) を使わない (変換後の長さ 0 で判定する)．版 1.1.0．2026/12/29
+	C++Lib/MathLib/AffineTrans.h (第37回)
+		isInvertible() を追加 (スケールの絶対値が JBXL_EPS 以上で有限)．isNormal() (正のスケール) は変更しない．
+		getInverseAffine() は，行列と成分の新しい方に合わせてから isInvertible() で判定する (以前は古い成分で判定し，負のスケール (鏡映) は単位変換を返していた)．2026/12/29
+	C++Lib/MeshLib/GLTFDataTool.cpp (第37回)
+		UE の場合の ue_trans を，getInverseAffine() の行列のまま使う (以前は computeMatrix() で成分から作り直し，等方でないスケールと軸に沿わない回転の場合に
+		ノードの行列の逆行列にならなかった)．鏡映の SHELL も逆行列になる (AffineTrans.h)．v1.2.0．2026/12/29
+	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h (第36回)
+		outputFile() は bool を返し，失敗の理由を output_error (FBXDATA_ERR_*) に設定する．一時ファイルに書き出してから置き換え，失敗時は既存のファイルを変更しない．
+		32bit の各フィールドとファイルの大きさ (4GB) の上限を，値を追加・計算する前に検査する．ファイル全体をメモリに複製せずに書き出す．メモリ不足を検出する．
+		有限でない頂点を持つ FACET を除き，有限でない UV と色を置き換える．有効な法線の無い頂点は面の法線にする．
+		法線は拡大縮小の余因子で変換し (拡大縮小 0 でも定義できる)，鏡映の場合は三角形の頂点の順番を逆にする．
+		同じマテリアル ID で値の違う FACET は別のマテリアルにする．マテリアルを定義する FACET がスキップされても値を失わない．版 1.1.0．2026/12/28
+	C++Lib/MeshLib/OBJDataTool.cpp, OBJDataTool.h (第36回)
+		法線を拡大縮小の余因子で変換する (FBXDataTool と同じ)．鏡映の場合は三角形の頂点の順番を逆にする．有効な法線の無い頂点は面の法線にする．版 1.1.0．2026/12/28
+	C++Lib/MathLib/AffineTrans.h
+		computeComponents() で，線形部分の行列式が負 (鏡映) の場合に x のスケールを負にする (以前は鏡映が失われ，glTF のノードの行列が鏡映でなくなっていた)．2026/12/28
+	C++Lib/MeshLib/ColladaTool.h
+		COLLADA_STR_AUTHOR の年を 2014-2026 にする．2026/12/28
 	C++Lib/MeshLib/FBXDataTool.cpp, FBXDataTool.h
 		FBX 7.4 のバイナリ形式のファイルの出力を実装 (FBX SDK は使用しない)．形状 (頂点，法線，UV，三角形)，マテリアル (拡散色，不透明度，発光色)，拡散テクスチャ (外部ファイルの参照) を出力する．
 		エンジン毎に OBJData と同じ座標変換を行い，GlobalSettings に軸と単位を設定する．形状の無いデータは出力しない．ジョイント (スキン) は未対応．2026/12/28

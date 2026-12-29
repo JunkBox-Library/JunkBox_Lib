@@ -129,7 +129,11 @@ public:
     bool   isSetShift(void){ return (shift !=Vector<T>());}
     bool   isSetScale(void){ return (scale !=Vector<T>((T)1.0, (T)1.0, (T)1.0));}
     bool   isSetRotation(void) { return (rotate!=Quaternion<T>());}
+    /// スケールの成分が全て正 (JBXL_EPS 以上) か．鏡映 (負のスケール) は false になる．逆変換できるかの判定には isInvertible() を使う．
     bool   isNormal(void){ if(scale.x>=JBXL_EPS && scale.y>=JBXL_EPS && scale.z>=JBXL_EPS) return true; else return false;}
+    /// スケールの成分の絶対値が全て JBXL_EPS 以上で有限か (成分から逆変換を計算できるか)．負のスケール (鏡映) も逆変換できる．
+    bool   isInvertible(void){ return _invertible_scale(scale.x) && _invertible_scale(scale.y) && _invertible_scale(scale.z);}
+    static bool _invertible_scale(T s) { T a = (s<(T)0.0) ? -s : s; return a>=(T)JBXL_EPS && a-a==(T)0.0;}  // a-a は NaN/Inf では 0 にならない
 
     Vector<T> execMatrixTrans(Vector<T> v);
 
@@ -260,11 +264,25 @@ template <typename T> Matrix<T>  AffineTrans<T>::getRotationMatrix(void)
 
 
 // 各コンポーテントの成分から，逆変換を定義する．
+// 逆変換できない場合 (スケールの絶対値が JBXL_EPS 未満，非有限値) は単位変換を返す．
+// 行列とコンポーネントのうち新しい方に合わせてから判定する（以前は古いコンポーネントで判定し，負のスケールも逆変換しなかった）．
+//   - コンポーネントの方が新しい場合，または行列がスケール無しで作られている場合は，先に行列を計算し直す (execMatrixTrans() と同じ条件)．
+//   - その後，行列からコンポーネントを計算し直す (従来どおり)．行列の列の長さが JBXL_EPS 未満の場合は computeComponents() が
+//     コンポーネントを更新しないので，行列の列の長さも検査する．
+// 行列がせん断を含む場合は，回転とスケールに分解できないので正確な逆変換にならない（従来からの制約）．
+// 逆変換の行列は S^-1 R^-1 T^-1 で正確だが，等方でないスケールと軸に沿わない回転の場合は T*R*S の形で表せないので，
+// 返した AffineTrans の成分による変換 (execTrans() 等) は不正確になる．行列による変換 (execMatrixTrans()) を使うこと（従来からの制約）．
 template <typename T> AffineTrans<T>  AffineTrans<T>::getInverseAffine(void)
 {
     AffineTrans<T> affine;
-    if (!isNormal()) return affine;
+    if (need_compute_matrix() || (_matrix_no_scale && !_changed_matrix)) computeMatrix(true);
     computeComponents();
+    for (int j=1; j<=3; j++) {
+        T cl = (T)0.0;
+        for (int i=1; i<=3; i++) cl += matrix.element(i, j)*matrix.element(i, j);
+        if (!(cl>=(T)(JBXL_EPS*JBXL_EPS)) || cl-cl!=(T)0.0) return affine;
+    }
+    if (!isInvertible()) return affine;
 
     Matrix<T> rsz(2, 3, 3);
     rsz.element(1, 1) = (T)1.0/scale.x;
@@ -421,6 +439,12 @@ template <typename T> void   AffineTrans<T>::computeComponents(void)
     sy = (T)sqrt(sy); 
     sz = (T)sqrt(sz); 
     if (sx<JBXL_EPS || sy<JBXL_EPS || sz<JBXL_EPS) return;
+    // 線形部分の行列式が負（鏡映）の場合は，x のスケールを負にする．残りが回転行列になり，computeMatrix() で元の行列に戻る
+    // （以前は鏡映が失われていた）．行列式が正の場合は変わらない
+    T det = matrix.element(1,1)*(matrix.element(2,2)*matrix.element(3,3) - matrix.element(2,3)*matrix.element(3,2))
+          - matrix.element(1,2)*(matrix.element(2,1)*matrix.element(3,3) - matrix.element(2,3)*matrix.element(3,1))
+          + matrix.element(1,3)*(matrix.element(2,1)*matrix.element(3,2) - matrix.element(2,2)*matrix.element(3,1));
+    if (det<(T)0.0) sx = -sx;
     scale.set(sx, sy, sz);
 
     //

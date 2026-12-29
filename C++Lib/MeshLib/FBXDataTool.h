@@ -26,7 +26,19 @@ namespace jbxl {
 
 
 #define  FBXDATATOOL_STR_TOOL       "Created by FBXDataTool in the JunkBox_Lib++ (https://github.com/JunkBox-Library)"
+#define  FBXDATATOOL_STR_AUTHOR     "JBXL FBX Data Tool Library (C) 2026 by Fumi.Iseki"
+#define  FBXDATATOOL_STR_VER        "version 1.1.0, 29 Dec. 2026"
 #define  FBXDATATOOL_VERSION        7400        ///< FBX のバージョン (7.4．ノードのオフセットは 32bit)
+
+// FBXData::output_error の値（outputFile() の失敗の理由）
+#define  FBXDATA_ERR_NONE           0           ///< エラー無し（形状が無くて出力しなかった場合も含む）
+#define  FBXDATA_ERR_DATA           1           ///< addShell() で SHELL を追加できなかった（メモリ不足等）
+#define  FBXDATA_ERR_SIZE           2           ///< データが FBX 7.4 の上限（ファイル 4GB，32bit の各フィールド）を越える
+#define  FBXDATA_ERR_MEMORY         3           ///< 出力データを作成中のメモリ不足
+#define  FBXDATA_ERR_OPEN           4           ///< ファイルを開けない
+#define  FBXDATA_ERR_WRITE          5           ///< 書き込みエラー
+#define  FBXDATA_ERR_CLOSE          6           ///< ファイルを閉じる際のエラー
+#define  FBXDATA_ERR_RENAME         7           ///< 一時ファイルを出力ファイルに置き換えられない（置き換える既存のファイルの許可属性を設定できない場合を含む）
 
 
 /// FBX 出力用の FACET データ（ワールド座標）
@@ -88,7 +100,9 @@ public:
     AffineTrans<double>  skeleton;
 
     std::vector<FBXShellData> shells;   ///< 出力する SHELL のデータ
-    bool    affine_done;                ///< execAffineTrans() を実行したか
+    bool    affine_done;                ///< execAffineTrans() が正常に終わったか
+    bool    data_error;                 ///< addShell() で SHELL を追加できなかった，または execAffineTrans() が失敗した（outputFile() は出力せずに false を返す）
+    int     output_error;               ///< 失敗の理由 (FBXDATA_ERR_*)．data_error の場合はその理由，それ以外は最後の outputFile() の結果
 
 public:
     void    init(void); 
@@ -102,12 +116,13 @@ public:
     void    setAffineTrans (AffineTrans<double> a) { replaceAffineTrans(affineTrans, a);}
     void    delAffineTrans (void) { freeAffineTrans(this->affineTrans);}
     Vector<double> execAffineTrans(void);
+    Vector<double> exec_affine_trans(void);     ///< execAffineTrans() の本体 (例外を投げる．直接呼ばないこと)
 
     void    addShell(MeshObjectData* meshdata, bool collider, SkinJointData* joints_data=NULL, tList* joints_template=NULL);
     void    closeSolid(void) {}
 
     //void    outputFile(const char* fn, const char* out_dirn, const char* ptm_dirn, const char* tex_dirn, const char* bin_dirn);
-    void    outputFile(const char* fn, const char* out_dirn, const char* tex_dirn, const char* bin_dirn);
+    bool    outputFile(const char* fn, const char* out_dirn, const char* tex_dirn, const char* bin_dirn);
     bool    output_fbx(FILE* fp, const char* tex_dirn);
 };
 

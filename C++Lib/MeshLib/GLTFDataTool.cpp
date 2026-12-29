@@ -643,8 +643,8 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
         bstrans.affineMatrixAfter(*affine);
         bstrans.affineMatrixBefore(invroot);
         ue_trans.free();                // コンストラクタの行列を解放してから，getInverseAffine() が作った行列を受け取る
-        ue_trans = bstrans.getInverseAffine();
-        ue_trans.computeMatrix();
+        ue_trans = bstrans.getInverseAffine();     // 行列は正確な逆行列．computeMatrix() で成分から作り直すと，等方でないスケールと
+                                                   // 軸に沿わない回転の場合に T*R*S で表せないので不正確になる（以前は呼んでいた）
         bstrans.free();
         invroot.free();
     }
