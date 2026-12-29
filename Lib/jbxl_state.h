@@ -6,7 +6,7 @@
 @file    jbxl_state.h
 @version 1.0.1
 @author  Fumi.Iseki (C)
-@date    2022 06/23
+@date    2022/06/23
 */
 
 #include <stdio.h>

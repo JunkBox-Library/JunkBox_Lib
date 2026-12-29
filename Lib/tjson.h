@@ -6,7 +6,7 @@
 @file    tjson.h
 @version 1.2.0
 @author  Fumi.Iseki (C)
-@date    2021 8/19
+@date    2021/08/19
 
 @par タイトル
 Tiny JSON tjson.h v1.0 @n

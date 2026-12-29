@@ -3,7 +3,7 @@
 @file    buffer.c
 @version 1.3
 @author  Fumi.Iseki (C)
-@date    2012 7/23
+@date    2012/07/23
 @see     Buffer
 */
 

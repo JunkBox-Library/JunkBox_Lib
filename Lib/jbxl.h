@@ -6,7 +6,7 @@
 @file    jbxl.h
 @version 1.5.3
 @author  Fumi.Iseki (C)
-@date    2020 10/31
+@date    2020/10/31
 */
 
 #include "tools.h"

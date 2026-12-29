@@ -6,7 +6,7 @@
 @file    common.h
 @version 5.2
 @author  Fumi.Iseki (C)
-@date    2020 11/22
+@date    2020/11/22
 */
 
 #ifdef HAVE_CONFIG_H

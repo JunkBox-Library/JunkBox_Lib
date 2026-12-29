@@ -4,8 +4,7 @@
 /**
   glTF/glb ファイル用ツール
 
-  JBXL glTF/glb Tool Library (C) 2024 v1.0 by Fumi.Iseki and Austin Tate
-  v1.3.0
+  JBXL glTF/glb Tool Library (C) 2026 v1.3.0 by Fumi.Iseki and Austin Tate
 */
 
 #include  "tools++.h"
@@ -247,10 +246,10 @@ public:
     bool    phantom_out;
     bool    no_offset;
 
-    int     bin_mode;       // JBXL_GLTF_BIN_AOS or JBXL_GLTF_BIN_SOA
-    bool    bin_seq;        // binデータを逐次的に作成．false の場合，createShellGeoData() で一度に binデータを生成．
+    int     bin_mode;           // JBXL_GLTF_BIN_AOS or JBXL_GLTF_BIN_SOA
+    bool    bin_seq;            // binデータを逐次的に作成．false の場合，createShellGeoData() で一度に binデータを生成．
 
-    bool    glb_out;        // glb ファイルを出力．
+    bool    glb_out;            // glb ファイルを出力．
     bool    tree_alpha_mask;    // 木（Kind 'T'）のマテリアルを BLEND に固定せず，アルファモードが MASKING なら MASK で出力する．既定は false
 
     bool    forUnity;
