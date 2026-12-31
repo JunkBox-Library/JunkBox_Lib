@@ -13,7 +13,6 @@ tar_extract_data() は展開の前に tar_count_files() で全体を検証する
     要素を含むもの，先頭がドライブ指定（"C:" 等）のもの，先頭の 2文字が '\' を含む区切り（UNC，"\\?\" 等）のものは飛ばす
     （全てのプラットフォームで同じ規則）．
   - 互換のために許す変換: 先頭の '/'（GNU tar と同じ），空の要素，"." の要素は除く．filter_name による文字の置き換え
-    （oarconv では ' ' や ':' を '_' にする等）は許し，変換後の名前を下の規則で検査する．
   - 変換後の名前: '/' で区切った要素のうち空の要素と "." は除き，".." などドットだけからなる 2文字以上の要素を含む名前は
     飛ばす．
 - POSIX では展開先のディレクトリを開き，そのファイル記述子を基準に mkdirat()/openat()/renameat() を使う．
@@ -48,9 +47,10 @@ tar_extract_data() は展開の前に tar_count_files() で全体を検証する
 #include <ctype.h>
 #include <string.h>
 #include <sys/stat.h>
+
 #ifndef WIN32
-#include <fcntl.h>
-#include <unistd.h>
+  #include <fcntl.h>
+  #include <unistd.h>
 #endif
 
 #include "tar_tool.h"
@@ -97,7 +97,9 @@ typedef struct {
 // 構造の検証
 //
 
-/*
+/**
+static int  tar_parse_octal(const char* field, size_t length, unsigned long long* value)
+
 tar の数値フィールド（8進数）を読む．
 先頭の空白を許し，数字の後は NUL または空白だけを許す．
 数字が無い，不正な文字を含む，GNU の base-256 表現（未対応）の場合は FALSE を返す．
@@ -135,7 +137,9 @@ static int  tar_is_zero_block(const unsigned char* block, size_t length)
 }
 
 
-/*
+/**
+static int  tar_check_sum(const unsigned char* block)
+
 ヘッダのチェックサムを検査する．符号なし（POSIX）と符号付き（古い実装）の和のどちらかに一致すればよい．
 */
 static int  tar_check_sum(const unsigned char* block)
@@ -184,11 +188,14 @@ static int  tar_entry_type(const Tar_Header* header)
 }
 
 
-/*
+/**
+static int  tar_next_block(TarScanState* st, Tar_Header* header, size_t* data, size_t* len)
+
 pos の位置のヘッダブロックを 1つ読む（拡張ヘッダの解釈は tar_scan_next() で行う）．
-戻り値: TAR_SCAN_ENTRY  ヘッダを読んだ．*pos は次のヘッダの位置．*data はペイロードの位置，*len はその長さ．
-        TAR_SCAN_END    終端ブロック（全て 0 のブロック）に達した．
-        負数            壊れたデータ．
+
+@retval TAR_SCAN_ENTRY  ヘッダを読んだ．*pos は次のヘッダの位置．*data はペイロードの位置，*len はその長さ．
+@retval TAR_SCAN_END    終端ブロック（全て 0 のブロック）に達した．
+@retval 負数            壊れたデータ．
 */
 static int  tar_next_block(TarScanState* st, Tar_Header* header, size_t* data, size_t* len)
 {
@@ -256,8 +263,13 @@ typedef struct {
 } TarPaxInfo;
 
 
-/*
+/**
+static int  tar_pax_key_prefix(const unsigned char* key, size_t klen, const char* prefix)
+
 pax のキーワード key（長さ klen）が先頭 prefix（'.' で終わる）を持つか？
+
+@retval TRUE  持つ
+@retval FALSE 持たない
 */
 static int  tar_pax_key_prefix(const unsigned char* key, size_t klen, const char* prefix)
 {
@@ -272,7 +284,9 @@ static int  tar_pax_key_is(const unsigned char* key, size_t klen, const char* wo
 }
 
 
-/*
+/**
+static void  tar_print_pax_key(const char* mesg, const unsigned char* key, size_t klen)
+
 キーワードを（表示できない文字を '?' にして，最大 64文字）表示する．
 */
 static void  tar_print_pax_key(const char* mesg, const unsigned char* key, size_t klen)
@@ -287,12 +301,15 @@ static void  tar_print_pax_key(const char* mesg, const unsigned char* key, size_
 }
 
 
-/*
+/**
+static int  tar_parse_pax(const unsigned char* data, size_t len, int global, TarPaxInfo* pax)
+
 pax 拡張ヘッダのレコード（"長さ キー=値\n" の並び）を検査し，キーワードを分類する．
 global が TRUE の場合はグローバル拡張ヘッダ（'g'．以降の全てのエントリに適用される）．
 
 キーワードの扱い（データの位置，論理的な大きさ，名前の解釈を変えるものを無視すると，誤ったファイルを正常に
 展開してしまうので，対応していないものはエラーにする）
+
 - 採用する: path（'x' のみ．'\0' を含む場合はエラー），size（'x' のみ．ヘッダの size と同じ値の場合だけ受け付ける．
   tar_scan_next() で比較する）．値が空の path は「指定なし」．
 - エラー:   GNU.sparse.*（GNU tar の sparse 0.0/0.1/1.0．データの並びと論理的な大きさ，名前が変わる），
@@ -302,7 +319,9 @@ global が TRUE の場合はグローバル拡張ヘッダ（'g'．以降の全�
 - 無視する: 上記以外（mtime，atime，ctime，uid，gid，uname，gname，comment，charset，hdrcharset，linkpath，
             SCHILY.xattr.*，SCHILY.acl.*，LIBARCHIVE.*，GNU.dumpdir 等）．このモジュールは所有者・時刻・拡張属性を
             復元せず，名前は記録されたバイト列のまま扱い，リンクは作成しないので，これらは展開の結果に影響しない．
-戻り値: TRUE 正常，FALSE 不正な形式または未対応のキーワード（理由を表示する）．
+
+@retval TRUE 正常．
+@retval FALSE 不正な形式または未対応のキーワード（理由を表示する）．
 */
 static int  tar_parse_pax(const unsigned char* data, size_t len, int global, TarPaxInfo* pax)
 {
@@ -402,11 +421,14 @@ static int  tar_parse_pax(const unsigned char* data, size_t len, int global, Tar
 }
 
 
-/*
+/**
+static int  tar_scan_next(TarScanState* st, TarScanEntry* ent)
+
 次のエントリ（拡張ヘッダを除く）を読む．GNU の長い名前と pax の path は ent->lname に設定する．
-戻り値: TAR_SCAN_ENTRY  エントリを読んだ．
-        TAR_SCAN_END    終端ブロックに達した．
-        負数            壊れたデータ，または未対応で位置を決められないデータ．
+
+@retval TAR_SCAN_ENTRY  エントリを読んだ．
+@retval TAR_SCAN_END    終端ブロックに達した．
+@retval 負数            壊れたデータ，または未対応で位置を決められないデータ．
 */
 static int  tar_scan_next(TarScanState* st, TarScanEntry* ent)
 {
@@ -551,6 +573,8 @@ int  tar_count_files(Buffer tardata)
 
 #ifdef WIN32
 /*
+static int  tar_is_reserved_name(const char* name, size_t len)
+
 Windows の予約デバイス名（CON, PRN, AUX, NUL, COM0-9, LPT0-9）か？ 拡張子と末尾の空白は無視して判定する．
 */
 static int  tar_is_reserved_name(const char* name, size_t len)
@@ -575,15 +599,18 @@ static int  tar_is_reserved_name(const char* name, size_t len)
 #endif
 
 
-/*
+/**
+static int  tar_normalize_name(Buffer* fname, int final)
+
 エントリ名を，展開先からの相対パスに整える．
 '/' で区切った要素のうち，空の要素と "." は除く（先頭の '/' も除かれる）．Windows では '\' も区切りとする．
 final が TRUE の場合（最終的に書き込む名前）は，Windows では予約デバイス名の要素の先頭に '_' を付ける．
 final が FALSE の場合（元の名前の比較用の表記）は，要素の分割と除去だけを行う．
-戻り値: 1  正常．
-        0  ".." など，ドットだけからなる 2文字以上の要素を含む（危険な名前）．
+
+@retval 1  正常．
+@retval 0  ".." など，ドットだけからなる 2文字以上の要素を含む（危険な名前）．
            final が TRUE の場合，Windows では ':' を含む要素，末尾がドットか空白の要素を含む場合も 0．
-        JBXL_MALLOC_ERROR  メモリの確保に失敗した．
+@retval JBXL_MALLOC_ERROR  メモリの確保に失敗した．
 */
 static int  tar_normalize_name(Buffer* fname, int final)
 {
@@ -639,11 +666,14 @@ static int  tar_normalize_name(Buffer* fname, int final)
 }
 
 
-/*
+/**
+static const char*  tar_check_raw_name(const Buffer* fname)
+
 tar に記録された元の名前（変換前）の危険性を検査する（全てのプラットフォームで同じ規則）．
 変換（filter_name）や正規化で安全な相対パスにできるもの（先頭の 1個の '/'，Windows で使えない文字，末尾の空白等）は
 ここでは拒否しない（変換後の名前を tar_normalize_name(final=TRUE) で検査する）．
 戻り値: NULL 問題無し．それ以外は拒否の理由．
+
 - 長さが TAR_NAME_MAX を超える．
 - '/' と '\' のどちらで区切っても，ドットだけからなる 2文字以上の要素（".." 等）を含む．
 - 先頭がドライブ指定（英字 + ':'．POSIX でも "a:b" 等の名前は飛ばす）．
@@ -671,7 +701,9 @@ static const char*  tar_check_raw_name(const Buffer* fname)
 }
 
 
-/*
+/**
+static int  tar_check_filtered_name(const Buffer* fname)
+
 filter_name が返した名前の契約（buf が NULL でない，0<=vldsz<=bufsz（Buffer は bufsz+1 バイトを確保する），buf[vldsz]=='\0'，途中に '\0' を含まない）を確認する．
 */
 static int  tar_check_filtered_name(const Buffer* fname)
@@ -795,6 +827,8 @@ static int  tar_add_name(TarNameTable* nt, const char* final, const char* orig, 
 
 
 /*
+static Buffer  tar_entry_name(const TarScanEntry* ent)
+
 エントリの名前（pax の path，GNU の長い名前，ustar の prefix/name，name の順）を Buffer にする．
 失敗した場合は buf==NULL．
 */
@@ -860,7 +894,9 @@ static int  tar_write_fd(int fd, const unsigned char* buf, size_t len)
 }
 
 
-/*
+/**
+static int  tar_posix_open_dir(int dfd, const char* name, mode_t mode, int* nfd)
+
 dfd の下の要素 name をディレクトリとして用意し（無ければ作成），O_NOFOLLOW で開いて *nfd に返す．
 */
 static int  tar_posix_open_dir(int dfd, const char* name, mode_t mode, int* nfd)
@@ -889,7 +925,9 @@ static int  tar_posix_open_dir(int dfd, const char* name, mode_t mode, int* nfd)
 }
 
 
-/*
+/**
+static int  tar_posix_make(int root, const char* rel, int directory, const unsigned char* data, size_t len, const TarExtractOption* opt)
+
 展開先 root の下に相対パス rel（正規化済み．'/' 区切り，空の要素，".", ".." を含まない）を作成する．
 */
 static int  tar_posix_make(int root, const char* rel, int directory, const unsigned char* data, size_t len, const TarExtractOption* opt)
@@ -990,13 +1028,17 @@ static int  tar_posix_make(int root, const char* rel, int directory, const unsig
 
 #else   // WIN32
 
-/*
+
+/**
+static int  tar_win_check_path(const char* base, const char* rel, int directory, int* exist)
+
 展開先 base（'/' で終わる）の下の相対パス rel を，先頭の要素から調べる．
-戻り値: TAR_MAKE_OK  問題無し（存在しない要素以降は調べない）．*exist に最後の要素が存在するかを返す．
-        TAR_MAKE_LINK      既存のシンボリックリンク，ジャンクションなどのリパースポイントを経由する
-        TAR_MAKE_CONFLICT  既存のファイルとディレクトリの種別が合わない
-        TAR_MAKE_STAT      ファイルの情報を得られない（存在しない場合を除く）
-        JBXL_MALLOC_ERROR  メモリの確保に失敗した
+
+@retval TAR_MAKE_OK  問題無し（存在しない要素以降は調べない）．*exist に最後の要素が存在するかを返す．
+@retval TAR_MAKE_LINK      既存のシンボリックリンク，ジャンクションなどのリパースポイントを経由する
+@retval TAR_MAKE_CONFLICT  既存のファイルとディレクトリの種別が合わない
+@retval TAR_MAKE_STAT      ファイルの情報を得られない（存在しない場合を除く）
+@retval JBXL_MALLOC_ERROR  メモリの確保に失敗した
 */
 static int  tar_win_check_path(const char* base, const char* rel, int directory, int* exist)
 {
@@ -1043,7 +1085,9 @@ static int  tar_win_check_path(const char* base, const char* rel, int directory,
 }
 
 
-/*
+/**
+static int  tar_win_is_inside_path(const char* base, const char* path)
+
 Windows のパス解釈（GetFullPathName）の後でも，path が base の内部を指しているか？
 */
 static int  tar_win_is_inside_path(const char* base, const char* path)
@@ -1072,9 +1116,15 @@ static int  tar_win_is_inside_path(const char* base, const char* path)
 }
 
 
-/*
+/**
+static int  tar_win_write_new(const char* path, const unsigned char* buf, size_t len)
+
 path を排他的に作成（CREATE_NEW）して書き込む．書き込みに失敗した場合は削除する．
-戻り値: TAR_MAKE_OK, TAR_MAKE_EXIST（既に存在する），TAR_MAKE_WRITE
+
+@retval TAR_MAKE_OK
+@retval TAR_MAKE_EXIST（既に存在する）
+@retval TAR_MAKE_WRITE
+
 */
 static int  tar_win_write_new(const char* path, const unsigned char* buf, size_t len)
 {
@@ -1104,13 +1154,18 @@ static int  tar_win_write_new(const char* path, const unsigned char* buf, size_t
 
 
 /*
+static int  tar_win_check_root(const char* base, int nofollow)
+
 展開先 base（'/' 区切りで '/' で終わる）自身を，最初の書き込みの前に検査する．
 - 存在しない，またはディレクトリでない（既存の通常ファイル等）場合はエラー．
 - nofollow が TRUE で，base 自身がリパースポイント（シンボリックリンク，ジャンクション，マウントポイント等）の場合はエラー．
   FALSE の場合は，POSIX と同じく展開先自身のリンクは信用する．base より上位のパスの要素は検査しない（信用する）．
 - 末尾の '/' は除いて調べる（リンク自身の属性を得るため）．ただし，ドライブのルート（"C:/"）と UNC の共有のルート
   （"//server/share/"）では除かない．
-戻り値: JBXL_NORMAL，JBXL_DIR_OPEN_ERROR，JBXL_MALLOC_ERROR
+
+@retval JBXL_NORMAL
+@retval JBXL_DIR_OPEN_ERROR
+@retval JBXL_MALLOC_ERROR
 */
 static int  tar_win_check_root(const char* base, int nofollow)
 {

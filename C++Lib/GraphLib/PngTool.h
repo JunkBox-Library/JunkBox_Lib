@@ -13,7 +13,7 @@
 
 #include "Gdata.h"
 #include "xtools.h"
-#include "image_check.h"
+#include "gLib/image_check.h"
 
 /*
 #ifndef HAVE_PNG_H

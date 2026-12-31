@@ -5,7 +5,7 @@
 AM_CFLAGS = -fPIC -W -Wall -I../BasicLib/Lib  -I../BasicLib -I../MathLib
 AM_CFLAGS += @DEBUG@ -DCPLUSPLUS
 
-AM_CFLAGS += -Wno-class-memaccess
+AM_CFLAGS += -Wno-class-memaccess -Wno-missing-field-initializers
 #AM_CFLAGS += -Wno-stringop-overflow -Wno-stringop-truncation
 #AM_CFLAGS += -Wno-format-truncation -Wno-tautological-compare
 
@@ -13,7 +13,8 @@ AM_CFLAGS += -Wno-class-memaccess
 SRC  = Jpeg2KTool.cpp Jpeg2KTool2.cpp Gdata.cpp ExGdata.cpp Gio.cpp Gmt.cpp Graph.cpp Morph.cpp Thinning.cpp JpegTool.cpp
 SRC += TgaTool.cpp PngTool.cpp TiffTool.cpp
 
-CSRC = gheader.c image_check.c
+CSRC  = gLib/gdata.c gLib/gdebug.c gLib/gheader.c gLib/gio.c gLib/gmt.c gLib/graph.c gLib/image_check.c gLib/jp2k_tool.c gLib/jp2k_tool2.c 
+CSRC += gLib/jpeg_tool.c gLib/openX.c gLib/png_tool.c gLib/shape_file.c gLib/tiff_tool.c gLib/window.c
 
 
 CC  = g++
@@ -27,7 +28,7 @@ libgraphpp_a_SOURCES = $(CSRC) $(SRC)
 
 
 
-gLib/image_check.c:
+gLib/gdata.c:
 	cd gLib && make
 
 
@@ -42,17 +43,6 @@ clean:
 
 clean_deps: 
 	-rm -rf .deps 
-
-
-gheader.c:
-	ln -sf  ../../gLib/gheader.h .
-	ln -sf  ../../gLib/gheader.c gheader.c
-
-image_check.c:
-	ln -sf  ../../gLib/image_check.h .
-	ln -sf  ../../gLib/image_check.c image_check.c
-
-
 
 #
 #

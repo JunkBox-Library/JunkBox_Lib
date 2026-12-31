@@ -3,8 +3,6 @@
 @file    image_check.c
 @author  Fumi.Iseki (C)
 @date    2026/12/30
-
-oarconv（OAR Converter）の画像キャッシュの検査（OARTool.cpp）から，汎用の部分をライブラリに移したもの．
 */
 
 #include "image_check.h"

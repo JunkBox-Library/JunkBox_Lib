@@ -35,7 +35,7 @@ ShapeIndex* read_shape_index_file(FILE* fp)
     int count = (int)((length-100)/8);
     if ((size_t)count>SIZE_MAX/sizeof(ShapeIndex) || !shape_seek(fp, 100)) return NULL;
 
-    ShapeIndex* index = calloc((size_t)count, sizeof(*index));
+    ShapeIndex* index = (ShapeIndex*)calloc((size_t)count, sizeof(*index));
     if (index==NULL) return NULL;
     for (int i=0; i<count; i++) {
         if (!shape_read_int(fp, &index[i].offset, TRUE) || index[i].offset<50 ||
@@ -79,7 +79,7 @@ BSGraph*  read_shape_main_file(ShapeIndex* idx, BSGraph* mp, vector og, vector d
     //
     int allocated = (mp==NULL);
     if (allocated) {
-        mp = calloc(1, sizeof(*mp));
+        mp = (BSGraph*)calloc(1, sizeof(*mp));
         if (mp==NULL) return NULL;
     }
     if (!isfinite(dd.x) || dd.x<=0.0) dd.x = 1.0;
@@ -118,14 +118,16 @@ BSGraph*  read_shape_main_file(ShapeIndex* idx, BSGraph* mp, vector og, vector d
 
 void  draw_shape_polygon(ShapeIndex* idx, BSGraph* mp, vector og, vector dd, int cc, FILE* fp)
 {
+    long length;        // goto より前で宣言する（C++ では初期化を飛び越える goto はエラー）
+    int  plane;
     if (mp==NULL) return;
     if (idx==NULL || fp==NULL || mp->gp==NULL || !isfinite(dd.x) ||
         !isfinite(dd.y) || dd.x<=0 || dd.y<=0) goto invalid;
     if (fseek(fp, 0, SEEK_END)!=0) goto invalid;
-    long length = ftell(fp);
+    length = ftell(fp);
     if (length<100) goto invalid;
 
-    int plane = isfinite(og.z) && og.z>=0 && og.z+0.5<mp->zs ? (int)(og.z+0.5) : 0;
+    plane = isfinite(og.z) && og.z>=0 && og.z+0.5<mp->zs ? (int)(og.z+0.5) : 0;
     for (int i=0; i<idx->maxnum; i++) {
         const ShapeIndex* record = &idx[i];
         int64_t start = (int64_t)record->offset*2+8;

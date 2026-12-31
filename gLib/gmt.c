@@ -9,6 +9,13 @@
 #include "gmt.h"
 #include "jbxl_state.h"
 
+// C++ (g++) でコンパイルする場合 (C++Lib/GraphLib)．tools.h の freeNull() は C の場合だけ定義される
+#ifdef CPLUSPLUS
+    #ifndef freeNull
+        #define freeNull(p)  {if((p)!=NULL) free(p); (p)=NULL;}
+    #endif
+#endif
+
 
 /**
 WSGraph  Laplacian(WSGraph vp, int mode)

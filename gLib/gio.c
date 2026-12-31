@@ -70,7 +70,7 @@ static int seek_cmn_payload(FILE* fp, CmnHead* hd, int infer_data)
 static int read_cmn_block(FILE* fp, uByte** block, unsigned int size)
 {
     if (size==0) return 0;
-    *block = malloc(size);
+    *block = (uByte*)malloc(size);
     if (*block==NULL) return JBXL_GRAPH_MEMORY_ERROR;
     if (fread(*block, 1, size, fp)!=size) return JBXL_GRAPH_HEADER_ERROR;
     return 0;
@@ -928,6 +928,8 @@ CmnHead  read_ras_data(FILE* fp)
 {
     RasHead raster;
     CmnHead hd;
+    int  bytes, stride, row;        // goto より前で宣言する（C++ では初期化を飛び越える goto はエラー）
+    long length;
     init_CmnHead(&hd);
 
     if (fp==NULL || fseek(fp, 0, SEEK_SET)!=0 ||
@@ -939,7 +941,7 @@ CmnHead  read_ras_data(FILE* fp)
         (raster.ras_depth!=8 && raster.ras_depth!=16 && raster.ras_depth!=24 && raster.ras_depth!=32) ||
         (raster.ras_type!=RT_OLD && raster.ras_type!=RT_STANDARD && raster.ras_type!=RT_FORMAT_RGB) ||
         raster.ras_maplength<0) goto invalid;
-    int bytes = (raster.ras_depth+7)/8;
+    bytes = (raster.ras_depth+7)/8;
     if (raster.ras_type==RT_OLD && raster.ras_length==0) {
         // 古い形式では ras_length が 0 のことがある．行は 16bit 境界に揃っている．
         if (raster.ras_width>(INT_MAX-1)/bytes) goto invalid;
@@ -949,12 +951,12 @@ CmnHead  read_ras_data(FILE* fp)
         raster.ras_length = line*raster.ras_height;
     }
     if (raster.ras_length<=0 || raster.ras_length%raster.ras_height!=0) goto invalid;
-    int stride = raster.ras_length/raster.ras_height;
+    stride = raster.ras_length/raster.ras_height;
     if (raster.ras_width>stride/bytes) goto invalid;
-    int row = raster.ras_width*bytes;
+    row = raster.ras_width*bytes;
 
     if (fseek(fp, 0, SEEK_END)!=0) goto invalid;
-    long length = ftell(fp);
+    length = ftell(fp);
     if (length<(long)sizeof(raster) || raster.ras_maplength>length-(long)sizeof(raster) ||
         raster.ras_length>length-(long)sizeof(raster)-raster.ras_maplength ||
         fseek(fp, (long)sizeof(raster), SEEK_SET)!=0) goto invalid;
@@ -966,8 +968,8 @@ CmnHead  read_ras_data(FILE* fp)
     hd.depth = raster.ras_depth;
     hd.bsize = sizeof(raster);
     hd.lsize = row*hd.ysize;
-    hd.buf = malloc(hd.bsize);
-    hd.grptr = malloc(hd.lsize);
+    hd.buf = (uByte*)malloc(hd.bsize);
+    hd.grptr = (uByte*)malloc(hd.lsize);
     if (hd.buf==NULL || hd.grptr==NULL) {
         free_CmnHead(&hd);
         hd.xsize = JBXL_GRAPH_MEMORY_ERROR;

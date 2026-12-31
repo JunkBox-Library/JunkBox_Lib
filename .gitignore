@@ -8,7 +8,6 @@
 Makefile
 */Makefile
 */*/Makefile
-*/*/*/Makefile
 Makefile.in
 */Makefile.in
 */*/Makefile.in
@@ -16,8 +15,6 @@ Makefile.in
 */.deps
 */*/.deps
 */*/*/.deps
-C++Lib/GraphLib/gheader.c
-C++Lib/GraphLib/gheader.h
 C++Lib/*/*/*.c
 C++Lib/*/*/*.h
 C++Lib/BasicLib/Lib/make_state_c

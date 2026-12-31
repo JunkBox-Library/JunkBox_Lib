@@ -15,6 +15,13 @@ this software is based in part on the work of the Independent JPEG Group. http:/
 #include "jpeg_tool.h"
 #include "jbxl_state.h"
 
+// C++ (g++) でコンパイルする場合 (C++Lib/GraphLib)．tools.h の freeNull() は C の場合だけ定義される
+#ifdef CPLUSPLUS
+    #ifndef freeNull
+        #define freeNull(p)  {if((p)!=NULL) free(p); (p)=NULL;}
+    #endif
+#endif
+
 
 #ifdef  ENABLE_JPEG
 
@@ -52,8 +59,8 @@ JPEGImage  read_jpeg_file(const char* fname)
     FILE* fp = fopen(fname, "rb");
     if (fp==NULL) return result;
 
-    struct jpeg_decompress_struct* codec = calloc(1, sizeof(*codec));
-    JPEGImage* image = calloc(1, sizeof(*image));
+    struct jpeg_decompress_struct* codec = (struct jpeg_decompress_struct*)calloc(1, sizeof(*codec));
+    JPEGImage* image = (JPEGImage*)calloc(1, sizeof(*image));
     if (codec==NULL || image==NULL) {
         free(codec);
         free(image);
@@ -116,7 +123,7 @@ static boolean jpeg_memory_grow(j_compress_ptr codec)
     JPEGMemory* memory = (JPEGMemory*)codec->dest;
     size_t old_size = memory->capacity;
     if (old_size>SIZE_MAX/2 || old_size>ULONG_MAX/2) jpeg_fail((j_common_ptr)codec);
-    unsigned char* data = realloc(memory->data, old_size*2);
+    unsigned char* data = (unsigned char*)realloc(memory->data, old_size*2);
     if (data==NULL) jpeg_fail((j_common_ptr)codec);
     memory->data = data;
     memory->capacity = old_size*2;
@@ -134,7 +141,7 @@ static void jpeg_memory_finish(j_compress_ptr codec)
 
 static int jpeg_encode(JPEGImage* image, int quality, FILE* fp, JPEGMemory* memory)
 {
-    struct jpeg_compress_struct* codec = calloc(1, sizeof(*codec));
+    struct jpeg_compress_struct* codec = (struct jpeg_compress_struct*)calloc(1, sizeof(*codec));
     if (codec==NULL) return JBXL_GRAPH_MEMORY_ERROR;
 
     JPEGError error;
@@ -231,7 +238,7 @@ int  write_jpeg_mem(unsigned char** buf, unsigned long* len, JPEGImage* jp, int 
     if (result<0) return result;
     JPEGMemory memory = {0};
     memory.capacity = 4096;
-    memory.data = malloc(memory.capacity);
+    memory.data = (unsigned char*)malloc(memory.capacity);
     if (memory.data==NULL) return JBXL_GRAPH_MEMORY_ERROR;
     memory.base.init_destination = jpeg_memory_init;
     memory.base.empty_output_buffer = jpeg_memory_grow;
