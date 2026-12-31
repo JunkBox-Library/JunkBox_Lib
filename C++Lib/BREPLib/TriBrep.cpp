@@ -788,14 +788,18 @@ void  jbxl::FastDeleteFacet(BREP_FACET* facet)
 
 直前に生成した Facetを高速に削除する．
  
-直前に生成したものでない Facetを指定した場合は誤作動する．@n
+Facet は new BREP_FACET() で確保したものであること（delete で解放する）．@n
+直前に生成した Facet（Shell の Facet の List の最後）であることを前提にする．最後でない場合は List から探して外す（遅い）．@n
 Facetの数が多い場合，delete(Facet) または ~BREP_FACET()を実行すると一々find()を呼び出すので時間が掛かる．
+Shell から外し，Contour を削除してから delete するので，デストラクタは Shell を探さない．
 */
 DllExport void  jbxl::FastDeleteFacet(BREP_FACET* facet)
 {
     if (facet==NULL) return;
     if (facet->shell!=NULL) {
-        facet->shell->facets.pop_back();
+        BREP_FACET_LIST& facets = facet->shell->facets;
+        if (!facets.empty() && facets.back()==facet) facets.pop_back();
+        else facets.remove(facet);      // 直前に生成したものでない場合
         facet->shell = NULL;
     }
 
@@ -809,7 +813,7 @@ DllExport void  jbxl::FastDeleteFacet(BREP_FACET* facet)
         bpcn->facet = NULL;
         delete (bpcn);  
     }
-    free(facet);
+    delete facet;       // new BREP_FACET() で確保しているので delete（従来は free() で未定義動作だった）
     
     return;
 }

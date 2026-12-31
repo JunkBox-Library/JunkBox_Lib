@@ -1040,7 +1040,7 @@ DllExport TVector<double>  jbxl::Vertex2TVector(BREP_VERTEX* v)
     tv.x   = v->point.x;
     tv.y   = v->point.y;
     tv.z   = v->point.z;
-    tv.n   = sqrt(tv.x*tv.x + tv.y*tv.y + tv.z*tv.z);
+    tv.n   = VectorNorm3(tv.x, tv.y, tv.z);     // 二乗のオーバーフロー／アンダーフローを避ける
     tv.t   = v->tolerance;
     
     return  tv;

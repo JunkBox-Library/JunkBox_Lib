@@ -25,6 +25,9 @@ template <typename T> inline Vector<T> BSplineInterp4(Vector<T> p0, Vector<T> p1
 
 #include "tools++.h"
 #include <math.h>
+#include <cmath>
+#include <limits>
+#include <type_traits>
 #include "Tolerance.h"
 
 
@@ -40,6 +43,75 @@ namespace  jbxl {
 
 
 #define  BOUNDARY_BLANK 5       ///< 境界 RBound<T> の余白
+
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// ノルムの計算
+//
+
+/**
+inline double ScaledNorm3(double x, double y, double z)
+
+3要素のユークリッドノルムを，2のべき乗でスケーリングして計算する（二乗のオーバーフロー／アンダーフローを避ける）．@n
+2のべき乗のスケーリングは（非正規化数にならない限り）誤差を生じない．
+
+@retval NaN   要素に NaN がある．
+@retval +Inf  要素に ±Inf がある，又はノルムが double の範囲を超える．
+*/
+inline double ScaledNorm3(double x, double y, double z)
+{
+    double ax = std::fabs(x);
+    double ay = std::fabs(y);
+    double az = std::fabs(z);
+    if (std::isnan(ax) || std::isnan(ay) || std::isnan(az)) return std::numeric_limits<double>::quiet_NaN();
+
+    double mx = Max(ax, Max(ay, az));
+    if (mx==0.0) return 0.0;
+    if (std::isinf(mx)) return mx;
+
+    int ex = 0;
+    std::frexp(mx, &ex);
+    ax = std::ldexp(ax, -ex);
+    ay = std::ldexp(ay, -ex);
+    az = std::ldexp(az, -ex);
+    return std::ldexp(std::sqrt(ax*ax + ay*ay + az*az), ex);
+}
+
+
+// 整数型（二乗の符号付きオーバーフローを避けるため double で計算する）
+template <typename T> inline double _VectorNorm3(T x, T y, T z, const std::true_type&)
+{
+    double dx = (double)x;
+    double dy = (double)y;
+    double dz = (double)z;
+    return std::sqrt(dx*dx + dy*dy + dz*dz);
+}
+
+
+// 浮動小数点型
+template <typename T> inline double _VectorNorm3(T x, T y, T z, const std::false_type&)
+{
+    T ss = x*x + y*y + z*z;
+    if (std::isfinite((double)ss) && ss>=(std::numeric_limits<T>::min)()/std::numeric_limits<T>::epsilon()) {
+        return (double)sqrt(ss);
+    }
+    if (x==(T)0 && y==(T)0 && z==(T)0) return 0.0;
+    return ScaledNorm3((double)x, (double)y, (double)z);
+}
+
+
+/**
+template <typename T> inline double VectorNorm3(T x, T y, T z)
+
+3次元ベクトル (x, y, z) のユークリッドノルム．@n
+浮動小数点型では，二乗和が有限で十分に大きい（アンダーフローの影響がない）場合は従来と同じ sqrt(x*x + y*y + z*z) を T で計算する．
+それ以外（二乗和のオーバーフロー又はアンダーフロー）の場合は ScaledNorm3() で計算する．@n
+整数型では，二乗の符号付きオーバーフローを避けるため double で計算する（オーバーフローがない範囲では従来と同じ値）．
+*/
+template <typename T> inline double VectorNorm3(T x, T y, T z)
+{
+    return _VectorNorm3(x, y, z, std::integral_constant<bool, std::numeric_limits<T>::is_integer>());
+}
 
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -67,8 +139,8 @@ public:
     Vector(T X=0, T Y=0, T Z=0, double N=0.0, double C=1.0, int D=0) { set(X, Y, Z, N, C, D);}
     virtual ~Vector(void) {}
 
-    T     norm2(void) { return (x*x + y*y + z*z);}
-    double norm(void) { n = (double)sqrt(x*x + y*y + z*z); return n;}
+    T     norm2(void) const { return (x*x + y*y + z*z);}   ///< 二乗ノルム．T で計算する（整数型ではオーバーフローに注意）．
+    double norm(void) { n = VectorNorm3(x, y, z); return n;}
     Vector<T> normalize(void);
 
     void   init(double C=1.0) { x = y = z = (T)0; n = 0.0; c = C; d = 0;}
@@ -86,12 +158,26 @@ public:
 
 template <typename T> Vector<T> Vector<T>::normalize(void)
 {
-    double nrm = (double)sqrt(x*x + y*y + z*z);
+    double nrm = VectorNorm3(x, y, z);
 
-    if (nrm>=Zero_Eps) {
+    // 0 除算をしない．非有限の入力は失敗（零ベクトル，n=0）．ノルムが double の正規化数の範囲を外れる
+    // 有限の入力（double の範囲を超える，又は非正規化数になる）は，丸めたノルムで割らずに 2のべき乗で
+    // スケーリングした座標で正規化する．Zero_Eps による零の判定の意味と，通常の入力の結果は従来と同じ．
+    double mx = Max(Xabs((double)x), Max(Xabs((double)y), Xabs((double)z)));
+    if (std::isfinite(nrm) && nrm>=(std::numeric_limits<double>::min)() && nrm>=Zero_Eps) {
         x  = (T)(x/nrm);
         y  = (T)(y/nrm);
         z  = (T)(z/nrm);
+        n  = 1.0;
+    }
+    else if (std::isfinite(mx) && mx>0.0 && (std::isinf(nrm) || nrm>=Zero_Eps)) {
+        int ex = 0;
+        std::frexp(mx, &ex);
+        double sx = std::ldexp((double)x, -ex), sy = std::ldexp((double)y, -ex), sz = std::ldexp((double)z, -ex);
+        double sn = std::sqrt(sx*sx + sy*sy + sz*sz);
+        x  = (T)(sx/sn);
+        y  = (T)(sy/sn);
+        z  = (T)(sz/sn);
         n  = 1.0;
     }
     else {
@@ -117,7 +203,7 @@ template <typename T> inline void Vector<T>::set(T X, T Y, T Z, double N, double
     d  = D;
 
     if (n<=0.0) {
-        n = (double)sqrt(x*x + y*y + z*z);
+        n = VectorNorm3(x, y, z);
     }
 }
 

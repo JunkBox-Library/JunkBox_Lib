@@ -6,6 +6,36 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v2.0.0
+	C++Lib/MathLib/TVector.h, Vector.h
+		内積・外積の誤差（TVectorMultiTolerance()，operator ^）を ||a||*tb + ||b||*ta + ta*tb とし，ノルムは座標から計算する．
+		ProportionVector() の誤差を (v1.t + |c|*v2.t)/(||v2|| - v2.t) にし，返す c（丸めた値）で残差を判定する．
+		加減算と外積の成分スナップで動かした距離をトレランスに加える．TVector<T>::normalize() を追加（トレランスを弦の長さの
+		上界に更新する．失敗は零ベクトル，t=+Inf，n=0．無効な入力は NaN．浮動小数点型だけ）．TVector / d の契約を scalar / TVector と
+		揃える（浮動小数点型は無効な場合 t=NaN．整数型は d が 0・範囲外・符号付きの最小値 / -1 の場合に零ベクトル，t=T の最大値）．
+		Vector<T>::normalize() は 0 除算をせず，非有限の入力は失敗（n=0），ノルムが double の正規化数の範囲外の有限の入力は
+		スケーリングした座標で正規化する（Zero_Eps による判定と通常の入力の結果は同じ）．ノルム・誤差の積は仮数と指数に分けて
+		計算し，表現できる結果を Inf や 0 にしない（正の上界は 0 にしない）．整数型のトレランスの変換は T の最大値で飽和する．2026/12/31
+	C++Lib/BREPLib/TriBrep.cpp
+		FastDeleteFacet(): new で確保したファセットを free() で解放していた（new/free の不一致．ASan の alloc_dealloc_mismatch）のを
+		delete にする．ファセットをシェルのリストの末尾から外し（末尾でない場合はリストから探して外す），shell を NULL にしてから
+		解放する．呼出し側（CreateTriangle()，ReverseContours()）は直前に作ったファセットを渡している．2026/12/31
+	C++Lib/MathLib/TVector.h
+		ProportionVector(): 2のべき乗でスケーリングしてから比例係数と残差を計算する（(1,1,0)/(1,1,0)，(2,2,0)/(1,1,0) のような
+		厳密な比例はトレランス 0 でも成功し，積のアンダーフロー／オーバーフローで失敗しない）．係数は double で返すが T の範囲を
+		超える場合は失敗．scalar / TVector の誤差は成分ごとに仮数と指数に分けて計算する（中間のアンダーフローで 0 に，オーバーフローで
+		Inf にならない）．公称値が T で表せない場合，d が T の範囲外の場合は NaN（無効），|a_i|<=t は +Inf（区間に 0 を含む）．
+		整数型の operator == は差を符号なしで厳密に計算する（t=0 なら厳密な一致．符号付きオーバーフローをしない）．
+		型の異なる += / -= は値を厳密に表せる型からだけ受け付ける（static_assert．縮小変換，浮動小数点から整数への変換はしない）．2026/12/31
+	C++Lib/MathLib/TVector.h, Vector.h，C++Lib/BREPLib/Brep.cpp
+		Vector のノルム（set()，norm()，normalize()）を VectorNorm3() で計算する．浮動小数点型は二乗和がオーバーフロー／アンダーフロー
+		する場合だけ 2のべき乗でスケーリングして計算し（ScaledNorm3()），それ以外は従来と同じ値．整数型は double で計算する
+		（二乗の符号付きオーバーフローをしない）．norm2() を const にする．TVector::set() のノルムの二重計算と T へのキャストを除く．
+		TVector の operator == はスケーリングして距離とトレランスの和を比べ（境界を含む），座標・トレランスが非有限，トレランスが
+		負の場合は false．!= は == の否定．scalar / TVector（コンパイルできなかった）を成分ごとの逆数演算として直し，誤差を
+		|d|*t/(|a_i|*(|a_i|-t)) から求める（|a_i|<=t なら +Inf，無効な入力は NaN．浮動小数点型だけ）．TVector 用の += / -= を追加
+		（トレランスを更新する）．ProportionVector() は残差を成分スナップせずに元の座標から計算し（境界を含む），ノルムは座標から
+		計算する．||v2||<=v2.t，負のトレランスは失敗．Zero_Eps が負又は NaN の場合は 0 として扱う．Vertex2TVector() のノルムも
+		VectorNorm3() で計算する．2026/12/31
 	Lib/noise.c, noise.h
 		splitmix64_bounded(): sm が NULL の場合は 0 を返す（棄却が終わらなかった）．NULL の扱い（全ての API）と，状態を初期化してから
 		使うこと，SplitMix64 を暗号用途に使わないことを説明に書く．perlin_turbulence2d() は pn が NULL・未初期化なら 0.0 を返す．
@@ -43,7 +73,7 @@ working now ..... v2.0.0
 		scaledPixelMSGraph2D() を引数を検査する公開 API（戻り値は状態，画素値は引数）にし，検査しない内部用の
 		_scaledPixelMSGraph2D() と isValidScaledMSGraph2D() を追加．scalingMSGraph2D() の結果は従来と同じ．2026/12/30
 	Lib/tools.c, tools.h, buffer.c, buffer.h
-		oarconv の汎用の関数を移す．read_file_limit()，read_Buffer_file_limit()（大きさの上限付きで通常のファイルだけを読む），
+		read_file_limit()，read_Buffer_file_limit()（大きさの上限付きで通常のファイルだけを読む），
 		file_status()，is_nonempty_regular_file()，remove_file_if_exist()，decode_base64_strict()，is_uuid_string()，
 		str_to_int32_strict()，str_to_double_finite() を追加．既存の関数は変更していない．2026/12/30
 	xLib/llsd_tool.c, llsd_tool.h
@@ -54,7 +84,7 @@ working now ..... v2.0.0
 		C++Lib/GraphLib にもリンクして使う．Gdata.h に isValidMSGraphSize()（getm() の大きさの検査）と scaledPixelMSGraph2D()
 		（scalingMSGraph2D() の 1画素．scalingMSGraph2D() もこれを使う．結果は従来と同じ）を追加．2026/12/30
 	xLib/tar_tool.c, tar_tool.h
-		oarconv の TAR の展開をライブラリに移し，gz_tool の extract_tTar() と統合する．tar_count_files()，tar_extract_data()，
+		TAR の展開をライブラリ，gz_tool の extract_tTar() と統合する．tar_count_files()，tar_extract_data()，
 		TarExtractOption を追加．展開の前に全てのヘッダ（チェックサム，大きさ，GNU の長い名前，pax の path）とエントリ名を検査し，
 		POSIX では展開先のディレクトリを基点に openat() 等でシンボリックリンクを辿らずに作成する．既存のファイルは既定では置き換えない
 		（overwrite を指定した場合は一時ファイルに書いて rename() で置き換える）．進捗・キャンセル・エントリ名の変換はコールバック．
@@ -202,7 +232,7 @@ working now ..... v2.0.0
 		ProportionVector() のゼロ除算と非有限値を修正．比例係数を決められない場合，又はノルム，トレランス，分母，差ベクトル，誤差に非有限値が現れる場合は -HUGE_VALF を返し t=0 とする．
 		IsAtLine() は零ベクトルの組合せ (点の一致) を ProportionVector() の前に判定する．2026/12/27
 	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
-		GLTFData::tree_alpha_mask を追加 (既定 false)．true の場合，木 (Kind 'T') のアルファモードが MASKING ならば BLEND に固定せず MASK で出力する (oarconv のリンデンツリー用)．
+		GLTFData::tree_alpha_mask を追加 (既定 false)．true の場合，木 (Kind 'T') のアルファモードが MASKING ならば BLEND に固定せず MASK で出力する．
 		alphaCutoff のコメントを実装 (0〜1) に合わせた．2026/12/27
 	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
 		bin_seq=false (一括出力) で，逆バインド行列の確保と出力を SHELL 毎のジョイント数で行う (ジョイント数の異なる SHELL で配列外参照)．
