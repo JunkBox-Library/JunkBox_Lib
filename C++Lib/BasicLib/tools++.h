@@ -343,20 +343,6 @@ extern int  safe_output_test_rename2_errno;
 #endif
 
 
-/////////////////////////////////////////////////////////////////////////////////////////////
-// for MS Windows
-
-#ifdef WIN32
-
-#ifndef va_start
-    #include  <stdarg.h>
-#endif
-
-void  DisPatcher(int sno=0, ...);
-
-#endif    // WIN32
-
-
 
 }        // namespace
 
