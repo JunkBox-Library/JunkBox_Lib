@@ -12,7 +12,7 @@ all-math: all-basic
 	(cd MathLib && make)
 
 all-graph: all-basic all-math
-	$(MAKE) -C GraphLib/gib
+	$(MAKE) -C GraphLib/gLib
 	$(MAKE) -C GraphLib
 
 all-brep: all-basic all-math
