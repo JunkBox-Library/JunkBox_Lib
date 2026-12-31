@@ -1,4 +1,6 @@
-﻿
+﻿// このファイルは isnet.c の末尾から #include される（#ifdef ENABLE_SSL の中）．単独ではコンパイルしないこと．
+// Buffer などの定義は isnet.c でインクルードしたヘッダのものを使う．
+
 Buffer* Base64_DHspki   = NULL;
 Buffer* Base64_RSAspki  = NULL;
 
