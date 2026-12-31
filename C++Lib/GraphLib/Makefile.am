@@ -11,6 +11,7 @@ AM_CFLAGS += -Wno-class-memaccess
 SRC  = gheader.c Jpeg2KTool.cpp Jpeg2KTool2.cpp Gdata.cpp ExGdata.cpp Gio.cpp Gmt.cpp Graph.cpp Morph.cpp Thinning.cpp JpegTool.cpp
 SRC += TgaTool.cpp PngTool.cpp
 SRC += TiffTool.cpp
+SRC += image_check.c
 
 
 CC  = g++
@@ -21,7 +22,7 @@ AM_CXXFLAGS = $(AM_CFLAGS)
 lib_LIBRARIES = libgraphpp.a 
 
 libgraphpp_a_SOURCES = $(SRC)
-$(libgraphpp_a_OBJECTS): | gheader.c
+$(libgraphpp_a_OBJECTS): | gheader.c image_check.c
 
 
 all:
@@ -29,7 +30,7 @@ all:
 
 
 clean:
-	-rm -f *.o *~ gheader.* *.a
+	-rm -f *.o *~ gheader.* image_check.* *.a
 
 
 clean_deps: 
@@ -39,5 +40,9 @@ clean_deps:
 gheader.c:
 	ln -sf  ../../gLib/gheader.h .
 	ln -sf  ../../gLib/gheader.c gheader.c
+
+image_check.c:
+	ln -sf  ../../gLib/image_check.h .
+	ln -sf  ../../gLib/image_check.c image_check.c
 
 

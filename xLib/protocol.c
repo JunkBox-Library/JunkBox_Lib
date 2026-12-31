@@ -2,7 +2,7 @@
 @brief   プロトコル解析ライブラリ
 @file    protocol.c
 @author  Fumi.Iseki (C)
-@date    2009 2/5
+@date    2009/02/05
 */
 
 #include "protocol.h"

@@ -8,7 +8,7 @@
 @file     gheader.h
 @version  3.0
 @author   Fumi.Iseki (C)
-@date     2002 8/27
+@date     2002/08/27
 
 
 ファイル形式とヘッダ種別

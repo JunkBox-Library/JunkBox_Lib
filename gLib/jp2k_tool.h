@@ -6,7 +6,7 @@
 
 @file     jp2k_tool.h
 @version  0.9
-@date     2014 9/24
+@date     2014/09/24
 @author   Fumi.Iseki (C)
 
 @attention

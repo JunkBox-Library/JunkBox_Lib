@@ -7,7 +7,7 @@
 @brief   SIP用ライブラリヘッダ
 @file    sip_tool.h
 @author  Fumi.Iseki (C)
-@date    2009 2/15
+@date    2009/02/15
 
 @par Example) How to use header decompose and compose functions.
 @code

@@ -1434,6 +1434,38 @@ Buffer  read_Buffer_file(const char* fn)
 
 
 /**
+Buffer  read_Buffer_file_limit(const char* fn, size_t max)
+
+通常のファイル fn の内容を Buffer型変数に読み込む．ファイルが max バイトより大きい場合は失敗する．
+read_file_limit() を使う（ファイルの大きさは実際に読み込んだバイト数で判定する．通常のファイルでなければ失敗）．
+
+@param  fn   ファイル名
+@param  max  読み込む最大バイト数．Buffer の大きさ（int）の制限により，INT_MAX-1 より大きい値は INT_MAX-1 とする．
+@return 読み込んだ内容．成功した場合は state==JBXL_NORMAL（空のファイルでは vldsz==0 で buf は NULL でない）．
+        失敗した場合は buf==NULL で，state は read_file_limit() の err の値（JBXL_FILE_OPEN_ERROR，JBXL_FILE_READ_ERROR，
+        JBXL_TOOLS_BUFSZ_ERROR，JBXL_MALLOC_ERROR，JBXL_ARGS_ERROR）．
+*/
+Buffer  read_Buffer_file_limit(const char* fn, size_t max)
+{
+    Buffer buf = init_Buffer();
+    if (max>(size_t)INT_MAX - 1) max = (size_t)INT_MAX - 1;
+
+    size_t size = 0;
+    int err = JBXL_ARGS_ERROR;
+    unsigned char* data = read_file_limit(fn, max, &size, &err);
+    if (data==NULL) {
+        buf.state = err;
+        return buf;
+    }
+    buf.buf   = data;           // read_file_limit() は size+1 バイト（末尾は '\0'）を返す
+    buf.bufsz = (int)size;
+    buf.vldsz = (int)size;
+    buf.state = JBXL_NORMAL;
+    return buf;
+}
+
+
+/**
 Buffer  read_Buffer_data(FILE* fp, int sz)
 
 ファイルポインタ fp から szバイトをBuffer型変数に読み込む．

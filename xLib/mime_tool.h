@@ -5,7 +5,7 @@
 @brief   MIMEツール ヘッダ
 @file    mime_tool.h
 @author  Fumi.Iseki (C)
-@date    2005 12/25
+@date    2005/12/25
 */
 
 #include "xtools.h"

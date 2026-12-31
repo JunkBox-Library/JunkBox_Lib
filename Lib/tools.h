@@ -5,7 +5,7 @@
 @brief   汎用ツールヘッダ
 @file    tools.h
 @author  Fumi.Iseki (C)
-@date    2020 10/27
+@date    2020/10/27
 */
 
 #include "common.h"
@@ -345,6 +345,18 @@ long unsigned int write_file(const char* fname, unsigned char* buf, long unsigne
 
 int     mkdirp(const char* path, mode_t mode);                          ///< mkdir -p path 相当．
 
+unsigned char*  read_file_limit(const char* fname, size_t max, size_t* size, int* err);  ///< 通常のファイルを max バイトまで読み込む．大きい場合は失敗．要 free()
+int     file_status(const char* path, int follow_link);                 ///< パスの状態（JBXL_FILE_STATUS_*）を調べる．
+int     is_nonempty_regular_file(const char* path);                     ///< 1バイト以上読める通常のファイルか．
+int     remove_file_if_exist(const char* path);                         ///< ファイルを削除する．存在しない場合も成功．
+
+// file_status() の戻り値（負数はエラー）
+#define  JBXL_FILE_STATUS_NONE      0       ///< 存在しない
+#define  JBXL_FILE_STATUS_REG       1       ///< 通常のファイル
+#define  JBXL_FILE_STATUS_DIR       2       ///< ディレクトリ
+#define  JBXL_FILE_STATUS_LINK      3       ///< シンボリックリンク（Windows ではジャンクションを含む．follow_link==FALSE），またはリンク先の無いシンボリックリンク
+#define  JBXL_FILE_STATUS_OTHER     4       ///< FIFO，デバイス，ソケット等
+
 // 乱数
 void    init_rand(void);                                                ///< /dev/urandom からデータで乱数の系列を初期化する
 int     get_random_bytes(void* buf, int n);                             ///< OS の暗号論的乱数源（/dev/urandom，BCryptGenRandom）から n バイト得る．
@@ -357,6 +369,7 @@ unsigned char*  encode_base64(unsigned char* str, int  sz);             ///< バ
 unsigned char*  decode_base64(unsigned char* str, int* sz);             ///< bufを base64からデコードする．要 free()
 unsigned char*  encode_base64_filename(unsigned char* str, int  sz, unsigned char cc); ///< バイナリデータ bufを Base64で encodeしてファイル名を作る．ただし '/' は cc として扱う．要 free()
 unsigned char*  decode_base64_filename(unsigned char* str, int* sz, unsigned char cc); ///< bufを Base64で decodeしてバイナリデータを取り出す．ただし cc は '/' として扱う．要 free()
+unsigned char*  decode_base64_strict(const unsigned char* str, int len, int* sz); ///< 厳密な Base64 のデコード（パディングは省略不可．空白は無視）．要 free()
 unsigned char*  encode_urlenc(unsigned char* str, int  sz);             ///< バイナリデータ bufを URLエンコードする．要 free()
 unsigned char*  decode_urlenc(unsigned char* str, int* sz);             ///< buf を URLエンコードからデコードする．要 free()
 unsigned char*  encode_quoted_printable(unsigned char* str, int  sz);   ///< バイナリデータ bufを quoted printable にエンコードする．要 free()
@@ -392,6 +405,11 @@ unsigned char*  fgets_mstream(unsigned char* mesg, mstream* sb);        ///< メ
 // UUID
 unsigned char*  uuid2guid(unsigned char* p);            ///< uuid を guid に変換する．要 free()
 unsigned char*  guid2uuid(unsigned char* p);            ///< guid を uuid に変換する．要 free()
+int             is_uuid_string(const char* str);        ///< UUID の文字列の形式（8-4-4-4-12 の16進数）か．
+
+// 文字列から数値への厳密な変換
+int     str_to_int32_strict(const char* str, int* val);         ///< 10進数の文字列全体を int に変換する（前後の空白は許す）．
+int     str_to_double_finite(const char* str, double* val);     ///< 文字列全体を有限の double に変換する（前後の空白は許す）．
 
 
 #ifndef WIN32

@@ -2,7 +2,7 @@
 @brief    PNG TOOL
 @file     png_tool.c
 @version  0.9
-@date     2024 7/19
+@date     2024/07/19
 @author   Fumi.Iseki (C)
 
 @attention
@@ -20,18 +20,42 @@
 PNGImage  read_png_file(const char* fname)
 
 PNGファイルを読み込んで，PNGImage構造体へデータを格納する．
+read_png_file_limit(fname, NULL) と同じ（libpng の既定の制限だけを使う）．
 
 @param  fname  読み込むファイル名
 @return PNGImage データ．state に情報が入る．
 
 @retval JBXL_NORMAL               @b state: 正常終了
-@retval JBXL_ERROR                @b state: 初期化エラー
 @retval JBXL_GRAPH_OPFILE_ERROR   @b state: ファイルオープンエラー
-@retval JBXL_GRAPH_HEADER_ERROR   @b state: 不正ファイル（PNGファイルでない？）
+@retval JBXL_GRAPH_HEADER_ERROR   @b state: 不正ファイル（PNGファイルでない？，壊れたファイル，大きさが不正）
 @retval JBXL_GRAPH_IVDCOLOR_ERROR @b state: サポート外のチャンネル（カラー）数
-@retval JBXL_GRAPH_MEMORY_ERROR   @b state: メモリエラー
+@retval JBXL_GRAPH_MEMORY_ERROR   @b state: メモリエラー（libpng の初期化のエラーを含む）
 */
 PNGImage  read_png_file(const char* fname)
+{
+    return read_png_file_limit(fname, NULL);
+}
+
+
+/**
+PNGImage  read_png_file_limit(const char* fname, const PNGCheckLimit* lim)
+
+PNGファイルを資源の制限 lim 付きで読み込んで，PNGImage構造体へデータを格納する．
+読み込みの本体は read_png_fp_limit()（image_check.c）．画像の大きさを検査してから画像の領域を確保する．
+信頼できない PNG ファイルを読む場合は lim を指定すること（png_init_check_limit() で既定値を設定してから変更する）．
+
+@param  fname  読み込むファイル名
+@param  lim    制限値（幅・高さ，画像データの大きさ，libpng の確保の合計，補助チャンク）．NULL の場合は libpng の既定の制限だけ．
+@return PNGImage データ．state に情報が入る．
+
+@retval JBXL_NORMAL               @b state: 正常終了
+@retval JBXL_GRAPH_OPFILE_ERROR   @b state: ファイルオープンエラー
+@retval JBXL_GRAPH_HEADER_ERROR   @b state: 不正ファイル（PNGファイルでない？，壊れたファイル，大きさが不正）
+@retval JBXL_GRAPH_IVDCOLOR_ERROR @b state: サポート外のチャンネル（カラー）数
+@retval JBXL_GRAPH_IVDDATA_ERROR  @b state: lim の大きさの制限を超える
+@retval JBXL_GRAPH_MEMORY_ERROR   @b state: メモリエラー（libpng の初期化のエラー，lim->max_alloc を超える場合を含む）
+*/
+PNGImage  read_png_file_limit(const char* fname, const PNGCheckLimit* lim)
 {
     PNGImage png = {0};
     png.state = JBXL_GRAPH_OPFILE_ERROR;
@@ -45,51 +69,22 @@ PNGImage  read_png_file(const char* fname)
         fclose(fp);
         return png;
     }
-    png_structp reader = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-    png_infop info = reader==NULL ? NULL : png_create_info_struct(reader);
-    if (info==NULL) {
-        if (reader!=NULL) png_destroy_read_struct(&reader, NULL, NULL);
-        fclose(fp);
-        png.state = JBXL_GRAPH_MEMORY_ERROR;
-        return png;
-    }
-    if (setjmp(png_jmpbuf(reader))) {
-        png_destroy_read_struct(&reader, &info, NULL);
-        fclose(fp);
-        PNGImage error = {0};
-        error.state = JBXL_GRAPH_HEADER_ERROR;
-        return error;
-    }
 
-    png_init_io(reader, fp);
-    png_set_sig_bytes(reader, sizeof(sig));
-    png_read_png(reader, info, PNG_TRANSFORM_PACKING | PNG_TRANSFORM_STRIP_16, NULL);
-
-    png_uint_32 width = png_get_image_width(reader, info);
-    png_uint_32 height = png_get_image_height(reader, info);
-    int channels = png_get_channels(reader, info);
-    png.type = png_get_color_type(reader, info);
-    if (png.type!=PNG_COLOR_TYPE_GRAY && png.type!=PNG_COLOR_TYPE_GA &&
-        png.type!=PNG_COLOR_TYPE_RGB && png.type!=PNG_COLOR_TYPE_RGBA) {
-        png.state = JBXL_GRAPH_IVDCOLOR_ERROR;
-    }
-    else if (width>0 && height>0 && channels>0 && width<=(png_uint_32)(INT_MAX/channels) &&
-             height<=(png_uint_32)INT_MAX/(width*channels) &&
-             png_get_rowbytes(reader, info)==(size_t)width*channels) {
-        size_t row = (size_t)width*channels;
-        png_bytepp rows = png_get_rows(reader, info);
-        png.gp = malloc(row*height);
-        if (png.gp!=NULL) {
-            for (png_uint_32 y=0; y<height; y++) memcpy(png.gp+y*row, rows[y], row);
-            png.xs = (int)width;
-            png.ys = (int)height;
-            png.col = channels;
-            png.state = JBXL_NORMAL;
-        }
-        else png.state = JBXL_GRAPH_MEMORY_ERROR;
-    }
-    png_destroy_read_struct(&reader, &info, NULL);
+    PNGReadImage img;
+    int ret = read_png_fp_limit(fp, (int)sizeof(sig), lim, &img);
     fclose(fp);
+
+    png.type = (uByte)img.type;
+    if (ret==JBXL_NORMAL) {
+        png.xs  = img.xs;
+        png.ys  = img.ys;
+        png.col = img.col;
+        png.gp  = img.gp;
+        png.state = JBXL_NORMAL;
+    }
+    else if (ret==JBXL_FILE_READ_ERROR) png.state = JBXL_GRAPH_HEADER_ERROR;    // libpng のエラー（従来と同じ）
+    else if (ret==JBXL_ERROR)           png.state = JBXL_GRAPH_MEMORY_ERROR;    // libpng の初期化のエラー（従来と同じ）
+    else                                png.state = ret;
     return png;
 }
 

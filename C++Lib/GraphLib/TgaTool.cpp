@@ -2,7 +2,7 @@
 @brief    TGAグラフィックデータ ツール for C++ 
 @file     TgaTool.cpp
 @version  0.9
-@date     2015 5/9
+@date     2015/05/09
 @author   Fumi.Iseki (C)
 */
 

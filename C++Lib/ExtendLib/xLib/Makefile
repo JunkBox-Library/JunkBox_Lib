@@ -16,8 +16,8 @@ DEBUG =
 CFLAGS = -fPIC -W -Wall -DHAVE_CONFIG_H -I../.. -I../../BasicLib/Lib -I../../BasicLib $(DEBUG)
 
 
-LIB_H    = asn1_tool.h asn1_node.h llsd_tool.h bvh_tool.h bdb_tool.h sip_tool.h gz_tool.h http_tool.h https_tool.h http_file_internal.h ipaddr_tool.h
-LIB_SRC  = asn1_tool.c asn1_node.c llsd_tool.c bvh_tool.c bdb_tool.c sip_tool.c gz_tool.c http_tool.c https_tool.c ipaddr_tool.c
+LIB_H    = asn1_tool.h asn1_node.h llsd_tool.h tar_tool.h bvh_tool.h bdb_tool.h sip_tool.h gz_tool.h http_tool.h https_tool.h http_file_internal.h ipaddr_tool.h
+LIB_SRC  = asn1_tool.c asn1_node.c llsd_tool.c tar_tool.c bvh_tool.c bdb_tool.c sip_tool.c gz_tool.c http_tool.c https_tool.c ipaddr_tool.c
 LIB_H   += isnet.h isnet_server.h isnet_client.h protocol.h smtp_tool.h dh_tool.h ssl_tool.h mime_tool.h
 LIB_SRC += isnet.c isnet_server.c isnet_client.c protocol.c smtp_tool.c dh_tool.c ssl_tool.c mime_tool.c
 
@@ -40,6 +40,9 @@ clean:
 #
 
 llsd_tool.h:
+	$(LN) $(SRC_TOP)/$@ .
+
+tar_tool.h:
 	$(LN) $(SRC_TOP)/$@ .
 
 bvh_tool.h:
@@ -101,6 +104,9 @@ ldap_tool.h:
 
 
 llsd_tool.c:
+	$(LN) $(SRC_TOP)/$@ .
+
+tar_tool.c:
 	$(LN) $(SRC_TOP)/$@ .
 
 bvh_tool.c:

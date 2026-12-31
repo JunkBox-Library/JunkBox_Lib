@@ -6,7 +6,7 @@
 @brief    グラフィック用ファイル入出力関数ヘッダ
 @file     gio.h
 @version  3.1
-@date     2007 6/27
+@date     2007/06/27
 @author   Fumi.Iseki (C)
 
 @note 共通ヘッダのファイル表現はビッグエンディアンの32バイト．

@@ -5,7 +5,7 @@
 @brief    TGAグラフィックデータ定義用ヘッダ  
 @file     TgaTool.h
 @version  1.0β
-@date     2024 2/15
+@date     2024/02/15
 @author   Fumi.Iseki (C)
 */
 

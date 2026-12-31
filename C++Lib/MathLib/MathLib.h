@@ -5,7 +5,7 @@
 @brief    数学ライブラリ
 @file     MathLib.h
 @version  6.0
-@date     2020 11/23
+@date     2020/11/23
 @author   Fumi.Iseki (C)
 
 @par 変更履歴

@@ -3,7 +3,7 @@
 
 @file     jp2k_tool2.c
 @version  1.0
-@date     2023 12/20
+@date     2023/12/20
 @author   Fumi.Iseki (C)
 
 @attention

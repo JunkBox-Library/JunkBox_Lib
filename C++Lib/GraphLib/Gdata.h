@@ -13,6 +13,7 @@
 #include "Vector.h"
 
 #include <limits.h>
+#include <float.h>
 
 
 //
@@ -63,6 +64,27 @@ Common Head 形式に変換される場合もある．
 */
 template <typename T> class MSGraph;
 template <typename T> class ExMSGraph;
+
+
+/**
+bool  isValidMSGraphSize(long long xs, long long ys, long long zs, size_t elem)
+
+MSGraph の大きさとして扱えるか．xs, ys, zs が正で，画素数 xs*ys*zs が INT_MAX 以下（画素の添字は point() 等で
+int で計算される）で，確保サイズ xs*ys*zs*elem が size_t で表現できるか．演算の前に範囲を検査する．
+MSGraph::getm() はこの関数で大きさを検査する．画像を確保する前の大きさの検査（拡大後の大きさ等）にも使う．
+
+@param  xs, ys, zs  大きさ．
+@param  elem        1画素の 1成分の大きさ（sizeof(T)）．0 の場合は false．
+*/
+inline bool  isValidMSGraphSize(long long xs, long long ys, long long zs, size_t elem)
+{
+    if (xs<=0 || ys<=0 || zs<=0 || elem==0) return false;
+    if (xs>INT_MAX/ys) return false;
+    if (xs*ys>INT_MAX/zs) return false;
+    if ((unsigned long long)(xs*ys*zs) > (unsigned long long)(((size_t)-1)/elem)) return false;
+    return true;
+}
+
 
 
 /**
@@ -277,8 +299,7 @@ template <typename T> void  MSGraph<T>::getm(T v)
     if (xs>0 && ys>0 && zs>0) {
         // 画素の添字（point() など）は int で計算されるため，全画素数は INT_MAX 以下に制限する．
         // 確保サイズは size_t で計算する．
-        if ((size_t)xs > (size_t)INT_MAX/(size_t)ys || (size_t)xs*(size_t)ys > (size_t)INT_MAX/(size_t)zs ||
-            (size_t)xs*(size_t)ys*(size_t)zs > ((size_t)-1)/sizeof(T)) {
+        if (!isValidMSGraphSize(xs, ys, zs, sizeof(T))) {
             init();
             state = JBXL_GRAPH_MEMORY_ERROR;
             return;
@@ -951,6 +972,79 @@ template <typename T>  CmnHead  copyMSGraph2CmnHead(MSGraph<T>& vp, unsigned int
 }
 
 
+/**
+template <typename T>  bool  isValidScaledMSGraph2D(MSGraph<T>* vp, double scale)
+
+scaledPixelMSGraph2D() の画像と倍率の検査（画素の座標を除く）．
+vp と vp->gp が NULL でなく，xs, ys, zs が正で，大きさが isValidMSGraphSize() の範囲（画素の添字が int で表現できる）で，
+scale が正の有限値（0，負，NaN，無限大でない）か．
+*/
+template <typename T>  bool  isValidScaledMSGraph2D(MSGraph<T>* vp, double scale)
+{
+    if (vp==NULL || vp->gp==NULL || vp->xs<=0 || vp->ys<=0 || vp->zs<=0) return false;
+    if (!isValidMSGraphSize(vp->xs, vp->ys, vp->zs, sizeof(T))) return false;
+    if (!(scale>0.0) || !(scale<=DBL_MAX)) return false;
+    return true;
+}
+
+
+/**
+template <typename T>  T  _scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, int ii, int jj, int kk)
+
+scaledPixelMSGraph2D() の補間の本体（引数を検査しない．内部用）．全画像の拡大や大きなループで，引数を事前に検査した
+場合だけ使う．呼出し側の前提: isValidScaledMSGraph2D(vp, scale) が真で，0<=ii<vp->xs*scale，0<=jj<vp->ys*scale，
+0<=kk<vp->zs．scalingMSGraph2D() と同じ双線形補間（同じ式，同じ境界の処理．右端・下端は端の画素を使う）．
+ii<vp->xs*scale なので ii/scale は vp->xs 未満（丸めで vp->xs になる場合も端の画素に制限する）であり，int への変換は範囲内．
+*/
+template <typename T>  T  _scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, int ii, int jj, int kk)
+{
+    double y = jj/scale;
+    int j = (int)y;
+    if (j>vp->ys-1) j = vp->ys-1;
+    int n = j + 1;
+    if (n>vp->ys-1) n = vp->ys-1;
+    double bt = y - j;
+
+    double x = ii/scale;
+    int i = (int)x;
+    if (i>vp->xs-1) i = vp->xs-1;
+    int m = i + 1;
+    if (m>vp->xs-1) m = vp->xs-1;
+    double al = x - i;
+
+    T a = vp->point(i, j, kk);
+    T b = vp->point(m, j, kk);
+    T c = vp->point(i, n, kk);
+    T d = vp->point(m, n, kk);
+    return (T)(a*(1.0-al)*(1.0-bt) + b*al*(1.0-bt) + c*(1.0-al)*bt + d*al*bt);
+}
+
+
+/**
+template <typename T>  int  scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, int ii, int jj, int kk, T* val)
+
+2D画像 vp を scale 倍に拡大・縮小した画像（scalingMSGraph2D() の結果）の画素 (ii, jj, kk) の値を，拡大画像を作らずに
+計算する（引数を検査する公開 API）．補間は scalingMSGraph2D() と同じ（出力の画素値も同じ）．
+
+@param  vp     元の画像．
+@param  scale  倍率（正の有限値）．
+@param  ii, jj 拡大・縮小後の画像の座標．0<=ii<vp->xs*scale，0<=jj<vp->ys*scale（scalingMSGraph2D() の出力の大きさの範囲．
+               出力の大きさが int を超える場合も，座標が範囲内なら計算できる）．
+@param  kk     z 座標（成分．0<=kk<vp->zs）．
+@param[out] val  画素値．エラーの場合は変更しない．
+@retval JBXL_NORMAL             正常．
+@retval JBXL_GRAPH_IVDARG_ERROR 不正な引数（vp，val が NULL，画像が無い・大きさが不正，scale が正の有限値でない，座標・成分の範囲外）．
+*/
+template <typename T>  int  scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, int ii, int jj, int kk, T* val)
+{
+    if (val==NULL || !isValidScaledMSGraph2D(vp, scale)) return JBXL_GRAPH_IVDARG_ERROR;
+    if (kk<0 || kk>=vp->zs || ii<0 || jj<0) return JBXL_GRAPH_IVDARG_ERROR;
+    if (!((double)ii < (double)vp->xs*scale) || !((double)jj < (double)vp->ys*scale)) return JBXL_GRAPH_IVDARG_ERROR;
+    *val = _scaledPixelMSGraph2D(vp, scale, ii, jj, kk);
+    return JBXL_NORMAL;
+}
+
+
 // 2D画像の拡大・縮小（双線形補間）
 //
 // 出力のサイズは，縦横それぞれ 入力のサイズ×scale の小数部を切り上げた値．
@@ -962,7 +1056,7 @@ template <typename T>  MSGraph<T>  scalingMSGraph2D(MSGraph<T> vp, double scale)
 {
     MSGraph<T> xp;
 
-    if (vp.isNull() || vp.xs<=0 || vp.ys<=0 || vp.zs<=0 || !(scale>0.0) || scale>(double)INT_MAX) {
+    if (!isValidScaledMSGraph2D(&vp, scale) || scale>(double)INT_MAX) {
         xp.state = JBXL_GRAPH_IVDARG_ERROR;
         return xp;
     }
@@ -993,28 +1087,8 @@ template <typename T>  MSGraph<T>  scalingMSGraph2D(MSGraph<T> vp, double scale)
         //
         for (int jj=0; jj<ys; jj++) {
             size_t posj = (size_t)jj*xs + posk;
-            double y = jj/scale;
-            int j = (int)y;
-            if (j>vp.ys-1) j = vp.ys-1;
-            int n = j + 1;
-            if (n>vp.ys-1) n = vp.ys-1;
-            double bt = y - j;
-            //
             for (int ii=0; ii<xs; ii++) {
-                double x = ii/scale;
-                int i = (int)x;
-                if (i>vp.xs-1) i = vp.xs-1;
-                int m = i + 1;
-                if (m>vp.xs-1) m = vp.xs-1;
-                double al = x - i;
-                
-                T a = vp.point(i, j, kk);
-                T b = vp.point(m, j, kk);
-                T c = vp.point(i, n, kk);
-                T d = vp.point(m, n, kk);
-                T p = (T)(a*(1.0-al)*(1.0-bt) + b*al*(1.0-bt) + c*(1.0-al)*bt + d*al*bt);
-
-                xp.gp[ii+posj] = p;
+                xp.gp[ii+posj] = _scaledPixelMSGraph2D(&vp, scale, ii, jj, kk);    // 双線形補間（引数は検査済み．ii<xs<=dx 等）
             }
         }
     }

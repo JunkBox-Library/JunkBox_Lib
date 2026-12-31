@@ -2,7 +2,7 @@
 @brief   汎用ツールプログラム
 @file    tools.c
 @author  Fumi.Iseki (C)
-@date    2005 10/10
+@date    2005/10/10
 */
 
 #ifdef CPLUSPLUS
@@ -14,6 +14,8 @@
 #include "jbxl_state.h"
 #include <limits.h>
 #include <fcntl.h>
+#include <errno.h>
+#include <math.h>
 
 #ifdef WIN32
     #include <bcrypt.h>
@@ -2659,6 +2661,311 @@ int  mkdirp(const char* path, mode_t mode)
 }
 
 
+#ifdef WIN32
+
+#define  _JBXL_IO_REPARSE_TAG_MOUNT_POINT   0xA0000003UL    // ジャンクション，マウントポイント
+#define  _JBXL_IO_REPARSE_TAG_SYMLINK       0xA000000CUL    // シンボリックリンク
+#define  _JBXL_IO_REPARSE_TAG_LX_SYMLINK    0xA000001DUL    // WSL のシンボリックリンク
+#define  _JBXL_IO_REPARSE_TAG_AF_UNIX       0x80000023UL    // AF_UNIX のソケット
+
+/*
+リパースポイントのタグ（FindFirstFileA() の dwReserved0）を返す．得られない場合（ワイルドカードを含む等）は 0．
+FindFirstFileA() はリンクを辿らずにリンク自身の情報を返す．
+*/
+static DWORD  _win_reparse_tag(const char* path)
+{
+    if (strpbrk(path, "*?")!=NULL) return 0;
+    WIN32_FIND_DATAA fd;
+    HANDLE hf = FindFirstFileA(path, &fd);
+    if (hf==INVALID_HANDLE_VALUE) return 0;
+    FindClose(hf);
+    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
+    return fd.dwReserved0;
+}
+
+
+static int  _win_is_link_tag(DWORD tag)
+{
+    return (tag==_JBXL_IO_REPARSE_TAG_SYMLINK || tag==_JBXL_IO_REPARSE_TAG_MOUNT_POINT || tag==_JBXL_IO_REPARSE_TAG_LX_SYMLINK) ? TRUE : FALSE;
+}
+
+
+/*
+fname を読み込み用に開き，同じハンドルで通常のファイル（GetFileType() が FILE_TYPE_DISK で，ディレクトリでない）で
+あることを確認する．リンクは辿る．ディレクトリは FILE_FLAG_BACKUP_SEMANTICS なしでは開けない．
+成功した場合は TRUE を返し，*hd に開いたハンドル（要 CloseHandle()），fsize が NULL でなければ大きさを設定する．
+*/
+static int  _win_open_regular_file(const char* fname, HANDLE* hd, unsigned long long* fsize)
+{
+    *hd = CreateFileA(fname, GENERIC_READ, FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (*hd==INVALID_HANDLE_VALUE) return FALSE;
+
+    BY_HANDLE_FILE_INFORMATION info;
+    if (GetFileType(*hd)!=FILE_TYPE_DISK || !GetFileInformationByHandle(*hd, &info) ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_DEVICE))) {
+        CloseHandle(*hd);
+        *hd = INVALID_HANDLE_VALUE;
+        return FALSE;
+    }
+    if (fsize!=NULL) *fsize = ((unsigned long long)info.nFileSizeHigh<<32) | (unsigned long long)info.nFileSizeLow;
+    return TRUE;
+}
+
+#endif
+
+
+/**
+unsigned char*  read_file_limit(const char* fname, size_t max, size_t* size, int* err)
+
+通常のファイルの内容を全て読み込む．ファイルが max バイトより大きい場合は失敗する．
+
+ファイルの大きさは実際に読み込んだバイト数で判定する（stat の大きさは領域の初期値にだけ使う）．
+読み込む前に，開いたファイル（同じハンドル）が通常のファイルであることを確認する（FIFO やデバイスを開いても待たない）．
+- POSIX: O_NONBLOCK で開き，fstat() で通常のファイルであることを確認してから，O_NONBLOCK を外して読む．
+- Windows: CreateFileA() で開き，GetFileType() が FILE_TYPE_DISK で，ディレクトリでないことを同じハンドルで確認してから
+  ReadFile() で読む（名前付きパイプ，コンソール，NUL 等のデバイスは読まない）．
+シンボリックリンク（Windows ではシンボリックリンク，ジャンクション）はリンク先を読む．
+
+@param  fname  ファイル名．
+@param  max    読み込む最大バイト数（SIZE_MAX-2 より大きい値は SIZE_MAX-2 とする）．
+@param[out] size  読み込んだバイト数．失敗時は 0．NULL でもよい．
+@param[out] err   結果．NULL でもよい．
+                  JBXL_NORMAL           成功（空のファイルを含む）．
+                  JBXL_ARGS_ERROR       fname が NULL．
+                  JBXL_FILE_OPEN_ERROR  開けない，または通常のファイルでない．
+                  JBXL_FILE_READ_ERROR  読み込みエラー．
+                  JBXL_TOOLS_BUFSZ_ERROR  max バイトより大きい．
+                  JBXL_MALLOC_ERROR     メモリの確保に失敗した．
+@return 読み込んだデータ（末尾に '\0' を付ける．空のファイルでも NULL ではない）．要 free()．失敗時は NULL（部分的なデータは返さない）．
+*/
+unsigned char*  read_file_limit(const char* fname, size_t max, size_t* size, int* err)
+{
+    if (size!=NULL) *size = 0;
+    if (err!=NULL) *err = JBXL_ARGS_ERROR;
+    if (fname==NULL) return NULL;
+    if (max>(size_t)-1 - 2) max = (size_t)-1 - 2;
+
+    int result = JBXL_NORMAL;
+    size_t cap = 0;
+    unsigned long long fsize = 0;
+#ifdef WIN32
+    HANDLE hd = INVALID_HANDLE_VALUE;
+    if (!_win_open_regular_file(fname, &hd, &fsize)) {
+        if (err!=NULL) *err = JBXL_FILE_OPEN_ERROR;
+        return NULL;
+    }
+#else
+    int fd = open(fname, O_RDONLY|O_NONBLOCK);
+    if (fd<0) {
+        if (err!=NULL) *err = JBXL_FILE_OPEN_ERROR;
+        return NULL;
+    }
+    struct stat st;
+    int flags = fcntl(fd, F_GETFL);
+    if (fstat(fd, &st)!=0 || !S_ISREG(st.st_mode) || flags<0 || fcntl(fd, F_SETFL, flags & ~O_NONBLOCK)<0) {
+        close(fd);
+        if (err!=NULL) *err = JBXL_FILE_OPEN_ERROR;
+        return NULL;
+    }
+    if (st.st_size>0) fsize = (unsigned long long)st.st_size;
+#endif
+    // 領域の初期値（stat の大きさ．上限 max+1）
+    if (fsize>0 && fsize<(unsigned long long)max) cap = (size_t)fsize + 1;
+    else cap = (max<4095) ? max + 1 : 4096;
+
+    unsigned char* buf = (unsigned char*)malloc(cap + 1);
+    size_t len = 0;
+    if (buf==NULL) result = JBXL_MALLOC_ERROR;
+
+    while (result==JBXL_NORMAL) {
+        if (len==cap) {
+            if (cap>max) {                  // max+1 バイト読めた
+                result = JBXL_TOOLS_BUFSZ_ERROR;
+                break;
+            }
+            size_t ncap = (cap>max/2) ? max + 1 : cap*2;
+            unsigned char* nbuf = (unsigned char*)realloc(buf, ncap + 1);
+            if (nbuf==NULL) {
+                result = JBXL_MALLOC_ERROR;
+                break;
+            }
+            buf = nbuf;
+            cap = ncap;
+        }
+#ifdef WIN32
+        size_t want = cap - len;
+        DWORD n = 0;
+        if (want>(size_t)(1<<30)) want = (size_t)(1<<30);
+        if (!ReadFile(hd, buf + len, (DWORD)want, &n, NULL)) {
+            result = JBXL_FILE_READ_ERROR;
+            break;
+        }
+        if (n==0) break;
+#else
+        ssize_t n = read(fd, buf + len, cap - len);
+        if (n<0) {
+            if (errno==EINTR) continue;
+            result = JBXL_FILE_READ_ERROR;
+            break;
+        }
+        if (n==0) break;
+#endif
+        len += (size_t)n;
+        if (len>max) result = JBXL_TOOLS_BUFSZ_ERROR;
+    }
+#ifdef WIN32
+    CloseHandle(hd);
+#else
+    close(fd);
+#endif
+
+    if (result!=JBXL_NORMAL) {
+        if (buf!=NULL) free(buf);
+        if (err!=NULL) *err = result;
+        return NULL;
+    }
+    buf[len] = '\0';
+    if (size!=NULL) *size = len;
+    if (err!=NULL) *err = JBXL_NORMAL;
+    return buf;
+}
+
+
+/**
+int  file_status(const char* path, int follow_link)
+
+パスの状態（存在するか，種別）を調べる．file_exist() は fopen() の成否なので，パスの存在と種別の確認にはこの関数を使う．
+
+@param  path         パス．
+@param  follow_link  TRUE: シンボリックリンクはリンク先を調べる（リンク先が無い場合は JBXL_FILE_STATUS_LINK）．
+                     FALSE: シンボリックリンク自身を調べる（リンクなら JBXL_FILE_STATUS_LINK）．
+                     Windows のリンクは，シンボリックリンク（ファイル・ディレクトリ），ジャンクション（マウントポイント），
+                     WSL のシンボリックリンクのリパースポイント．ディレクトリへのリンクも，follow_link が FALSE なら LINK．
+                     リンクでないリパースポイント（クラウドのプレースホルダ等）は属性で判定し，AF_UNIX のソケットは OTHER，
+                     タグを得られないリパースポイントは（安全側に）LINK とする．
+@retval JBXL_FILE_STATUS_NONE   存在しない（ENOENT，ENOTDIR．Windows では ERROR_FILE_NOT_FOUND，ERROR_PATH_NOT_FOUND）．
+@retval JBXL_FILE_STATUS_REG    通常のファイル．
+@retval JBXL_FILE_STATUS_DIR    ディレクトリ（follow_link が TRUE の場合は，ディレクトリへのリンクを含む）．
+@retval JBXL_FILE_STATUS_LINK   シンボリックリンク（follow_link が FALSE の場合），またはリンク先の無いシンボリックリンク．
+@retval JBXL_FILE_STATUS_OTHER  FIFO，デバイス，ソケット等．
+@retval JBXL_ARGS_ERROR         path が NULL または空．
+@retval JBXL_ERROR              調べられない（権限が無い等）．
+*/
+int  file_status(const char* path, int follow_link)
+{
+    if (path==NULL || path[0]=='\0') return JBXL_ARGS_ERROR;
+
+#ifdef WIN32
+    DWORD attr = GetFileAttributesA(path);
+    if (attr==INVALID_FILE_ATTRIBUTES) {
+        DWORD werr = GetLastError();
+        if (werr==ERROR_FILE_NOT_FOUND || werr==ERROR_PATH_NOT_FOUND) return JBXL_FILE_STATUS_NONE;
+        return JBXL_ERROR;
+    }
+    // リパースポイント（シンボリックリンク，ジャンクション等）の判定を，ディレクトリの判定より先に行う
+    if (attr & FILE_ATTRIBUTE_REPARSE_POINT) {
+        DWORD tag = _win_reparse_tag(path);
+        if (!follow_link) {
+            if (tag==0 || _win_is_link_tag(tag)) return JBXL_FILE_STATUS_LINK;     // タグが不明な場合もリンクとする
+            if (tag==_JBXL_IO_REPARSE_TAG_AF_UNIX) return JBXL_FILE_STATUS_OTHER;
+            // その他（クラウドのプレースホルダ等．リンクではない）は属性で判定する
+            if (attr & FILE_ATTRIBUTE_DIRECTORY) return JBXL_FILE_STATUS_DIR;
+            if (attr & FILE_ATTRIBUTE_DEVICE) return JBXL_FILE_STATUS_OTHER;
+            return JBXL_FILE_STATUS_REG;
+        }
+        // リンク先の情報（CreateFileA() はリンクを辿る．アクセス権 0 で開くので内容は読まない）
+        HANDLE hd = CreateFileA(path, 0, FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        if (hd==INVALID_HANDLE_VALUE) {
+            DWORD werr = GetLastError();
+            if (werr==ERROR_FILE_NOT_FOUND || werr==ERROR_PATH_NOT_FOUND) return JBXL_FILE_STATUS_LINK;   // リンク先が無い
+            return JBXL_ERROR;
+        }
+        BY_HANDLE_FILE_INFORMATION info;
+        BOOL ok = GetFileInformationByHandle(hd, &info);
+        DWORD type = GetFileType(hd);
+        CloseHandle(hd);
+        if (!ok) return JBXL_ERROR;
+        if (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) return JBXL_FILE_STATUS_DIR;
+        if (type!=FILE_TYPE_DISK) return JBXL_FILE_STATUS_OTHER;
+        return JBXL_FILE_STATUS_REG;
+    }
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) return JBXL_FILE_STATUS_DIR;
+    if (attr & FILE_ATTRIBUTE_DEVICE) return JBXL_FILE_STATUS_OTHER;
+    return JBXL_FILE_STATUS_REG;
+#else
+    struct stat st;
+    int ret = follow_link ? stat(path, &st) : lstat(path, &st);
+    if (ret==0) {
+        if (S_ISREG(st.st_mode)) return JBXL_FILE_STATUS_REG;
+        if (S_ISDIR(st.st_mode)) return JBXL_FILE_STATUS_DIR;
+        if (S_ISLNK(st.st_mode)) return JBXL_FILE_STATUS_LINK;
+        return JBXL_FILE_STATUS_OTHER;
+    }
+    int lerr = errno;
+    if (lerr==ENOENT || lerr==ENOTDIR) {
+        if (follow_link && lstat(path, &st)==0) return JBXL_FILE_STATUS_LINK;   // リンク先の無いシンボリックリンク
+        return JBXL_FILE_STATUS_NONE;
+    }
+    return JBXL_ERROR;
+#endif
+}
+
+
+/**
+int  is_nonempty_regular_file(const char* path)
+
+1バイト以上読める通常のファイルか．シンボリックリンクはリンク先を調べる．
+通常のファイルでない（FIFO，デバイス，名前付きパイプ等）場合は開いても待たずに FALSE を返す（開いたハンドルで種別を
+確認する．read_file_limit() と同じ）．
+
+@retval TRUE   通常のファイルで，先頭の 1バイトを読めた．
+@retval FALSE  存在しない，通常のファイルでない，空，読めない．
+*/
+int  is_nonempty_regular_file(const char* path)
+{
+    if (path==NULL || path[0]=='\0') return FALSE;
+#ifdef WIN32
+    HANDLE hd = INVALID_HANDLE_VALUE;
+    if (!_win_open_regular_file(path, &hd, NULL)) return FALSE;
+    unsigned char c;
+    DWORD n = 0;
+    int ok = (ReadFile(hd, &c, 1, &n, NULL) && n==1) ? TRUE : FALSE;
+    CloseHandle(hd);
+    return ok;
+#else
+    int fd = open(path, O_RDONLY|O_NONBLOCK);
+    if (fd<0) return FALSE;
+    struct stat st;
+    int ok = FALSE;
+    if (fstat(fd, &st)==0 && S_ISREG(st.st_mode)) {
+        unsigned char c;
+        ssize_t n;
+        do { n = read(fd, &c, 1); } while (n<0 && errno==EINTR);
+        ok = (n==1) ? TRUE : FALSE;
+    }
+    close(fd);
+    return ok;
+#endif
+}
+
+
+/**
+int  remove_file_if_exist(const char* path)
+
+ファイルを削除する（unlink()）．存在しない場合も成功とする．
+
+@retval TRUE   削除した，または存在しない（ENOENT）．
+@retval FALSE  削除できない（権限が無い，ディレクトリ，Windows の共有違反等）．errno は unlink() の値のまま．
+*/
+int  remove_file_if_exist(const char* path)
+{
+    if (path==NULL || path[0]=='\0') return FALSE;
+    errno = 0;
+    if (unlink(path)==0) return TRUE;
+    return (errno==ENOENT) ? TRUE : FALSE;
+}
+
+
 /**
 char* double_bs(char* str) 
 
@@ -2937,6 +3244,86 @@ unsigned char*  decode_base64(unsigned char* buf, int* sz)
 
 invalid:
     free(dcd);
+    return NULL;
+}
+
+
+/**
+unsigned char*  decode_base64_strict(const unsigned char* str, int len, int* sz)
+
+厳密な Base64 のデコード．decode_base64() と違い，パディングを省略できない．
+
+- 空白（' '，'\\t'，'\\r'，'\\n'）は無視する．それ以外の Base64 の文字集合以外の文字（'\\0' を含む）はエラー．
+- 空白を除いた文字数は 4の倍数．'=' は最後の 4文字の 3, 4文字目だけに置ける（"xx==" と "xxx="）．'=' の後に文字は置けない．
+- 未使用のビット（"xx==" の 2文字目の下位 4bit 等）は検査しない（0 でなくても受け付ける）．
+- 空白だけ（または空）の入力は 0バイトのデータとして成功する．
+
+@param  str  Base64 の文字列．
+@param  len  str の長さ．負数の場合は strlen(str)．
+@param[out] sz  デコードしたバイト数．失敗時は 0．NULL でもよい．
+@return デコードしたデータ（末尾に '\\0' を付ける）．要 free()．不正な入力，メモリ確保の失敗の場合は NULL．
+*/
+unsigned char*  decode_base64_strict(const unsigned char* str, int len, int* sz)
+{
+    if (sz!=NULL) *sz = 0;
+    if (str==NULL) return NULL;
+    if (len<0) {
+        size_t sl = strlen((const char*)str);
+        if (sl>(size_t)INT_MAX) return NULL;
+        len = (int)sl;
+    }
+
+    // 空白以外の文字数
+    int cnt = 0;
+    int i;
+    for (i=0; i<len; i++) {
+        unsigned char c = str[i];
+        if (c!=' ' && c!='\t' && c!='\r' && c!='\n') cnt++;
+    }
+    if (cnt%4!=0) return NULL;
+
+    unsigned char* out = (unsigned char*)malloc((size_t)(cnt/4)*3 + 1);
+    if (out==NULL) return NULL;
+
+    int olen = 0;
+    int seen = 0;           // 空白以外の文字の位置
+    int pad  = 0;
+    unsigned int w = 0;
+    int k = 0;              // ブロック内の位置
+    for (i=0; i<len; i++) {
+        unsigned char c = str[i];
+        if (c==' ' || c=='\t' || c=='\r' || c=='\n') continue;
+        unsigned int v = 0;
+        if (c=='=') {
+            // パディングは最後のブロックの 3, 4文字目のみ
+            if (seen<cnt-4 || k<2) goto invalid;
+            pad++;
+        }
+        else {
+            if (pad>0) goto invalid;            // パディングの後にデータ
+            if      (c>='A' && c<='Z') v = c - 'A';
+            else if (c>='a' && c<='z') v = c - 'a' + 26;
+            else if (c>='0' && c<='9') v = c - '0' + 52;
+            else if (c=='+') v = 62;
+            else if (c=='/') v = 63;
+            else goto invalid;
+        }
+        w = (w<<6) | v;
+        seen++;
+        if (++k==4) {
+            out[olen++] = (unsigned char)((w>>16) & 0xff);
+            if (pad<2) out[olen++] = (unsigned char)((w>>8) & 0xff);
+            if (pad<1) out[olen++] = (unsigned char)(w & 0xff);
+            w = 0;
+            k = 0;
+        }
+    }
+    out[olen] = '\0';
+    if (sz!=NULL) *sz = olen;
+    return out;
+
+invalid:
+    free(out);
     return NULL;
 }
 
@@ -3815,6 +4202,114 @@ unsigned char*  guid2uuid(unsigned char* p)
     }
 
     return uuid;
+}
+
+
+/**
+int  is_uuid_string(const char* str)
+
+UUID の文字列の形式（8-4-4-4-12 の 16進数．大文字・小文字の両方を許す）か．形式だけを調べる（バージョン等の意味は調べない）．
+
+@param  str  検査する文字列（'\\0' で終端）．
+@retval TRUE   36文字で，8, 13, 18, 23文字目（0から数える）が '-'，その他が 16進数の文字．
+@retval FALSE  それ以外（NULL を含む）．
+*/
+int  is_uuid_string(const char* str)
+{
+    if (str==NULL) return FALSE;
+    int i;
+    for (i=0; i<36; i++) {
+        char c = str[i];
+        if (c=='\0') return FALSE;
+        if (i==8 || i==13 || i==18 || i==23) {
+            if (c!='-') return FALSE;
+        }
+        else if (!((c>='0' && c<='9') || (c>='a' && c<='f') || (c>='A' && c<='F'))) {
+            return FALSE;
+        }
+    }
+    return (str[36]=='\0') ? TRUE : FALSE;
+}
+
+
+/*
+前後の空白（' '，'\\t'，'\\r'，'\\n'）を除いた範囲 [*b, *e) を求める．
+*/
+static void  _strict_trim_range(const char* str, const char** b, const char** e)
+{
+    const char* pb = str;
+    const char* pe = str + strlen(str);
+    while (pb<pe && (*pb==' ' || *pb=='\t' || *pb=='\r' || *pb=='\n')) pb++;
+    while (pe>pb && (pe[-1]==' ' || pe[-1]=='\t' || pe[-1]=='\r' || pe[-1]=='\n')) pe--;
+    *b = pb;
+    *e = pe;
+}
+
+
+/**
+int  str_to_int32_strict(const char* str, int* val)
+
+10進数の文字列を int に変換する．前後の空白（' '，'\\t'，'\\r'，'\\n'）を除いた文字列全体が整数でなければならない．
+符号（'+'，'-'）は許す（strtoll() と同じ）．int の範囲外はエラー．
+
+@param  str  文字列．
+@param[out] val  変換した値．失敗時は変更しない．
+@retval TRUE   成功．
+@retval FALSE  空，数字でない文字を含む，範囲外，NULL．
+*/
+int  str_to_int32_strict(const char* str, int* val)
+{
+    if (str==NULL || val==NULL) return FALSE;
+    const char *b, *e;
+    _strict_trim_range(str, &b, &e);
+    if (b==e) return FALSE;
+    size_t n = (size_t)(e - b);
+    char* s = (char*)malloc(n + 1);
+    if (s==NULL) return FALSE;
+    memcpy(s, b, n);
+    s[n] = '\0';
+
+    char* end = NULL;
+    errno = 0;
+    long long v = strtoll(s, &end, 10);
+    int ok = !(end==s || *end!='\0' || errno==ERANGE || v<INT_MIN || v>INT_MAX);
+    free(s);
+    if (!ok) return FALSE;
+    *val = (int)v;
+    return TRUE;
+}
+
+
+/**
+int  str_to_double_finite(const char* str, double* val)
+
+文字列を有限の double に変換する．前後の空白（' '，'\\t'，'\\r'，'\\n'）を除いた文字列全体が数値でなければならない．
+変換は strtod() で行う（小数点は LC_NUMERIC に依存する）．NaN，Inf，範囲外（オーバーフロー）はエラー．
+
+@param  str  文字列．
+@param[out] val  変換した値．失敗時は変更しない．
+@retval TRUE   成功．
+@retval FALSE  空，数値でない文字を含む，非有限，NULL．
+*/
+int  str_to_double_finite(const char* str, double* val)
+{
+    if (str==NULL || val==NULL) return FALSE;
+    const char *b, *e;
+    _strict_trim_range(str, &b, &e);
+    if (b==e) return FALSE;
+    size_t n = (size_t)(e - b);
+    char* s = (char*)malloc(n + 1);
+    if (s==NULL) return FALSE;
+    memcpy(s, b, n);
+    s[n] = '\0';
+
+    char* end = NULL;
+    double v = strtod(s, &end);
+    int ok = !(end==s || *end!='\0' || !isfinite(v));
+    free(s);
+    if (!ok) return FALSE;
+    *val = v;
+    return TRUE;
 }
 
 

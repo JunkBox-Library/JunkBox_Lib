@@ -11,7 +11,7 @@ AM_CFLAGS += -Wno-format-truncation -Wno-tautological-compare
 
 SRC  = RingBuffer.cpp tools++.cpp network++.cpp ClassBox.cpp 
 #CSRC = Lib/buffer.c Lib/cipher.c Lib/matrix.c Lib/mt.c Lib/network.c Lib/password.c Lib/ttree.c Lib/tlist.c Lib/xtools.c Lib/tools.c Lib/txml.c
-CSRC =  Lib/buffer.c Lib/matrix.c Lib/mt.c Lib/network.c Lib/password.c Lib/ttree.c Lib/tlist.c Lib/xtools.c Lib/tools.c Lib/txml.c Lib/jbxl_state_func.c Lib/jbxl_state.c Lib/tjson.c
+CSRC =  Lib/buffer.c Lib/matrix.c Lib/mt.c Lib/noise.c Lib/network.c Lib/password.c Lib/ttree.c Lib/tlist.c Lib/xtools.c Lib/tools.c Lib/txml.c Lib/jbxl_state_func.c Lib/jbxl_state.c Lib/tjson.c
 
 
 CC  = g++

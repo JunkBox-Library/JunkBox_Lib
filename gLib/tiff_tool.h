@@ -5,7 +5,7 @@
 @brief    TIFF TOOL HEADER
 @file     tiff_tool.h
 @version  0.9
-@date     2010 11/9
+@date     2010/11/09
 @author   Fumi.Iseki (C)
 */
 

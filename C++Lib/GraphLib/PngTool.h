@@ -5,7 +5,7 @@
 @brief    PNGグラフィックデータ定義用ヘッダ  
 @file     JpegTool.h
 @version  0.9
-@date     2009 3/8
+@date     2009/03/08
 @author   Fumi.Iseki (C)
 
 @attention
@@ -13,6 +13,7 @@
 
 #include "Gdata.h"
 #include "xtools.h"
+#include "image_check.h"
 
 /*
 #ifndef HAVE_PNG_H
@@ -96,6 +97,7 @@ public:
     void    setzero(int x, int y, int c) { getm(x, y, c); clear();}
 
     void    readData(FILE* fp);
+    void    readData(FILE* fp, const PNGCheckLimit* lim);   ///< 資源の制限付きで読み込む（lim==NULL は readData(fp) と同じ）
     int     writeData(FILE* fp);
 };
 
@@ -105,6 +107,8 @@ public:
 
 PNGImage    readPNGFile (const char* fname);
 PNGImage    readPNGData (FILE* fp);
+PNGImage    readPNGFileLimit(const char* fname, const PNGCheckLimit* lim);   ///< 資源の制限付きで読み込む（lim==NULL は readPNGFile() と同じ）
+PNGImage    readPNGDataLimit(FILE* fp, const PNGCheckLimit* lim);           ///< 資源の制限付きで読み込む（lim==NULL は readPNGData() と同じ）
 int         writePNGFile(const char* fname, PNGImage* png);
 int         writePNGData(FILE* fp, PNGImage* png);
 

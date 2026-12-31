@@ -4,7 +4,7 @@
 @brief    OpenCV用ヘッダ  
 @file     OpenCVTool.cpp
 @version  0.9
-@date     2012 10/3
+@date     2012/10/03
 @author   Fumi.Iseki (C)
 
 @attention

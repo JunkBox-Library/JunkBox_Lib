@@ -20,7 +20,7 @@
 @brief    PNG TOOL HEADER
 @file     png_tool.h
 @version  0.9
-@date     2024 7/19
+@date     2024/07/19
 @author   Fumi.Iseki (C)
 
 @attention
@@ -28,6 +28,7 @@
 
 
 #include "gdata.h"
+#include "image_check.h"
 #include <png.h>
 
 #ifndef PNG_SIGNATURE_SIZE
@@ -51,6 +52,7 @@ typedef struct
 //////////////////////////////////////////////////////////////////////////////////////////
 
 PNGImage   read_png_file (const char* fname);
+PNGImage   read_png_file_limit(const char* fname, const PNGCheckLimit* lim);   ///< 資源の制限付きで読み込む（lim==NULL は read_png_file() と同じ）
 int        write_png_file(const char* fname, PNGImage* png);
 
 WSGraph    PNGImage2WSGraph(PNGImage png);

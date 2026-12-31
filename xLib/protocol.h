@@ -5,7 +5,7 @@
 @brief   プロトコル解析ライブラリ ヘッダ
 @file    protocol.h
 @author  Fumi.Iseki (C)
-@date    2009 2/5
+@date    2009/02/05
 
 
 Example)

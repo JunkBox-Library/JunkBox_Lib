@@ -2,7 +2,7 @@
 @brief   IP Address Tool
 @file    ipaddr_tool.c
 @author  Fumi Iseki 
-@date    2005 09/21
+@date    2005/09/21
 */
 
 #include "ipaddr_tool.h"

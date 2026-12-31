@@ -2,7 +2,7 @@
 @brief    グラフィック用ファイル入出力関数
 @file     gio.c
 @version  3.1
-@date     2007 6/27
+@date     2007/06/27
 @author   Fumi.Iseki (C)
 */
 

@@ -2,7 +2,7 @@
     pynb_conv.c : ipnb ファイル 変換 v0.9.3
         filename: と codenum: を metadata の tags の配列に追加 
                                                    
-                    by Fumi.Iseki    2021 8/19    BSD License.
+                    by Fumi.Iseki    2021/08/19    BSD License.
 
    ex.) ipynb_conv  example.ipynb
         ipynb_conv  example.ipynb  ../../mon1/test1.ipynb  10

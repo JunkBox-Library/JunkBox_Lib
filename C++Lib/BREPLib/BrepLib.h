@@ -6,7 +6,7 @@
 @file     BrepLib.h
 @version  2.2.0
 @author   Fumi.Iseki
-@date     2026 12/29
+@date     2026/12/29
 
 @attention
 注：Octreeのポリゴンの衝突検出は高速化が不十分．

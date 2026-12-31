@@ -5,7 +5,7 @@
 @brief   LDAP用ライブラリ ヘッダ
 @file    ldap_tool.h
 @author  Fumi.Iseki (C)
-@date    2023 10/18
+@date    2023/10/18
 
 @par コンパイルオプション
 --I/usr/include -L/usr/lib -lldap

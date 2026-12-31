@@ -6,7 +6,7 @@
 @file     BasicLib.h
 @author   Fumi.Iseki (C)
 @version  5.0
-@date     2008 8/10
+@date     2008/08/10
 
 @par Change Log
 '08  8/10  Linux and VC++ 統合 @n

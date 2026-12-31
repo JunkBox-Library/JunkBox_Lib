@@ -15,8 +15,8 @@ DEBUG =
 CFLAGS = -fPIC -W -Wall -DHAVE_CONFIG_H -I../.. $(DEBUG)
 
 
-LIB_H   = tjson.h buffer.h cipher.h matrix.h mt.h network.h password.h tlist.h ttree.h tools.h txml.h xtools.h jbxl_state.h common.h
-LIB_SRC = tjson.c buffer.c cipher.c matrix.c mt.c network.c password.c tlist.c ttree.c tools.c txml.c xtools.c jbxl_state.c jbxl_state_func.c
+LIB_H   = tjson.h buffer.h cipher.h matrix.h mt.h noise.h network.h password.h tlist.h ttree.h tools.h txml.h xtools.h jbxl_state.h common.h
+LIB_SRC = tjson.c buffer.c cipher.c matrix.c mt.c noise.c network.c password.c tlist.c ttree.c tools.c txml.c xtools.c jbxl_state.c jbxl_state_func.c
 
 
 all: $(LIB_SRC) $(LIB_H)
@@ -58,6 +58,9 @@ matrix.h:
 	$(LN) $(SRC_TOP)/$@ .
 
 mt.h:
+	$(LN) $(SRC_TOP)/$@ .
+
+noise.h:
 	$(LN) $(SRC_TOP)/$@ .
 
 network.h:
@@ -104,6 +107,9 @@ matrix.c:
 	$(LN) $(SRC_TOP)/$@ .
 
 mt.c:
+	$(LN) $(SRC_TOP)/$@ .
+
+noise.c:
 	$(LN) $(SRC_TOP)/$@ .
 
 network.c:

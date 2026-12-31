@@ -2,7 +2,7 @@
 @brief    PNGグラフィックデータ ツール for C++ 
 @file     JpegTool.cpp
 @version  0.9
-@date     2024 07/21
+@date     2024/07/21
 @author   Fumi.Iseki (C)
 
 @attention
@@ -120,6 +120,7 @@ void   PNGImage::getm(int x, int y, int c)
 void  PNGImage::readData(FILE* fp)
 
 PNGファイルを読み込んで，PNGImage Class へデータを格納する．
+readData(fp, NULL) と同じ（libpng の既定の制限だけを使う）．
 
 @param  fp  読み込むファイルの記述子
 
@@ -128,12 +129,39 @@ PNGファイルを読み込んで，PNGImage Class へデータを格納する�
 state: JBXL_NORMAL                正常終了 @n
 state: JBXL_ERROR                 初期化エラー @n
 state: JBXL_GRAPH_OPFILE_ERROR    ファイルディスクリプタ― が NULL @n
-state: JBXL_GRAPH_HEADER_ERROR    不正ファイル（PNGファイルでない？）@n
+state: JBXL_GRAPH_HEADER_ERROR    不正ファイル（PNGファイルでない？，大きさが不正）@n
 state: JBXL_GRAPH_MEMORY_ERROR    メモリエラー @n
 state: JBXL_GRAPH_IVDCOLOR_ERROR  サポート外のチャンネル（カラー）数 @n
 state: JBXL_FILE_READ_ERROR       読み込みエラー（壊れたファイル） @n
 */
 void  PNGImage::readData(FILE* fp)
+{
+    readData(fp, NULL);
+}
+
+
+/**
+void  PNGImage::readData(FILE* fp, const PNGCheckLimit* lim)
+
+PNGファイルを資源の制限 lim 付きで読み込んで，PNGImage Class へデータを格納する．
+読み込みの本体は read_png_fp_limit()（gLib/image_check.c）．画像の大きさを検査してから画像の領域を確保する．
+信頼できない PNG ファイルを読む場合は lim を指定すること（png_init_check_limit() で既定値を設定してから変更する）．
+
+@param  fp   読み込むファイルの記述子
+@param  lim  制限値（幅・高さ，画像データの大きさ，libpng の確保の合計，補助チャンク）．NULL の場合は libpng の既定の制限だけ．
+
+@return なし．終了時に @b state に情報が入る．
+
+state: JBXL_NORMAL                正常終了 @n
+state: JBXL_ERROR                 libpng の初期化エラー（lim が NULL の場合） @n
+state: JBXL_GRAPH_OPFILE_ERROR    ファイルディスクリプタ― が NULL @n
+state: JBXL_GRAPH_HEADER_ERROR    不正ファイル（PNGファイルでない？，大きさが不正）@n
+state: JBXL_GRAPH_MEMORY_ERROR    メモリエラー（lim->max_alloc を超える場合，lim を指定した libpng の初期化での確保の失敗を含む） @n
+state: JBXL_GRAPH_IVDCOLOR_ERROR  サポート外のチャンネル（カラー）数 @n
+state: JBXL_GRAPH_IVDDATA_ERROR   lim の大きさの制限を超える @n
+state: JBXL_FILE_READ_ERROR       読み込みエラー（壊れたファイル） @n
+*/
+void  PNGImage::readData(FILE* fp, const PNGCheckLimit* lim)
 {
     init();         // 既に持っているデータは解放しない
     if (fp==NULL) {
@@ -149,84 +177,20 @@ void  PNGImage::readData(FILE* fp)
         return;
     }
 
-    strct = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-    if (strct==NULL) {
-        state = JBXL_ERROR;
-        return;
-    }
-    info = png_create_info_struct(strct);
-    if (info==NULL) {
-        png_destroy_read_struct(&strct, NULL, NULL);
-        strct = NULL;
-        state = JBXL_ERROR;
-        return;
-    }
-
-    // libpng のエラー（壊れたファイルなど）はここに戻る．gp はメンバなので longjmp 後も値が残る．
-    if (setjmp(png_jmpbuf(strct))) {
-        png_destroy_read_struct(&strct, &info, NULL);
-        strct = NULL;
-        info  = NULL;
-        free();
+    // libpng の setjmp/longjmp は read_png_fp_limit() の中で閉じている
+    PNGReadImage img;
+    int ret = read_png_fp_limit(fp, PNG_SIGNATURE_SIZE, lim, &img);
+    type = (uByte)img.type;
+    if (ret!=JBXL_NORMAL) {
         xs = ys = col = length = 0;
-        state = JBXL_FILE_READ_ERROR;
+        state = ret;
         return;
     }
-
-    png_init_io(strct, fp);
-    png_set_sig_bytes(strct, PNG_SIGNATURE_SIZE);
-    png_read_png(strct, info, PNG_TRANSFORM_PACKING | PNG_TRANSFORM_STRIP_16, NULL);
-
-    png_uint_32 width  = png_get_image_width (strct, info);
-    png_uint_32 height = png_get_image_height(strct, info);
-    type = png_get_color_type(strct, info);
-
-    if      (type == PNG_COLOR_TYPE_GRAY) col = 1;
-    else if (type == PNG_COLOR_TYPE_GA)   col = 2;
-    else if (type == PNG_COLOR_TYPE_RGB)  col = 3;
-    else if (type == PNG_COLOR_TYPE_RGBA) col = 4;
-    else {
-        png_destroy_read_struct(&strct, &info, NULL);
-        strct = NULL;
-        info  = NULL;
-        col   = 0;
-        state = JBXL_GRAPH_IVDCOLOR_ERROR;
-        return;
-    }
-
-    // 大きさが int に収まり，各行が xs*col バイト以上あること
-    uByte** datap = png_get_rows(strct, info);
-    if (width==0 || height==0 || (unsigned long long)width*height*col>INT_MAX ||
-        datap==NULL || png_get_rowbytes(strct, info)<(size_t)width*col) {
-        png_destroy_read_struct(&strct, &info, NULL);
-        strct = NULL;
-        info  = NULL;
-        col   = 0;
-        state = JBXL_GRAPH_HEADER_ERROR;
-        return;
-    }
-    xs = (int)width;
-    ys = (int)height;
-    length = xs*ys*col;
-
-    gp = (uByte*)malloc(length);
-    if (gp==NULL) {
-        png_destroy_read_struct(&strct, &info, NULL);
-        strct = NULL;
-        info  = NULL;
-        xs = ys = col = length = 0;
-        state = JBXL_GRAPH_MEMORY_ERROR;
-        return;
-    }        
-
-    int len = xs*col;
-    for (int j=0; j<ys; j++) {
-        memcpy(gp + j*len, datap[j], len);
-    }
-
-    png_destroy_read_struct(&strct, &info, NULL);
-    strct = NULL;
-    info  = NULL;
+    xs  = img.xs;
+    ys  = img.ys;
+    col = img.col;
+    length = xs*ys*col;     // read_png_fp_limit() で INT_MAX 以下を確認済み
+    gp  = (uByte*)img.gp;
     state = JBXL_NORMAL;
 
     return;
@@ -372,6 +336,60 @@ PNGImage  jbxl::readPNGFile(const char* fname)
     //
     png = readPNGData(fp);
     fclose(fp);
+
+    return png;
+}
+
+
+/**
+PNGImage  jbxl::readPNGFileLimit(const char* fname, const PNGCheckLimit* lim)
+
+PNGファイルを資源の制限 lim 付きで読み込んで，PNGImage Class へデータを格納する（PNGImage::readData(fp, lim)）．
+lim が NULL の場合は readPNGFile() と同じ．
+
+@param  fname  読み込むファイル名
+@param  lim    制限値．NULL の場合は libpng の既定の制限だけ．
+
+@return PNGImage データ．state に情報が入る（readPNGFile() の値と，JBXL_GRAPH_IVDDATA_ERROR: lim の大きさの制限を超える）．
+*/
+PNGImage  jbxl::readPNGFileLimit(const char* fname, const PNGCheckLimit* lim)
+{
+    PNGImage png;
+
+    if (fname==NULL) {
+        png.state = JBXL_GRAPH_IVDARG_ERROR;
+        return png;
+    }
+    //
+    FILE* fp = fopen(fname, "rb");
+    if (fp==NULL) {
+        png.state = JBXL_GRAPH_OPFILE_ERROR;
+        return png;
+    }
+    //
+    png = readPNGDataLimit(fp, lim);
+    fclose(fp);
+
+    return png;
+}
+
+
+/**
+PNGImage  jbxl::readPNGDataLimit(FILE* fp, const PNGCheckLimit* lim)
+
+PNGファイルを資源の制限 lim 付きで読み込んで，PNGImage Class へデータを格納する（PNGImage::readData(fp, lim)）．
+lim が NULL の場合は readPNGData() と同じ．
+*/
+PNGImage  jbxl::readPNGDataLimit(FILE* fp, const PNGCheckLimit* lim)
+{
+    PNGImage png;
+
+    if (fp==NULL) {
+        png.state = JBXL_GRAPH_OPFILE_ERROR;
+        return png;
+    }
+    //
+    png.readData(fp, lim);
 
     return png;
 }

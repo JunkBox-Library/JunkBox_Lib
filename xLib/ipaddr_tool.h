@@ -5,7 +5,7 @@
 @brief   IP Address Tool Header
 @file    ipaddr_tool.h
 @author  Fumi Iseki 
-@date    2005 09/21
+@date    2005/09/21
 */
 
 #include "network.h"

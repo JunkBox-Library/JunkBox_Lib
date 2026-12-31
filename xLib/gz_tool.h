@@ -54,32 +54,8 @@ int  is_gz_data(Buffer enc);
 
 /////////////////////////////////////////////////////
 // tar
-struct  _header_ustar { 
-    char name[100]; 
-    char mode[8]; 
-    char uid[8]; 
-    char gid[8]; 
-    char size[12]; 
-    char mtime[12]; 
-    char checksum[8]; 
-    char typeflag[1]; 
-    char linkname[100]; 
-    char magic[6]; 
-    char version[2]; 
-    char uname[32]; 
-    char gname[32]; 
-    char devmajor[8]; 
-    char devminor[8]; 
-    char prefix[155]; 
-    char pad[12]; 
-};
-
-
-typedef  struct _header_ustar  Tar_Header;
-
-
-void  extract_tTar(Buffer tardata, Buffer prefix, mode_t mode);
-void  extract_tTar_file(const char* fn);
+// Tar_Header, extract_tTar() 等は tar_tool.h に移した（従来どおり gz_tool.h から利用できる）．
+#include "tar_tool.h"
 
 
 #endif 

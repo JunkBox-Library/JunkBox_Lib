@@ -11,7 +11,7 @@ AM_CFLAGS += -Wno-class-memaccess -Wno-format-truncation
 
 SRC   =  BVHTool.cpp LogRingBuffer.cpp
 
-CSRC  = xLib/asn1_tool.c xLib/protocol.c xLib/llsd_tool.c xLib/bvh_tool.c xLib/sip_tool.c xLib/http_tool.c xLib/https_tool.c xLib/ipaddr_tool.c 
+CSRC  = xLib/asn1_tool.c xLib/protocol.c xLib/llsd_tool.c xLib/tar_tool.c xLib/bvh_tool.c xLib/sip_tool.c xLib/http_tool.c xLib/https_tool.c xLib/ipaddr_tool.c 
 CSRC += xLib/smtp_tool.c xLib/mime_tool.c xLib/bdb_tool.c xLib/dh_tool.c xLib/ssl_tool.c xLib/gz_tool.c xLib/ldap_tool.c xLib/isnet.c 
 
 

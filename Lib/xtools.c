@@ -3,7 +3,7 @@
 @file    xtools.c
 @version 1.1
 @author  Fumi.Iseki (C)
-@date    2009 2/13
+@date    2009/02/13
 
 @par 内容
 主に，Buffer型, tList型とネットワークのライブラリ@n

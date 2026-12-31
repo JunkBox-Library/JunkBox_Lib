@@ -66,5 +66,53 @@ Buffer  llsd_xml_get_content_str (tXML* xml, const char* key, const char* item);
 Buffer  llsd_xml_get_content_bin (tXML* xml, const char* key, const char* item);
 
 
+
+// 厳密な検査（llsd_bin_check(), llsd_xml_check()）
+#define  LLSD_CHECK_FINITE_REAL     0x01    ///< real の NaN/Inf を拒否する
+#define  LLSD_CHECK_NO_NUL          0x02    ///< key，string，uri の埋め込み NUL を拒否する
+#define  LLSD_CHECK_UNIQUE_KEY      0x04    ///< map の重複キーを拒否する
+#define  LLSD_CHECK_WHOLE           0x08    ///< 値の後のデータを拒否する（バイナリ）
+
+#define  LLSD_CHECK_DEFAULT_DEPTH   32      ///< 入れ子の深さの既定の上限
+#define  LLSD_CHECK_MAX_DEPTH       256     ///< 指定できる入れ子の深さの上限
+
+#define  LLSD_CHECK_EV_VALUE        1       ///< スカラーの値
+#define  LLSD_CHECK_EV_MAP          2       ///< map の開始
+#define  LLSD_CHECK_EV_ARRAY        3       ///< array の開始
+#define  LLSD_CHECK_EV_END          4       ///< map/array の終了
+
+#define  LLSD_CHECK_MSG_CALLBACK    "rejected by the callback"     ///< コールバックが負数を返した場合の LLSDBinChecker::error
+
+typedef struct _llsd_check_event {
+    int     event;          ///< LLSD_CHECK_EV_*
+    int     depth;          ///< 入れ子の深さ（ルートの値が 0）
+    uByte   marker;         ///< 値のマーカー（LLSD_MAKER_*．END の場合は対応する開始のマーカー）
+    const uByte* key;       ///< map の要素の値ならそのキー（'\0' で終端していない）．それ以外は NULL
+    int     key_len;        ///< key の長さ
+    const uByte* data;      ///< VALUE: 値のデータ（マーカーと長さを除く．int/real/date はネットワークバイトオーダ）．それ以外は NULL
+    int     data_len;       ///< VALUE: data の長さ．MAP/ARRAY: 要素数．END: 0
+} LLSDCheckEvent;
+
+typedef struct _llsd_bin_checker {
+    int     flags;          ///< LLSD_CHECK_*
+    int     max_depth;      ///< 入れ子の深さの上限（既定 LLSD_CHECK_DEFAULT_DEPTH）
+    int   (*callback)(const LLSDCheckEvent* ev, void* ctx);     ///< 負数を返すと検査を中止する．NULL 可
+    void*   ctx;
+    // 結果
+    int     used;           ///< 消費したバイト数（成功時）
+    int     error_pos;      ///< エラーの位置（失敗時）
+    const char* error;      ///< エラーの理由（失敗時．静的な文字列）
+    int     canceled;       ///< コールバックが負数を返して中止した場合は TRUE（error は LLSD_CHECK_MSG_CALLBACK）
+} LLSDBinChecker;
+
+void    llsd_bin_init_checker(LLSDBinChecker* chk, int flags);              ///< llsd_bin_check() の設定を初期化する
+int     llsd_bin_check(const uByte* buf, int sz, LLSDBinChecker* chk);      ///< バイナリ LLSD の先頭の値を厳密に検査する
+
+int     llsd_xml_leaf_text(tXML* node, Buffer* text);                       ///< LLSD XML のスカラー要素の内容（前後の空白を除く）
+int     llsd_xml_check(tXML* node, int flags, int max_depth);               ///< LLSD XML の値の要素の形式を検査する
+tXML*   llsd_xml_get_root(tXML* xml, const char* name);                     ///< LLSD XML のルートの値の要素
+tXML*   llsd_xml_map_value(tXML* map, const char* key);                     ///< LLSD XML の map の直下のキーの値
+
+
 #endif      // __JBXL_LLSD_TOOL_H_
 

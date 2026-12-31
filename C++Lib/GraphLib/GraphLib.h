@@ -5,7 +5,7 @@
 @brief    グラフィックライブラリ
 @file     GraphLib.h
 @version  5.0
-@date     2008 8/11
+@date     2008/08/11
 @author   Fumi.Iseki (C)
 
 @par 変更履歴 

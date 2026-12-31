@@ -3,7 +3,7 @@
 @file    tjson.c
 @version 1.2.1
 @author  Fumi.Iseki (C)
-@date    2021 8/19
+@date    2021/08/19
 
 @par タイトル
 サブセット版 JSON 簡易 Parser
@@ -1132,7 +1132,7 @@ void  json_insert_child(tJson* parent, tJson* child)
 
 json ツリー parent に json ツリー child のノードを挿入する．
 
-取り消し 2025/5/13
+取り消し 2025/05/13
     誤: ANCHORノードは処理しない．ANCHORが有る場合は，これを呼び出す前に処理すること．
     正: ANCHORノードは関数内で処理する．
 

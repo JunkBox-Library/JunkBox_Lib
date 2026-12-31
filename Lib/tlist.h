@@ -6,7 +6,7 @@
 @file    tlist.h
 @version
 @author  Fumi.Iseki (C)
-@date    2008 2/1
+@date    2008/02/01
 @see     tList (_tList)
 */
 

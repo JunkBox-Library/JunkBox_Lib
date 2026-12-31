@@ -4,7 +4,7 @@
 
 AM_CFLAGS = -fPIC -W -Wall -I../Lib -fno-strict-aliasing
 
-SRC = gdata.c gio.c gmt.c graph.c window.c gdebug.c tiff_tool.c shape_file.c
+SRC = gdata.c gio.c gmt.c graph.c window.c gdebug.c tiff_tool.c shape_file.c image_check.c
 
 
 if ENABLE_X11

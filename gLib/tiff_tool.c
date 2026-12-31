@@ -2,7 +2,7 @@
 @brief    TIFF TOOL
 @file     tiff_tool.c
 @version  0.9
-@date     2010 11/9
+@date     2010/11/09
 @author   Fumi.Iseki (C)
 */
 

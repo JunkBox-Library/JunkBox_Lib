@@ -3,7 +3,7 @@
 @file    txml.c
 @version 1.0
 @author  Fumi.Iseki (C)
-@date    2009 2/10
+@date    2009/02/10
 
 @par タイトル
 サブセット版 整形式XML 簡易パーサ

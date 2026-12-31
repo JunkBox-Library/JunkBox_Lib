@@ -5,7 +5,7 @@
 @brief   SMTPツールプログラム ヘッダ
 @file    smtp_tool.h
 @author  Fumi.Iseki (C)
-@date    2005 12/25
+@date    2005/12/25
 */
 
 #include  "protocol.h"

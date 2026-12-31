@@ -6,7 +6,7 @@
 @file    txml.h
 @version 1.0
 @author  Fumi.Iseki (C)
-@date    2009 2/10
+@date    2009/02/10
 
 @par タイトル
 Tiny XML txml.h v1.0 @n

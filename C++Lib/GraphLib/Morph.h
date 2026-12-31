@@ -5,7 +5,7 @@
 @brief    モルフォリジーライブラリ
 @file     Morph.h
 @author   Fumi.Iseki (C)
-@date     2004 8/31
+@date     2004/08/31
 
 @attention
 このライブラリは，チェックと見直しが必要 '04 8/31

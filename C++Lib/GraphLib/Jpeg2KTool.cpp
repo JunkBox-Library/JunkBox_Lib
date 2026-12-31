@@ -6,7 +6,7 @@
 
 @file     Jpeg2KTool.cpp
 @version  0.9
-@date     2014 10/19 
+@date     2014/10/19 
 @author   Fumi.Iseki (C)
 
 @attention

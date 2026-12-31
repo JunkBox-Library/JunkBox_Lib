@@ -9,7 +9,7 @@ AM_CFLAGS += -Wno-format-truncation -Wno-tautological-compare
 #AM_CFLAGS += -Wno-implicit-function-declaration
 
 
-SRC = buffer.c tools.c matrix.c mt.c tlist.c ttree.c txml.c xtools.c jbxl_state_func.c jbxl_state.c tjson.c
+SRC = buffer.c tools.c matrix.c mt.c noise.c tlist.c ttree.c txml.c xtools.c jbxl_state_func.c jbxl_state.c tjson.c
 
 
 if DISABLE_WIN

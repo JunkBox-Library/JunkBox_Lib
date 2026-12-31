@@ -3,7 +3,7 @@
 @file     gdata.c
 @version  3.0
 @author   Fumi.Iseki (C) 
-@date     2002 8/1
+@date     2002/08/01
 */
 
 

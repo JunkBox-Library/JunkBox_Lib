@@ -2,7 +2,7 @@
 @brief   MIMEツール
 @file    mime_tool.c
 @author  Fumi.Iseki (C)
-@date    2005 12/25
+@date    2005/12/25
 */
 
 #include "protocol.h"

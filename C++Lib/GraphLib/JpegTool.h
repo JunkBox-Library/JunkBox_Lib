@@ -5,7 +5,7 @@
 @brief    JPEGグラフィックデータ定義用ヘッダ  
 @file     JpegTool.h
 @version  0.9
-@date     2009 3/8
+@date     2009/03/08
 @author   Fumi.Iseki (C)
 
 @attention

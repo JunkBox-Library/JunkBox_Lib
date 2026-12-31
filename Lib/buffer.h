@@ -160,6 +160,7 @@ int     fgets_Buffer(Buffer* str, FILE* fp);            ///< 拡張fgets．文�
 int     read_lines_Buffer(Buffer* str, FILE* fp);       ///< 複数文字列行の読み込み．文字列の読み込みに使用する
 
 Buffer  read_Buffer_file(const char* fn);               ///< ファイル fn の内容を Buffer型変数に読み込む．
+Buffer  read_Buffer_file_limit(const char* fn, size_t max);    ///< 通常のファイル fn の内容を max バイトまで Buffer型変数に読み込む．大きい場合は失敗．
 Buffer  read_Buffer_data(FILE* fp, int sz);             ///< ファイルポインタ fp から szバイトをBuffer型変数に読み込む．
 int     save_Buffer_file(Buffer buf, char* fn);         ///< ファイル fn へ Buffer型変数の buf部を書き込む
 

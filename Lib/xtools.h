@@ -6,7 +6,7 @@
 @file    xtools.h
 @version 1.1
 @author  Fumi.Iseki (C)
-@date    2009 2/13
+@date    2009/02/13
 */
 
 #include "tlist.h"
