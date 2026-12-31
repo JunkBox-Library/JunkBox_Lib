@@ -272,6 +272,16 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
     tXML* skin_tag = checkXml(add_xml_node(controller_tag, "skin"));
     checkXml(add_xml_attr_str(skin_tag, "source", _tochar(geometry_id)));
 
+    // 行列を確保できなかった (要素が失われている) スキンの行列は出力しない (xml_error)
+    bool skin_mtx_err = skin_joint->bind_shape.is_error();
+    for (int jnt=0; jnt<skin_joint->joint_names.get_size(); jnt++) {
+        if (skin_joint->inverse_bind!=NULL && jnt<skin_joint->num_joints && skin_joint->inverse_bind[jnt].is_error()) skin_mtx_err = true;
+    }
+    if (skin_mtx_err) {
+        PRINT_MESG("ColladaXML::addController: ERROR: skin matrix is invalid (no more memory).\n");
+        xml_error = true;
+    }
+
     // bind_shape_matrix
     tXML* bind_shape_tag = checkXml(add_xml_node(skin_tag, "bind_shape_matrix"));
     for (int i=1; i<=4; i++) {
@@ -1029,47 +1039,22 @@ void  ColladaXML::addExtraBumpmap(tXML* profile_tag, const char* bump_id)
 /**
  Scene への配置（位置，サイズ，回転，コライダー, Joints_data）
 */
-// getInverseAffine() の結果 inv が a の逆変換か．getInverseAffine() は失敗すると単位変換を返すので，a が単位変換でないのに
-// inv が単位変換の場合は失敗とする．a，inv の行列の成分が有限でない場合も失敗とする．
-static bool  _dae_inverse_affine_ok(AffineTrans<double>& a, AffineTrans<double>& inv)
-{
-    bool a_identity = true, inv_identity = true;
-    for (int i=1; i<=4; i++) {
-        for (int j=1; j<=4; j++) {
-            double e = (i==j) ? 1.0 : 0.0;
-            double x = a.element(i, j), y = inv.element(i, j);
-            if (!std::isfinite(x) || !std::isfinite(y)) return false;
-            if (x!=e) a_identity = false;
-            if (y!=e) inv_identity = false;
-        }
-    }
-    return a_identity || !inv_identity;
-}
-
-
-// a の行列から成分 (computeComponents()) を計算できるか．AffineTrans の operator * は成分を使うが，computeComponents() は
-// 線形部分の列の長さが JBXL_EPS 未満の場合に何もせずに戻る (成分は単位変換のまま) ので，特異な行列は単位変換として扱われる．
-// 成分が有限で，列の長さが JBXL_EPS 以上，線形部分の行列式 / (列の長さの積) の絶対値が JBXL_EPS 以上 (退化していない) かを調べる．
+// a の最新の行列から成分 (computeComponents()) を計算できるか．位置合わせの変換は成分 (execRotationScale()，setShift()) を使うので，
+// 積の前に入力を調べる．computeComponents() と同じ条件を調べる: エラー状態でなく，16要素が有限で，第4行が (0, 0, 0, 1)，
+// 列の長さ (VectorNorm3()) が JBXL_EPS 以上で有限，列を正規化した行列の行列式の絶対値が JBXL_EPS 以上 (退化していない)．
+// （以前は保持している行列の要素を直接調べ，第4行を調べていなかった．）
 static bool  _dae_affine_components_ok(AffineTrans<double>& a)
 {
-    double m[3][3], len[3];
-    for (int i=1; i<=4; i++) {
-        for (int j=1; j<=4; j++) {
-            if (!std::isfinite(a.element(i, j))) return false;
-        }
-    }
+    double m[4][4], len[3], c[3][3];
+    if (!a.isAffineMatrix()) return false;      // エラー状態，有限でない，第4行が (0, 0, 0, 1) でない
+    if (!a.getLatestMatrix(m)) return false;
     for (int j=0; j<3; j++) {
-        len[j] = 0.0;
-        for (int i=0; i<3; i++) {
-            m[i][j] = a.element(i+1, j+1);
-            len[j] += m[i][j]*m[i][j];
-        }
-        len[j] = sqrt(len[j]);
+        len[j] = VectorNorm3(m[0][j], m[1][j], m[2][j]);
         if (!(len[j]>=JBXL_EPS) || !std::isfinite(len[j])) return false;
+        for (int i=0; i<3; i++) c[i][j] = m[i][j]/len[j];
     }
-    double det = m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1]) - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0]) + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]);
-    double nrm = det/len[0]/len[1]/len[2];
-    return std::isfinite(nrm) && fabs(nrm)>=JBXL_EPS;
+    double det = c[0][0]*(c[1][1]*c[2][2]-c[1][2]*c[2][1]) - c[0][1]*(c[1][0]*c[2][2]-c[1][2]*c[2][0]) + c[0][2]*(c[1][0]*c[2][1]-c[1][1]*c[2][0]);
+    return std::isfinite(det) && fabs(det)>=JBXL_EPS;
 }
 
 
@@ -1114,6 +1099,10 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
                 buf[len + 2] = '\0';
 
                 tXML* node_tag = get_xml_attr_node(this->joints_template_tag, "name", (const char*)buf);
+                if (skin_joint->alt_inverse_bind[jnt].is_error()) {     // 行列を確保できなかった (要素が失われている)
+                    PRINT_MESG("ColladaXML::addScene: ERROR: joint matrix of %s is invalid (no more memory).\n", joint_name);
+                    xml_error = true;
+                }
                 if (node_tag!=NULL) {
                     tXML* matrix_tag = node_tag->next;
                     for (int i=1; i<=4; i++) {
@@ -1152,25 +1141,36 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
         //**********************************************************************************
         // jointの位置合わせ用変換行列を計算
         if (pelvis_num >= 0 && (!_dae_affine_components_ok(skin_joint->inverse_bind[pelvis_num]) || !_dae_affine_components_ok(skin_joint->bind_shape))) {
-            // 特異な行列は operator * で単位変換として扱われる (computeComponents() が成分を計算しない) ので，積の前に調べる
+            // 特異な行列からは位置合わせの成分を計算できないので，積の前に調べる
             PRINT_MESG("ERROR: ColladaXML::addScene: inverse_bind of mPelvis or bind_shape is not finite or singular. the DAE is not output.\n");
             this->xml_error = true;
         }
         else if (pelvis_num >= 0) {
             AffineTrans<double> joint_space = skin_joint->inverse_bind[pelvis_num] * skin_joint->bind_shape;
-            AffineTrans<double> joint_trans = joint_space.getInverseAffine();
-            // getInverseAffine() は逆変換できない (特異，又は有限でない) 場合に単位変換を返すので，失敗を検出する．
-            // 位置合わせの行列が作れない場合は，誤った配置の DAE を出力しない (xml_error)．
-            if (!_dae_inverse_affine_ok(joint_space, joint_trans)) {
-                PRINT_MESG("ERROR: ColladaXML::addScene: matrix of mPelvis (inverse_bind * bind_shape) is not finite or singular. the DAE is not output.\n");
+            bool inv_ok = false;
+            AffineTrans<double> joint_trans = joint_space.getInverseAffine(&inv_ok);
+            // 逆変換できない (特異，有限でない，積の行列を確保できない (エラー状態)) 場合，及び逆変換の成分を計算できない
+            // (行列の方が新しいまま) 場合は，位置合わせの変換が作れないので，誤った配置の DAE を出力しない (xml_error)．
+            // エラーの後は，無効な成分を使う処理を続けない．
+            if (!inv_ok || joint_trans.is_changed_matrix()) {
+                PRINT_MESG("ERROR: ColladaXML::addScene: matrix of mPelvis (inverse_bind * bind_shape) is not finite or singular, or no more memory. the DAE is not output.\n");
                 this->xml_error = true;
             }
-
-            Vector<double> shift = joint_trans.execRotationScale(pelvis);
-            joint_trans.setShift(joint_trans.getShift() - shift);
-            affineSkeleton.free();
-            affineSkeleton = affine * joint_trans;      // Joint -> Real の Affine変換
-            setJointLocationMatrix();
+            else {
+                Vector<double> shift = joint_trans.execRotationScale(pelvis);
+                joint_trans.setShift(joint_trans.getShift() - shift);
+                affineSkeleton.free();
+                affineSkeleton = affine * joint_trans;      // Joint -> Real の Affine変換
+                // 積の行列を確保できない (エラー状態) 場合と，積の成分を計算できない場合は，setJointLocationMatrix() の
+                // computeMatrix() が古い成分から行列を作り直すので出力しない
+                if (affineSkeleton.is_error() || affineSkeleton.is_changed_matrix()) {
+                    PRINT_MESG("ERROR: ColladaXML::addScene: matrix of the skeleton is not finite or singular, or no more memory. the DAE is not output.\n");
+                    this->xml_error = true;
+                }
+                else {
+                    setJointLocationMatrix();
+                }
+            }
             //
             joint_space.free();
             joint_trans.free();

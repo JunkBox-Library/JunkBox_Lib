@@ -250,15 +250,40 @@ void  GLTFData::initGLTF(void)
 // Affine Transfer
 //
 
-// 4x4 行列のまま計算するための補助関数．
-// AffineTrans の合成 (operator*) や逆変換 (getInverseAffine()) は，回転・スケール・平行移動の成分を経由するので，
-// せん断を含む行列 (llmesh の inverse_bind など) では近似になる．また operator* は浅いコピーに computeMatrix() を
-// 呼ぶので，元の AffineTrans の行列も成分から作り直した行列で上書きされる．Joint の計算ではこれらを使わない．
-static void  _get_affine_matrix(AffineTrans<double>& a, double m[4][4])
+// 4x4 行列のまま計算するための補助関数．Joint の計算で使う．
+// （以前の AffineTrans の合成 (operator*) や逆変換 (getInverseAffine()) は成分を経由していたので，せん断を含む行列では近似に
+// なっていた．現在は行列のまま計算するが，Joint の計算はこの補助関数のままにしている．）
+// エラー状態 (行列を確保できず，要素が失われている) の場合は false（m は成分から作った行列）．
+// 行列が無い場合 (free() の後など) は成分から作った行列．それ以外は保持している行列（以前と同じ）．有限かどうかは呼出し側で調べる．
+static bool  _get_affine_matrix(AffineTrans<double>& a, double m[4][4])
 {
+    if (a.is_error() || !a._valid_matrix()) {
+        a.getLatestMatrix(m);
+        return !a.is_error();
+    }
     for (int i=0; i<4; i++) {
         for (int j=0; j<4; j++) m[i][j] = a.element(i+1, j+1);
     }
+    return true;
+}
+
+
+// 有限なアフィン行列 m の線形部分（左上の 3x3）が，glTF のノードの TRS（平行移動 * 回転 * スケール）で表せるか．
+// TRS の線形部分は回転行列の各列をスケールした行列なので，長さが 0 でない列は互いに直交する（せん断を含まない）．
+// スケール 0 の列（長さが JBXL_EPS 以下）は許す．直交は，列の内積の絶対値が 列の長さの積 * 1.0e-6 以下で判定する（丸め誤差の許容）．
+static bool  _gltf_trs_matrix(const double m[4][4])
+{
+    double len[3];
+    for (int j=0; j<3; j++) len[j] = sqrt(m[0][j]*m[0][j] + m[1][j]*m[1][j] + m[2][j]*m[2][j]);
+    for (int a=0; a<3; a++) {
+        if (len[a]<=JBXL_EPS) continue;
+        for (int b=a+1; b<3; b++) {
+            if (len[b]<=JBXL_EPS) continue;
+            double dot = m[0][a]*m[0][b] + m[1][a]*m[1][b] + m[2][a]*m[2][b];
+            if (fabs(dot) > 1.0e-6*len[a]*len[b]) return false;
+        }
+    }
+    return true;
 }
 
 
@@ -339,17 +364,19 @@ static bool  _inv_matrix4(const double m[4][4], double inv[4][4])
 
 
 // IBM = inverse_bind[jnt] * bind_shape (UE の場合は * ue_trans) を行列のまま計算する．
-static void  _get_ibm_matrix(SkinJointData* skin_joint, int jnt, AffineTrans<double>* ue_trans, double m[4][4])
+// 行列がエラー状態 (確保の失敗) の場合は false．
+static bool  _get_ibm_matrix(SkinJointData* skin_joint, int jnt, AffineTrans<double>* ue_trans, double m[4][4])
 {
     double bs[4][4];
-    _get_affine_matrix(skin_joint->inverse_bind[jnt], m);
-    _get_affine_matrix(skin_joint->bind_shape, bs);
+    bool ok = _get_affine_matrix(skin_joint->inverse_bind[jnt], m);
+    ok = _get_affine_matrix(skin_joint->bind_shape, bs) && ok;
     _mul_matrix4(m, bs, m);
     if (ue_trans!=NULL) {
         double ue[4][4];
-        _get_affine_matrix(*ue_trans, ue);
+        ok = _get_affine_matrix(*ue_trans, ue) && ok;
         _mul_matrix4(m, ue, m);
     }
+    return ok;
 }
 
 
@@ -632,11 +659,27 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
 
     AffineTrans<double>* affine = shelldata->affineTrans;
     if (no_offset && affine!=NULL) {
-        if (this->shell_no==0) {
-            this->center = affine->getShift();
+        // 行列を直接設定した入力 (行列の方が新しい) では，成分から行列を作り直すと行列が失われるので，行列の平行移動だけを補正する．
+        // それ以外は従来どおり成分の平行移動を補正して，成分から行列を作る．
+        // エラー状態と有限でない行列はここでは補正しない（下の addRootNode() と addNodes() で data_error になる）．
+        double m[4][4];
+        if (affine->is_changed_matrix() && affine->_valid_matrix()) {
+            if (affine->getLatestMatrix(m)) {
+                if (this->shell_no==0) {
+                    this->center.set(m[0][3], m[1][3], m[2][3]);
+                }
+                affine->setMatrix(1, 4, m[0][3] - this->center.x);
+                affine->setMatrix(2, 4, m[1][3] - this->center.y);
+                affine->setMatrix(3, 4, m[2][3] - this->center.z);
+            }
         }
-        affine->setShift(affine->getShift() - this->center);
-        affine->computeMatrix();
+        else if (!affine->is_error()) {
+            if (this->shell_no==0) {
+                this->center = affine->getShift();
+            }
+            affine->setShift(affine->getShift() - this->center);
+            affine->computeMatrix();
+        }
     }
     facet = shelldata->facet;
 
@@ -704,12 +747,20 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
     AffineTrans<double> ue_trans;       // コンストラクタで単位変換になっている（init() を呼ぶと行列が残る）
     if (affine!=NULL && this->engine==JBXL_3D_ENGINE_UE) {
         AffineTrans<double> bstrans = this->getAffineBaseTrans4Engine();
-        AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
+        bool inv_ok1 = false, inv_ok2 = false;
+        AffineTrans<double> invroot = this->affineRoot.getInverseAffine(&inv_ok1);
+        // 積は行列のまま計算する．成分に分解できない (特異) 場合も行列は正確なので，逆行列の成否 (inv_ok2) で判定する．
+        // 確保の失敗 (エラー状態)，有限でない値，射影の行列 (isAffineMatrix() が false) は出力しない
         bstrans.affineMatrixAfter(*affine);
         bstrans.affineMatrixBefore(invroot);
+        bool aff_ok = bstrans.isAffineMatrix();
         ue_trans.free();                // コンストラクタの行列を解放してから，getInverseAffine() が作った行列を受け取る
-        ue_trans = bstrans.getInverseAffine();     // 行列は正確な逆行列．computeMatrix() で成分から作り直すと，等方でないスケールと
-                                                   // 軸に沿わない回転の場合に T*R*S で表せないので不正確になる（以前は呼んでいた）
+        ue_trans = bstrans.getInverseAffine(&inv_ok2);  // 行列は正確な逆行列．computeMatrix() で成分から作り直すと，等方でないスケールと
+                                                        // 軸に沿わない回転の場合に T*R*S で表せないので不正確になる（以前は呼んでいた）
+        if (!inv_ok1 || !aff_ok || !inv_ok2) {      // 失敗時の単位変換で出力しない
+            PRINT_MESG("GLTFData::addShell: ERROR: matrix for UE is not invertible or not finite, or no more memory.\n");
+            this->data_error = true;
+        }
         bstrans.free();
         invroot.free();
     }
@@ -934,11 +985,21 @@ void  GLTFData::addRootNode(AffineTrans<double>* affine)
     this->nodes_children = json_append_array_key(nodes_root, "children");
 
     if (affine!=NULL) {
-        affine->computeMatrix();
+        // 入力の affine は変更しない．積は affine の最新の行列 (getLatestMatrix()) で計算する（以前は先頭で affine->computeMatrix() を
+        // 呼んでいたので，行列を直接設定した入力 (setMatrix()) では，その行列が成分から作り直されて失われていた）．
         this->affineRoot.free();
         this->affineRoot = getAffineBaseTrans4Engine();
-        this->affineRoot.affineMatrixAfter(*affine);
-        this->affineRoot.computeMatrix();
+        // Root は積の平行移動だけを使う（線形部分は下で単位行列にする）．
+        // 確保の失敗 (エラー状態)，有限でない値，射影の行列 (isAffineMatrix() が false) は出力しない (data_error)．
+        // 成分に分解できない (特異) だけの場合は，computeMatrix() で古い成分から作り直さずに，積の行列の平行移動を使う．
+        bool cmp_ok = this->affineRoot.affineMatrixAfter(*affine);
+        if (!this->affineRoot.isAffineMatrix()) {
+            PRINT_MESG("GLTFData::addRootNode: ERROR: root matrix is not finite or not affine, or no more memory.\n");
+            this->data_error = true;
+            this->node_no++;
+            return;
+        }
+        if (cmp_ok) this->affineRoot.computeMatrix();      // 従来どおり (平行移動は積の行列と同じ)
 
         for (int j=1; j<=3; j++) {
             for (int i=1; i<=4; i++) {
@@ -1006,19 +1067,36 @@ void  GLTFData::addNodes(AffineTrans<double>* affine)
         tJson* matrix = json_append_array_key(mesh, "matrix");
         if (affine!=NULL) {
             AffineTrans<double> bstrans = this->getAffineBaseTrans4Engine();
-            AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
-            bstrans.affineMatrixAfter(*affine);
-            bstrans.affineMatrixBefore(invroot);
-            bstrans.computeMatrix();
+            bool inv_ok = false;
+            AffineTrans<double> invroot = this->affineRoot.getInverseAffine(&inv_ok);
+            bool cmp_ok = bstrans.affineMatrixAfter(*affine);
+            cmp_ok = bstrans.affineMatrixBefore(invroot) && cmp_ok;
+            // 確保の失敗 (エラー状態)，有限でない値，射影の行列 (isAffineMatrix() が false) は出力しない (data_error)．
+            // 成分に分解できた場合は，従来どおり成分 (T*R*S) から行列を作り直す（glTF のノード行列は TRS に分解できる必要がある．
+            // せん断を含む場合は TRS の近似になる）．分解できない (特異) 場合は，古い成分で作り直さない．
+            // 特異な積の行列は，TRS で表せる場合（スケール 0 の列があり，0 でない列が互いに直交する）はそのまま出力し，
+            // 表せない場合（0 でない列が直交しない）は glTF の仕様 (Specification 3.5.3 Transformations) に反するので出力しない (data_error)．
+            bool fok = inv_ok && bstrans.isAffineMatrix();
+            if (fok && cmp_ok) bstrans.computeMatrix();
 
             // float で出力できない値 (有限でない，又は FLT_MAX を超える) はキャストしない．data_error にする
-            bool fok = true;
+            // Root の逆変換が失敗した場合 (失敗時の単位変換) も出力しない
             for (int j=1; j<=4; j++) {
                 for (int i=1; i<=4; i++) {
                     if (!_float_value(bstrans.element(i, j))) fok = false;
                 }
             }
-            if (fok) {
+            bool trs_ok = true;
+            if (fok && !cmp_ok) {
+                double m[4][4];
+                fok = bstrans.getLatestMatrix(m);
+                trs_ok = _gltf_trs_matrix(m);
+            }
+            if (fok && !trs_ok) {
+                PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is singular and cannot be decomposed to TRS.\n");
+                this->data_error = true;
+            }
+            else if (fok) {
                 for (int j=1; j<=4; j++) {
                     for (int i=1; i<=4; i++) {
                         float element = (float)bstrans.element(i, j);
@@ -1027,7 +1105,7 @@ void  GLTFData::addNodes(AffineTrans<double>* affine)
                 }
             }
             else {
-                PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is not finite or out of float range.\n");
+                PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is not finite, not affine or out of float range, or no more memory.\n");
                 this->data_error = true;
             }
             bstrans.free();
@@ -1437,9 +1515,8 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
             joint.parent = (const char*)pp->ldat.val.buf;
         }
         joint.node = -1;
-        _get_affine_matrix(skin_joint->inverse_bind[jl->ldat.id], joint.inv);
-        if (!_inv_matrix4(joint.inv, joint.mtx)) {
-            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: inverse bind matrix of joint %s is not finite or singular.\n", joint.name.c_str());
+        if (!_get_affine_matrix(skin_joint->inverse_bind[jl->ldat.id], joint.inv) || !_inv_matrix4(joint.inv, joint.mtx)) {
+            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: inverse bind matrix of joint %s is not finite or singular, or no more memory.\n", joint.name.c_str());
             return false;
         }
         shell_joints.push_back(joint);
@@ -1447,9 +1524,8 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
     int nshell = (int)shell_joints.size();
 
     double bind_shape[4][4], inv_bind_shape[4][4];
-    _get_affine_matrix(skin_joint->bind_shape, bind_shape);
-    if (!_inv_matrix4(bind_shape, inv_bind_shape)) {        // 有限でない場合も false
-        PRINT_MESG("GLTFData::registerSkinJoints: ERROR: bind shape matrix is not finite or singular.\n");
+    if (!_get_affine_matrix(skin_joint->bind_shape, bind_shape) || !_inv_matrix4(bind_shape, inv_bind_shape)) {    // 有限でない場合も false
+        PRINT_MESG("GLTFData::registerSkinJoints: ERROR: bind shape matrix is not finite or singular, or no more memory.\n");
         return false;
     }
     // SHELL での親 (SHELL 内のインデックス)
@@ -1552,9 +1628,22 @@ bool  GLTFData::registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double
         skeleton.tmpl = tmpl_no;
         // trans は addNodes() のメッシュの変換と同じ
         AffineTrans<double> trans   = this->getAffineBaseTrans4Engine();
-        AffineTrans<double> invroot = this->affineRoot.getInverseAffine();
+        bool inv_ok = false;
+        AffineTrans<double> invroot = this->affineRoot.getInverseAffine(&inv_ok);
+        if (!inv_ok) {                  // 失敗時の単位変換で出力しない
+            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: root matrix is not invertible or not finite.\n");
+            this->data_error = true;
+        }
         if (affine!=NULL) trans.affineMatrixAfter(*affine);
         trans.affineMatrixBefore(invroot);
+        // 積は行列のまま使う（成分に分解できない場合も行列は正確．特異なら下の _inv_matrix4() で失敗する）．
+        // 確保の失敗 (エラー状態)，有限でない値，射影の行列は出力しない
+        if (!trans.isAffineMatrix()) {
+            PRINT_MESG("GLTFData::registerSkinJoints: ERROR: armature matrix is not finite or not affine, or no more memory.\n");
+            trans.free();
+            invroot.free();
+            return false;
+        }
         _get_affine_matrix(trans, skeleton.armature);
         _mul_matrix4(skeleton.armature, inv_bind_shape, skeleton.armature);
         trans.free();
@@ -2816,9 +2905,8 @@ void  GLTFData::createShellGeometryData(MeshFacetNode* facet, int shell_indexes,
             // IBM (行列のまま計算する．_get_ibm_matrix() を参照)
             double ibm[4][4];
             AffineTrans<double>* ue = (this->engine==JBXL_3D_ENGINE_UE) ? ue_trans : NULL;    // for UE5 Bug
-            _get_ibm_matrix(skin_joint, jnt, ue, ibm);
-            if (!_float_matrix4(ibm)) {         // float に変換できない値はキャストしない
-                PRINT_MESG("GLTFData::createShellGeomertyData: ERROR: inverse bind matrix is not finite or out of float range.\n");
+            if (!_get_ibm_matrix(skin_joint, jnt, ue, ibm) || !_float_matrix4(ibm)) {      // float に変換できない値はキャストしない
+                PRINT_MESG("GLTFData::createShellGeomertyData: ERROR: inverse bind matrix is not finite or out of float range, or no more memory.\n");
                 this->data_error = true;
                 delete(shell_node);
                 return;
@@ -3077,9 +3165,8 @@ void  GLTFData::createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>*
         // IBM (行列のまま計算する．_get_ibm_matrix() を参照)
         double ibm[4][4];
         AffineTrans<double>* ue = (this->engine==JBXL_3D_ENGINE_UE) ? ue_trans : NULL;    // for UE5 Bug
-        _get_ibm_matrix(skin_joint, jnt, ue, ibm);
-        if (!_float_matrix4(ibm)) {             // float に変換できない値はキャストしない．data_error なので出力しない
-            PRINT_MESG("GLTFData::createBinDataIBM: ERROR: inverse bind matrix is not finite or out of float range.\n");
+        if (!_get_ibm_matrix(skin_joint, jnt, ue, ibm) || !_float_matrix4(ibm)) {      // float に変換できない値はキャストしない．data_error なので出力しない
+            PRINT_MESG("GLTFData::createBinDataIBM: ERROR: inverse bind matrix is not finite or out of float range, or no more memory.\n");
             this->data_error = true;
             return;
         }

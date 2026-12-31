@@ -24,7 +24,8 @@
 
 #define  JBXL_MATHLIB_VERSION   "v6.0 stable  '20 11/23" 
 #define  JBXL_MATHLIB_NAME      "MathLib" 
-#define  JBXL_ATHLIB_COPYRIGHT  "by Fumi.Iseki (C) 2004" 
+#define  JBXL_MATHLIB_COPYRIGHT  "by Fumi.Iseki (C) 2004"
+#define  JBXL_ATHLIB_COPYRIGHT   JBXL_MATHLIB_COPYRIGHT      ///< 旧名（M が抜けていた）．互換性のため残す
 
 
 #endif

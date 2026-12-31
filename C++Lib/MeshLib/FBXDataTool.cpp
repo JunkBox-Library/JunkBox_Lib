@@ -479,9 +479,11 @@ static bool  _fbx_mtx_inv(const double m[4][4], double inv[4][4])
 }
 
 
-/// AffineTrans の行列 (element()) をそのまま取り出す．行列で設定される inverse_bind, bind_shape に使う．アフィン変換の行列でなければ false
+/// AffineTrans の行列 (element()) をそのまま取り出す．行列で設定される inverse_bind, bind_shape に使う．アフィン変換の行列でなければ false．
+/// エラー状態 (行列を確保できず，要素が失われている) の場合も false
 static bool  _fbx_get_element_matrix(AffineTrans<double>& a, double m[4][4])
 {
+    if (a.is_error()) return false;     // 行列を確保できなかった (要素が失われている)
     for (int i=0; i<4; i++) {
         for (int j=0; j<4; j++) m[i][j] = a.element(i+1, j+1);
     }

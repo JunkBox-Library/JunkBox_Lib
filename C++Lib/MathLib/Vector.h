@@ -28,6 +28,8 @@ template <typename T> inline Vector<T> BSplineInterp4(Vector<T> p0, Vector<T> p1
 #include <cmath>
 #include <limits>
 #include <type_traits>
+#include <new>
+#include <stdint.h>
 #include "Tolerance.h"
 
 
@@ -114,6 +116,167 @@ template <typename T> inline double VectorNorm3(T x, T y, T z)
 }
 
 
+/**
+inline double ScaledNorm4(double x, double y, double z, double t)
+
+4要素のユークリッドノルムを，2のべき乗でスケーリングして計算する．ScaledNorm3() の 4要素版．
+
+@retval NaN   要素に NaN がある．
+@retval +Inf  要素に ±Inf がある，又はノルムが double の範囲を超える．
+*/
+inline double ScaledNorm4(double x, double y, double z, double t)
+{
+    double ax = std::fabs(x);
+    double ay = std::fabs(y);
+    double az = std::fabs(z);
+    double at = std::fabs(t);
+    if (std::isnan(ax) || std::isnan(ay) || std::isnan(az) || std::isnan(at)) return std::numeric_limits<double>::quiet_NaN();
+
+    double mx = Max(Max(ax, ay), Max(az, at));
+    if (mx==0.0) return 0.0;
+    if (std::isinf(mx)) return mx;
+
+    int ex = 0;
+    std::frexp(mx, &ex);
+    ax = std::ldexp(ax, -ex);
+    ay = std::ldexp(ay, -ex);
+    az = std::ldexp(az, -ex);
+    at = std::ldexp(at, -ex);
+    return std::ldexp(std::sqrt(ax*ax + ay*ay + az*az + at*at), ex);
+}
+
+
+// 整数型（二乗の符号付きオーバーフローを避けるため double で計算する）
+template <typename T> inline double _VectorNorm4(T x, T y, T z, T t, const std::true_type&)
+{
+    double dx = (double)x;
+    double dy = (double)y;
+    double dz = (double)z;
+    double dt = (double)t;
+    return std::sqrt(dx*dx + dy*dy + dz*dz + dt*dt);
+}
+
+
+// 浮動小数点型
+template <typename T> inline double _VectorNorm4(T x, T y, T z, T t, const std::false_type&)
+{
+    T ss = x*x + y*y + z*z + t*t;
+    if (std::isfinite((double)ss) && ss>=(std::numeric_limits<T>::min)()/std::numeric_limits<T>::epsilon()) {
+        return (double)sqrt(ss);
+    }
+    if (x==(T)0 && y==(T)0 && z==(T)0 && t==(T)0) return 0.0;
+    return ScaledNorm4((double)x, (double)y, (double)z, (double)t);
+}
+
+
+/**
+template <typename T> inline double VectorNorm4(T x, T y, T z, T t)
+
+4次元ベクトル (x, y, z, t) のユークリッドノルム．VectorNorm3() の 4要素版．@n
+浮動小数点型では，二乗和が有限で十分に大きい場合は従来と同じ sqrt(x*x + y*y + z*z + t*t) を T で計算し，
+それ以外の場合は ScaledNorm4() で計算する．整数型では double で計算する．
+*/
+template <typename T> inline double VectorNorm4(T x, T y, T z, T t)
+{
+    return _VectorNorm4(x, y, z, t, std::integral_constant<bool, std::numeric_limits<T>::is_integer>());
+}
+
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// same_vector() の補助関数
+//
+
+// |a-b|．整数型は符号なし 64bit で正確に差を求めてから double にする（符号付きオーバーフロー，変換前の丸めによる桁落ちを避ける）．
+// 64bit を越える整数型は対象外．
+template <typename T> inline double _VectorAbsDiff(T a, T b, const std::true_type&)
+{
+    unsigned long long d = (a>=b) ? (unsigned long long)a - (unsigned long long)b : (unsigned long long)b - (unsigned long long)a;
+    return (double)d;
+}
+
+// 浮動小数点型は double で差を求める（double 以下の型の値は double で表せる）．有限な値の差が double の範囲を越える場合は +Inf．
+template <typename T> inline double _VectorAbsDiff(T a, T b, const std::false_type&)
+{
+    return std::fabs((double)a - (double)b);
+}
+
+template <typename T> inline double VectorAbsDiff(T a, T b)
+{
+    // 正確に扱える型だけを受け付ける．long double など double より精度・範囲の大きい型は，double への変換で
+    // tol==0 の厳密一致や大きな値の差が失われるので対象外とする．
+    static_assert(std::numeric_limits<T>::is_integer ? (std::numeric_limits<T>::digits<=64) :
+                  (std::numeric_limits<T>::digits<=std::numeric_limits<double>::digits && std::numeric_limits<T>::max_exponent<=std::numeric_limits<double>::max_exponent),
+                  "same_vector() supports integer types up to 64 bits and floating point types up to double");
+    return _VectorAbsDiff(a, b, std::integral_constant<bool, std::numeric_limits<T>::is_integer>());
+}
+
+// 座標が有限か（整数型は常に true）
+template <typename T> inline bool VectorFiniteValue(T a)
+{
+    return std::numeric_limits<T>::is_integer || std::isfinite((double)a);
+}
+
+/**
+inline bool _SameVectorDiff(const double* d, int n, double tol)
+
+各座標の差の絶対値 d[0]〜d[n-1] から，距離が tol 以下かを判定する．@n
+tol が 0 なら全ての差が 0 の場合だけ true．NaN の差，又は tol が NaN の場合は false．
+距離と tol を同じ 2のべき乗 (最大の差の指数) でスケーリングして比べるので，二乗のオーバーフロー／アンダーフローと，
+距離を元の桁に戻す際の丸め（非正規化数への丸めで tol に等しくなるなど）で誤判定しない．@n
+スケーリングした距離は [0.5, sqrt(n)) にあり，スケーリングした tol は 0.5 以上（d[i]<=tol のため）なので，
+2のべき乗のスケーリングは正確（tol が大きく double の範囲を越える場合は +Inf になり，正しく true）．
+誤差は sqrt と二乗和の丸め (数 ulp) だけ．
+*/
+inline bool _SameVectorDiff(const double* d, int n, double tol)
+{
+    double mx = 0.0;
+    for (int i=0; i<n; i++) {
+        if (!(d[i]<=tol)) return false;     // NaN，+Inf (tol は有限) は false
+        if (d[i]>mx) mx = d[i];
+    }
+    if (mx==0.0) return true;
+
+    int ex = 0;
+    std::frexp(mx, &ex);
+    double ss = 0.0;
+    for (int i=0; i<n; i++) {
+        double a = std::ldexp(d[i], -ex);
+        ss += a*a;
+    }
+    return std::sqrt(ss)<=std::ldexp(tol, -ex);     // 以前は ldexp(sqrt(ss), ex)<=tol で，元の桁に戻す際に丸められた
+}
+
+
+/**
+template <typename T> inline T _VectorRoundToT(double v)
+
+整数型の補間結果などを T に変換する．最も近い整数に丸め（0.5 は 0 から遠い方），T の範囲に飽和させる．NaN は 0．
+浮動小数点型では (T)v と同じ．
+*/
+template <typename T> inline T _VectorRoundToT(double v, const std::true_type&)
+{
+    if (std::isnan(v)) return (T)0;
+    if (v<=(double)std::numeric_limits<T>::lowest()) return std::numeric_limits<T>::lowest();
+    if (v>=(double)(std::numeric_limits<T>::max)())   return (std::numeric_limits<T>::max)();
+    double r = (v>=0.0) ? std::floor(v + 0.5) : std::ceil(v - 0.5);
+    if (r<=(double)std::numeric_limits<T>::lowest()) return std::numeric_limits<T>::lowest();
+    if (r>=(double)(std::numeric_limits<T>::max)())   return (std::numeric_limits<T>::max)();
+    return (T)r;
+}
+
+
+template <typename T> inline T _VectorRoundToT(double v, const std::false_type&)
+{
+    return (T)v;
+}
+
+
+template <typename T> inline T _VectorRoundToT(double v)
+{
+    return _VectorRoundToT<T>(v, std::integral_constant<bool, std::numeric_limits<T>::is_integer>());
+}
+
+
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Vector
 //
@@ -140,6 +303,7 @@ public:
     virtual ~Vector(void) {}
 
     T     norm2(void) const { return (x*x + y*y + z*z);}   ///< 二乗ノルム．T で計算する（整数型ではオーバーフローに注意）．
+    /// ノルムを計算して n に設定する．n はキャッシュなので，x, y, z を直接書き換えた場合は norm() で更新すること．
     double norm(void) { n = VectorNorm3(x, y, z); return n;}
     Vector<T> normalize(void);
 
@@ -191,7 +355,8 @@ template <typename T> Vector<T> Vector<T>::normalize(void)
 /**
 template <typename T> void Vector<T>::set(T X, T Y, T Z, double N) 
 
-3次元ベクトルに値をセット．
+3次元ベクトルに値をセット．@n
+N が正の場合は，N をノルムのキャッシュ n としてそのまま使う（検査しない）．N が 0以下の場合はノルムを計算する．
 */
 template <typename T> inline void Vector<T>::set(T X, T Y, T Z, double N, double C, int D) 
 {
@@ -296,8 +461,42 @@ template <typename T> inline bool operator != (const Vector<T> v1, const Vector<
 { return (v1.x != v2.x || v1.y != v2.y || v1.z != v2.z); }
 
 
+/**
+整数型の中点の座標 (a+b)/2．0 の方向に切り捨てる（整数の除算と同じ）．a+b のオーバーフローを避ける．
+*/
+template <typename T> inline T _VectorMidValue(T a, T b, const std::true_type&)
+{
+    bool ovf = (b>(T)0 && a>(std::numeric_limits<T>::max)()-b) || (b<(T)0 && a<std::numeric_limits<T>::lowest()-b);
+    if (!ovf) return (T)((a + b)/(T)2);
+    // オーバーフローするのは a と b が同符号の場合だけ．この場合は各々の半分の和で 0 の方向に切り捨てた値になる
+    return (T)(a/(T)2 + b/(T)2 + (a%(T)2 + b%(T)2)/(T)2);
+}
+
+
+template <typename T> inline T _VectorMidValue(T a, T b, const std::false_type&)     // 浮動小数点型では使わない
+{
+    return (T)((a + b)*(T)0.5);
+}
+
+
+template <typename T> inline T _VectorMidValue(T a, T b)
+{
+    return _VectorMidValue(a, b, std::integral_constant<bool, std::numeric_limits<T>::is_integer>());
+}
+
+
+/**
+点a と b の中点（a,b は位置ベクトル）．@n
+浮動小数点型は従来どおり 0.5*(a+b)．整数型は各座標を (a+b)/2 で計算し，0 の方向に切り捨てる
+（以前は 0.5 が先に T にキャストされて 0 になっていた）．
+*/
 template <typename T> inline Vector<T> MidPoint(const Vector<T> a, const Vector<T> b)
-{ return 0.5*(a+b); }
+{
+    if (std::numeric_limits<T>::is_integer) {
+        return Vector<T>(_VectorMidValue(a.x, b.x), _VectorMidValue(a.y, b.y), _VectorMidValue(a.z, b.z), 0.0, Min(a.c, b.c), a.d);
+    }
+    return 0.5*(a+b);
+}
 
 
 //
@@ -321,19 +520,25 @@ template <typename T> inline bool operator < (const Vector<T> v1, const Vector<T
 ///////////////////////////////////////////////////////////////////////////
 
 /**
-v1, v2 が同じ点かチェックする．信頼度は考慮しない．
-
+v1, v2 が同じ点かチェックする．信頼度は考慮しない．@n
+2点の距離が Vector_Tolerance 以下の場合に true．@n
+- 座標に NaN，±Inf がある場合は false（一致として扱わない）．
+- Vector_Tolerance が 0 の場合は，座標が厳密に一致する場合だけ true．
+- 整数型は差を符号なし 64bit で正確に求める（符号付きオーバーフローと，double への変換による隣接値の同一視を避ける）．
+- 距離は二乗のオーバーフロー／アンダーフローを避けて計算する (_SameVectorDiff())．非正規化数の距離も正しく比べる．
+- T は 64bit 以下の整数型と，double 以下の浮動小数点型 (float，double)．それ以外 (long double など) はコンパイルエラー．
+- 以前は距離の二乗を T で計算して Vector_Tolerance の二乗と比べていたので，距離が tol とほぼ等しい境界では，丸めの違いで結果が変わる場合がある．
 */
 template <typename T> inline bool same_vector(Vector<T> v1, Vector<T> v2)
 {
-    T dx = v1.x - v2.x;
-    T dy = v1.y - v2.y;
-    T dz = v1.z - v2.z;
-    T d2 = dx*dx + dy*dy + dz*dz;
-    double t2 = Vector_Tolerance*Vector_Tolerance;
+    if (!VectorFiniteValue(v1.x) || !VectorFiniteValue(v1.y) || !VectorFiniteValue(v1.z)) return false;
+    if (!VectorFiniteValue(v2.x) || !VectorFiniteValue(v2.y) || !VectorFiniteValue(v2.z)) return false;
 
-    if ((double)d2>t2) return false;
-    return true;
+    double d[3];
+    d[0] = VectorAbsDiff(v1.x, v2.x);
+    d[1] = VectorAbsDiff(v1.y, v2.y);
+    d[2] = VectorAbsDiff(v1.z, v2.z);
+    return _SameVectorDiff(d, 3, Vector_Tolerance);
 }
 
 
@@ -421,6 +626,14 @@ P(t) = 1/6*(1-t)^3*Q0 + (1/2*t^3 - t^2 + 2/3)*Q1 + (-1/2*t^3 + 1/2*t^2 + 1/2*t +
 */
 template <typename T> inline Vector<T> BSplineInterp4(Vector<T> p0, Vector<T> p1, double t)
 {
+    // 整数型: double で補間して，最も近い整数に丸める（以前は係数が先に T にキャストされて 0 になっていた）．
+    if (std::numeric_limits<T>::is_integer) {
+        Vector<double> d0((double)p0.x, (double)p0.y, (double)p0.z, 0.0, p0.c, p0.d);
+        Vector<double> d1((double)p1.x, (double)p1.y, (double)p1.z, 0.0, p1.c, p1.d);
+        Vector<double> dv = BSplineInterp4(d0, d1, t);
+        return Vector<T>(_VectorRoundToT<T>(dv.x), _VectorRoundToT<T>(dv.y), _VectorRoundToT<T>(dv.z), 0.0, dv.c, dv.d);
+    }
+
     Vector<T> q0 = 2*p0 - p1;
 //  Vector<T> q1 = p0;
 //  Vector<T> q2 = p1;
@@ -461,20 +674,34 @@ public:
     PCoordinate(void)  { dim = 0; point = NULL;}
     PCoordinate(int n) { init(n);}
 
-    virtual ~PCoordinate(void) {}
+    virtual ~PCoordinate(void) {}       ///< デストラクタは解放しない（浅いコピーで共有するため）．free() は手動で呼び出す．
     //
+    /// n個の点の領域を確保する．現在の point は解放しない（浅いコピーと共有している場合があるため）．
+    /// 確保できない場合（n が 0以下，大きさが不正，メモリ不足）は空 (dim=0, point=NULL) になる．
+    /// 自分が単独で所有している point を解放してから確保し直す場合は reset() を使う．
     void  init(int n) {
         dim   = 0;
         point = NULL;
 
-        if (n>0) {
-            point = (Vector<T>**)malloc(sizeof(Vector<T>*)*n);
-            if (point!=NULL) {
-                dim = n;
-                for (int i=0; i<dim; i++) point[i] = new Vector<T>();
+        if (n>0 && (size_t)n<=SIZE_MAX/sizeof(Vector<T>*)) {
+            Vector<T>** pp = (Vector<T>**)malloc(sizeof(Vector<T>*)*(size_t)n);
+            if (pp!=NULL) {
+                for (int i=0; i<n; i++) {
+                    pp[i] = new (std::nothrow) Vector<T>();
+                    if (pp[i]==NULL) {          // 途中で失敗した場合は，確保した分を解放して空にする
+                        for (int j=0; j<i; j++) delete(pp[j]);
+                        ::free(pp);
+                        return;
+                    }
+                }
+                point = pp;
+                dim   = n;
             }
         }
     }
+
+    /// 自分が所有している point を解放してから，n個の点の領域を確保し直す．point を他と共有している場合は使わないこと．
+    void  reset(int n) { free(); init(n);}
 
     void  set(int m, T x, T y=0, T z=0, double n=0.0) {
         if (m>=0 && m<dim && point!=NULL) point[m]->set(x, y, z, n); 
@@ -506,7 +733,8 @@ public:
 /**
 template <typename T=int> class RBound 
 
-3Dデータの境界情報を保存する型． 
+3Dデータの境界情報を保存する型． @n
+空間 (x, y, z) の演算（enlarge, multiple, fusion, commonarea, cutdown, outofBounds）は汎用の tmin, tmax を更新・参照しない．
 */
 template <typename T=int> class DllExport RBound 
 {
@@ -555,6 +783,7 @@ public:
         zmax += f;
     }
 
+    /// 境界の座標を f倍する．f が負の場合は min と max を入れ替えて，min<=max の順序を保つ．tmin, tmax は変更しない．
     void  multiple(T f) {
         xmin *= f;
         ymin *= f;
@@ -562,6 +791,12 @@ public:
         xmax *= f;
         ymax *= f;
         zmax *= f;
+        if (f<(T)0) {
+            T w;
+            w = xmin; xmin = xmax; xmax = w;
+            w = ymin; ymin = ymax; ymax = w;
+            w = zmin; zmin = zmax; zmax = w;
+        }
     }
 
     ///////////////////////////////////////////
@@ -641,18 +876,16 @@ public:
         zmax += z;
     }
 
-    /// ベクトルが位置ベクトルの場合，その点は境界外か？ 境界外：true，境界内：false
+    /// ベクトルが位置ベクトルの場合，その点は境界外か？ 境界外：true，境界内：false．NaN を含む場合は境界外 (true)．
     bool  outofBounds(Vector<T> vect) {
-        return  vect.x < xmin || vect.x > xmax ||
-                vect.y < ymin || vect.y > ymax ||
-                vect.z < zmin || vect.z > zmax;
+        return  outofBounds(vect.x, vect.y, vect.z);
     }
 
-    /// その点は境界外か？ 境界外：true，境界内：false
+    /// その点は境界外か？ 境界外：true，境界内：false．NaN を含む場合は境界外 (true)．境界上は境界内．
     bool  outofBounds(T x, T y, T z) {
-        return  x < xmin || x > xmax ||
-                y < ymin || y > ymax ||
-                z < zmin || z > zmax;
+        return  !(x >= xmin && x <= xmax &&
+                  y >= ymin && y <= ymax &&
+                  z >= zmin && z <= zmax);       // NaN の比較は false になるので，「境界内でない」で判定する
     }
 };
 
@@ -660,7 +893,10 @@ public:
 /**
 template <typename T> inline bool disJunctBounds(RBound<T> b1, RBound<T> b2)
     
-境界領域b1とb2が重なっているかどうかをチェック
+境界領域b1とb2が重なっているかどうかをチェック．@n
+接触しているだけ（境界の面が一致する）の場合や，厚さ 0 の境界領域が他の境界の面上にある場合も「重なっていない」とする．@n
+BREPLib の IsCollisionContours() で使う FACET の境界は ComputePlaneEquation() で許容誤差 (Facet_Tolerance 以上) だけ
+広げてあるので，同じ平面上の FACET の境界は厚さを持ち，重なりとして判定される．
    
 @retval true   重なっていない
 @retval false  重なっている 
@@ -807,8 +1043,9 @@ public:
     Vector4(T X=0, T Y=0, T Z=0, T U=0, double N=0.0, double C=1.0, int D=0) { set(X, Y, Z, U, N, C, D);}
     virtual ~Vector4(void) {}
 
-    T     norm2(void) { return (x*x + y*y + z*z + t*t);}
-    double norm(void) { n = (double)sqrt(x*x + y*y + z*z + t*t); return n;}
+    T     norm2(void) const { return (x*x + y*y + z*z + t*t);}   ///< 二乗ノルム．T で計算する（整数型ではオーバーフローに注意）．
+    /// ノルムを計算して n に設定する．n はキャッシュなので，x, y, z, t を直接書き換えた場合は norm() で更新すること．
+    double norm(void) { n = VectorNorm4(x, y, z, t); return n;}
     Vector4<T> normalize(void);
 
     void   init(double C=1.0) { x = y = z = t = (T)0; n = 0.0; c = C; d = 0;}
@@ -825,15 +1062,32 @@ public:
 };
 
 
+/**
+正規化する．Vector<T>::normalize() と同じ方法（0 除算をしない．非有限の入力は失敗．double の正規化数の範囲を外れる
+ノルムは 2のべき乗でスケーリングして正規化する）．失敗した場合は零ベクトル (n=0) になる．通常の入力の結果は従来と同じ．
+*/
 template <typename T> Vector4<T> Vector4<T>::normalize(void)
 {
-    double nrm = (double)sqrt(x*x + y*y + z*z + t*t);
+    double nrm = VectorNorm4(x, y, z, t);
 
-    if (nrm>=Zero_Eps) {
+    double mx = Max(Max(Xabs((double)x), Xabs((double)y)), Max(Xabs((double)z), Xabs((double)t)));
+    if (std::isfinite(nrm) && nrm>=(std::numeric_limits<double>::min)() && nrm>=Zero_Eps) {
         x  = (T)(x/nrm);
         y  = (T)(y/nrm);
         z  = (T)(z/nrm);
         t  = (T)(t/nrm);
+        n  = 1.0;
+    }
+    else if (std::isfinite(mx) && mx>0.0 && (std::isinf(nrm) || nrm>=Zero_Eps)) {
+        int ex = 0;
+        std::frexp(mx, &ex);
+        double sx = std::ldexp((double)x, -ex), sy = std::ldexp((double)y, -ex);
+        double sz = std::ldexp((double)z, -ex), st = std::ldexp((double)t, -ex);
+        double sn = std::sqrt(sx*sx + sy*sy + sz*sz + st*st);
+        x  = (T)(sx/sn);
+        y  = (T)(sy/sn);
+        z  = (T)(sz/sn);
+        t  = (T)(st/sn);
         n  = 1.0;
     }
     else {
@@ -847,7 +1101,8 @@ template <typename T> Vector4<T> Vector4<T>::normalize(void)
 /**
 template <typename T> inline void Vector4<T>::set(T X, T Y, T Z, T U, double N, double C, int D) 
 
-3次元ベクトルに値をセット．
+4次元ベクトルに値をセット．@n
+N が正の場合は，N をノルムのキャッシュ n としてそのまま使う（検査しない）．N が 0以下の場合はノルムを計算する．
 */
 template <typename T> inline void Vector4<T>::set(T X, T Y, T Z, T U, double N, double C, int D) 
 {
@@ -860,7 +1115,7 @@ template <typename T> inline void Vector4<T>::set(T X, T Y, T Z, T U, double N, 
     d  = D;
 
     if (n<=0.0) {
-        n = (double)sqrt(x*x + y*y + z*z + t*t);
+        n = VectorNorm4(x, y, z, t);
     }
 }
 
@@ -944,8 +1199,14 @@ template <typename T> inline bool operator != (const Vector4<T> v1, const Vector
 { return (v1.x != v2.x || v1.y != v2.y || v1.z != v2.z || v1.t != v2.t); }
 
 
+/// 点a と b の中点．整数型は各座標を (a+b)/2 で計算し，0 の方向に切り捨てる（MidPoint(Vector<T>, Vector<T>) と同じ）．
 template <typename T> inline Vector4<T> MidPoint(const Vector4<T> a, const Vector4<T> b)
-{ return 0.5*(a+b); }
+{
+    if (std::numeric_limits<T>::is_integer) {
+        return Vector4<T>(_VectorMidValue(a.x, b.x), _VectorMidValue(a.y, b.y), _VectorMidValue(a.z, b.z), _VectorMidValue(a.t, b.t), 0.0, Min(a.c, b.c), a.d);
+    }
+    return 0.5*(a+b);
+}
 
 
 //
@@ -970,20 +1231,19 @@ template <typename T> inline bool operator < (const Vector4<T> v1, const Vector4
 ///////////////////////////////////////////////////////////////////////////
 
 /**
-v1, v2 が同じ点かチェックする．信頼度は考慮しない．
-
+v1, v2 が同じ点かチェックする．信頼度は考慮しない．判定の方法は same_vector(Vector<T>, Vector<T>) と同じ（4要素）．
 */
 template <typename T> inline bool same_vector(Vector4<T> v1, Vector4<T> v2)
 {
-    T dx = v1.x - v2.x;
-    T dy = v1.y - v2.y;
-    T dz = v1.z - v2.z;
-    T dt = v1.t - v2.t;
-    T d2 = dx*dx + dy*dy + dz*dz + dt*dt;
-    double t2 = Vector_Tolerance*Vector_Tolerance;
+    if (!VectorFiniteValue(v1.x) || !VectorFiniteValue(v1.y) || !VectorFiniteValue(v1.z) || !VectorFiniteValue(v1.t)) return false;
+    if (!VectorFiniteValue(v2.x) || !VectorFiniteValue(v2.y) || !VectorFiniteValue(v2.z) || !VectorFiniteValue(v2.t)) return false;
 
-    if ((double)d2>t2) return false;
-    return true;
+    double d[4];
+    d[0] = VectorAbsDiff(v1.x, v2.x);
+    d[1] = VectorAbsDiff(v1.y, v2.y);
+    d[2] = VectorAbsDiff(v1.z, v2.z);
+    d[3] = VectorAbsDiff(v1.t, v2.t);
+    return _SameVectorDiff(d, 4, Vector_Tolerance);
 }
 
 

@@ -6,6 +6,68 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v2.0.0
+	C++Lib/MathLib/AffineTrans.h
+		operator * は入力の最新の行列（getLatestMatrix() を追加．成分の方が新しい場合，スケール無しの行列の場合，行列が無い場合は
+		成分から作る）の積にする．入力（浅いコピー）に computeMatrix() を呼ばないので，元のオブジェクトの行列を上書きせず，
+		せん断を含む行列も失わない．affineMatrixAfter()/Before() も最新の行列を使う（setShift() 等の直後の変更が失われていた）．
+		getInverseAffine() は最新の行列の逆行列を部分ピボット選択付きの Gauss-Jordan 法で正確に計算する（成分経由ではせん断で
+		不正確，各列が 0 でない特異行列でも逆行列でない行列を返していた）．失敗時は従来どおり単位変換．引数 bool* ok（省略可）で
+		成否を返す．isInvertible() は最新の行列が逆行列を持つかで判定する．computeComponents() は bool を返し，行列が無い，4x4 の要素に
+		非有限の値がある，第4行が (0, 0, 0, 1) でない（射影変換は分解しない），列の長さが JBXL_EPS 未満又は double の範囲を越える，
+		正規化した列の行列式の絶対値が JBXL_EPS 未満の場合は false（成分とフラグは変更しない）．列の長さは二乗のオーバーフローを避けて
+		計算する．affineMatrixAfter()/Before() は bool を返す（確保失敗，成分を計算できない場合は false）．operator * は結果の行列を
+		確保できない場合に一部分だけの行列を作らない．行列を確保できず結果が分からない場合はエラー状態 (is_error()) にし，
+		getLatestMatrix()，isInvertible()，getInverseAffine() の失敗と，operator *，affineMatrixAfter()/Before() の結果に伝える
+		（確保できなかった積が成功した単位変換に見えていた）．init()，reset()，clear()，set()，free() で解除する．isAffineMatrix()
+		（最新の行列が有限で第4行が (0, 0, 0, 1) か）を追加し，失敗の種類（エラー状態，非有限・射影，分解できないだけ）を区別できるように
+		する．整数型の computeComponents() は false（(T)JBXL_EPS が 0 になり 0 除算していた）．init() は行列を確保できない場合も
+		_matrix_no_scale を初期化する．無効な回転 (c<0) の成分は単位回転として行列を作る．execMatrixTrans()，
+		computeMatrix() はヒープを使わず，結果の n を計算し c, d を引き継ぐ．free() の後や確保失敗で行列が無い場合は確保し直す
+		（NULL への書き込み，err への書き込みをしない）．setMatrix()，element(i, j, v) は bool を返し，行列を確保できず要素が失われる
+		場合はエラー状態にして false（以前は何もせずに戻り，次の要素の設定が成功すると欠けた行列が正しいものとして扱われた）．
+		エラー状態と範囲外の添字でも false で何も変更しない．行列の契約，不正値と確保失敗の扱いを明記する．2026/12/31
+	C++Lib/MathLib/Rotation.h
+		Quaternion の積（q*q, q*v, v*q）の n を計算し直す（常に 1 などにしていた）．一般の四元数の積は正規化しない．回転として使う
+		関数（getRotMatrix()，execRotation()，execInvRotation()，VectorRotation()，VectorInvRotation()（配列版を含む），getAngle()，
+		getMathAngle()，SlerpQuaternion()）は n を信用せずに実際のノルムを調べ，1 でない場合は正規化したクォータニオンで計算する
+		（高速回転は |q|^2 倍されていた）．ゼロ／非有限は単位回転．単位 q の結果は従来と同じ．無効な回転 (c<0) は，回転として使う
+		全ての関数で単位回転とし，結果の c を負にして無効を伝える（getRotMatrix() は c を無視していた）．SlerpQuaternion() は無効の入力で
+		無効の単位クォータニオンを返す．結果の n, c, d を VectorRotation() と execRotation() で揃える（execRotation() は v.c<0 で 0 に
+		なっていた）．normalize() は 2のべき乗のスケーリングで大・小の値を扱い，整数型でもノルム 0 で割らない．
+		setRotation() は軸の n を信用せず，軸が 0 の場合は角度 0 なら単位回転，それ以外と非有限の角度は無効 (c=-1)．
+		V2VQuaternion() は反平行でも 180度回転を返す（無効にしていた．軸は a に直交する軸を選ぶ）．反平行に近い範囲の誤差を小さくする．
+		RotMatrix2Quaternion()，RotMatrix2ExtEuler*() は 3x3 以上でない行列，非有限の要素で失敗 (c=-1) を返す．
+		RotMatrixElements2Quaternion() を追加．RotMatrix2ExtEulerZYX() の第2引数に既定値を付ける（コンパイルできなかった）．2026/12/31
+	C++Lib/MathLib/Matrix++.h
+		operator * は sz と r の整合性，結果の全要素数・stride が int に収まるかを乗算の前に検査する（46341x46341 などで符号付き
+		オーバーフロー）．Matrix * Vector の結果の n を計算し，d を引き継ぐ．Matrix::replace()（自分が所有するバッファを独立した複製で
+		置き換える）を追加．4x4 行列の補助関数 Matrix4Finite()，Matrix4Multiply()，Matrix4Inverse()（浮動小数点型のみ．整数型は
+		static_assert でコンパイルエラー）を追加．element() は不整合な sz と r で線形の添字が r を越える場合に err を返す．
+		所有権（解放を伴う操作は単独の所有者が行う，init(nn, ...) は従来どおり解放する，init() と dup() は解放しない）と要素の型の契約を明記する．2026/12/31
+	C++Lib/MeshLib/ColladaTool.cpp, GLTFDataTool.cpp
+		getInverseAffine() の成否を bool* ok で調べる（DAE は単位行列かどうかで推測していた．GLTF は失敗時の単位変換で出力していた）．
+		失敗した場合は DAE は xml_error，glTF は data_error にして出力しない．DAE は inverse_bind と bind_shape の検査で第4行も調べ，
+		エラーの後は無効な成分で位置合わせを続けない．スケルトンの積がエラー状態又は分解できない場合も出力しない．glTF は
+		affineMatrixAfter()/Before() の結果を調べ，確保失敗・非有限・射影の行列は data_error にする．分解できない（特異な）積は
+		古い成分から作り直さずに積の行列を使う (addNodes()，addRootNode())．glTF のノード行列は，特異な積が TRS で表せない
+		（0 でない列が直交しない）場合は glTF の仕様に反するので data_error にする（スケール 0 だけの場合は出力する）．addRootNode() は
+		入力に computeMatrix() を呼ばない（直接設定した行列が成分から作り直されて失われていた）．no_offset の場合，行列の方が新しい入力では
+		行列の平行移動だけを補正する．スキンの行列 (inverse_bind，bind_shape，alt_inverse_bind) がエラー状態（確保の失敗）の場合は，
+		DAE は xml_error，glTF は data_error にし，FBX は無効なスキンデータとして従来どおりスキン無しで出力する．2026/12/31
+	Lib/txml.c
+		append_xml_content_node() と set_xml_content_node() は，確保に失敗した場合に NULL を返し，既存のコンテントを変更しない
+		（cat_s2Buffer()，copy_s2Buffer() の失敗を調べずにコンテントノードを返していたので，呼出し側が失敗を検出できなかった．
+		append では空白だけが追加された状態も残らない）．add_xml_content_node() を含め，戻り値の契約を明記する．2027/01/01
+	C++Lib/MathLib/Vector.h, Tolerance.h, MathLib.h
+		SetZeroEPS() は Zero_Eps2 も更新する．正の eps の二乗が inf 又は 0 になる場合は無視する．トレランスの設定関数は負，NaN，Inf を
+		無視する（0 は設定できる）．
+		Vector4 のノルム・正規化を Vector と同じ方法にする（VectorNorm4()，ScaledNorm4() を追加．大きな値で 0，Zero_Eps=0 で NaN に
+		なっていた）．same_vector() は NaN/Inf で false，トレランス 0 では厳密に一致する場合だけ true．整数型の差は符号なし 64bit で正確に
+		求め，距離は二乗のオーバーフロー／アンダーフローを避けて，トレランスと同じスケールで比べる（非正規化数への丸めで誤判定しない）．
+		64bit を越える整数型と double を越える浮動小数点型はコンパイルエラーにする．整数型の MidPoint() は (a+b)/2 を 0 方向に切り捨て，
+		BSplineInterp4() は最も近い整数に丸める（0.5 が先に整数にキャストされて 0 になっていた）．PCoordinate::reset() を追加し，
+		init() の確保失敗の後始末をする．RBound::multiple() は負の倍率で min/max を入れ替える．outofBounds() は NaN を境界外とする．
+		MathLib.h に JBXL_MATHLIB_COPYRIGHT を追加（旧名 JBXL_ATHLIB_COPYRIGHT は残す）．2026/12/31
 	C++Lib/MathLib/TVector.h, Vector.h
 		内積・外積の誤差（TVectorMultiTolerance()，operator ^）を ||a||*tb + ||b||*ta + ta*tb とし，ノルムは座標から計算する．
 		ProportionVector() の誤差を (v1.t + |c|*v2.t)/(||v2|| - v2.t) にし，返す c（丸めた値）で残差を判定する．

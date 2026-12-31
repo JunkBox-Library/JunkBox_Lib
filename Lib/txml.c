@@ -1402,6 +1402,7 @@ xml はノード名ノードでなければエラー（NULLが返る） ．@n
 @param   xml      コンテントを設定する ノード名ノード．
 @param   content  設定する コンテント.
 @retval  追加したコンテントノードへのポインタ．
+@retval  NULL  xml が NULL かノード名ノードでない，content が NULL，又はメモリを確保できない（ノードは追加しない）．
 */
 tXML*  add_xml_content_node(tXML* xml, const char* content)
 {
@@ -1426,9 +1427,14 @@ XMLツリーのxml の直下のコンテントノードのコンテントにコ�
 コンテントノードが無ければ，add_xml_content_node() でコンテントノードを追加する．@n
 xmlがノード名ノードでなければエラー（NULLが返る） ．@n
 
+既存のコンテントが空でなければ，空白を一つ挟んで追加する（従来どおり）．
+
 @param   xml      コンテントを設定する コンテントノード．このノードはノード名ノードでなければならない．
 @param   content  設定する コンテント.
-@retval  追加したコンテントノードへのポインタ．
+@retval  追加した（又は追加された）コンテントノードへのポインタ．
+@retval  NULL  xml が NULL かノード名ノードでない，content が NULL，又はメモリを確保できない．
+               メモリを確保できない場合，既存のコンテントは変更しない（空白だけが追加された状態にはしない）．
+               以前は cat_s2Buffer() の失敗を調べずにコンテントノードを返したので，呼出し側は失敗を検出できなかった．
 */
 tXML*  append_xml_content_node(tXML* xml, const char* content)
 {
@@ -1444,8 +1450,18 @@ tXML*  append_xml_content_node(tXML* xml, const char* content)
         pp = add_xml_content_node(xml, content);
     }
     else {
-        if (pp->ldat.key.vldsz!=0) cat_s2Buffer(" ", &(pp->ldat.key));
-        cat_s2Buffer(content, &(pp->ldat.key));
+        Buffer* key = &(pp->ldat.key);
+        int    vldsz = key->vldsz;          // 失敗した場合に戻す (負の場合は文字列として扱われている)
+        size_t used  = 0;
+        if (key->buf!=NULL) used = vldsz<0 ? strlen((const char*)key->buf) : (size_t)vldsz;
+        if (vldsz!=0 && cat_s2Buffer(" ", key)<0) return NULL;
+        if (cat_s2Buffer(content, key)<0) {
+            if (vldsz!=0 && key->buf!=NULL) {   // 追加した空白を取り除く（確保に失敗しても buf はそのまま）
+                key->buf[used] = '\0';
+                key->vldsz = vldsz;
+            }
+            return NULL;
+        }
     }
 
     return pp;
@@ -1461,7 +1477,9 @@ xmlがノード名ノードでなければエラー（NULLが返る） ．@n
 
 @param   xml      コンテントを設定する コンテントノード．このノードはノード名ノードでなければならない．
 @param   content  設定する コンテント.
-@retval  追加したコンテントノードへのポインタ．
+@retval  値を置き換えた（又は追加した）コンテントノードへのポインタ．
+@retval  NULL  xml が NULL かノード名ノードでない，content が NULL，又はメモリを確保できない（既存のコンテントは変更しない）．
+               以前は copy_s2Buffer() の失敗を調べずにコンテントノードを返していた．
 */
 tXML*  set_xml_content_node(tXML* xml, const char* content)
 {
@@ -1477,7 +1495,7 @@ tXML*  set_xml_content_node(tXML* xml, const char* content)
         pp = add_xml_content_node(xml, content);
     }
     else {
-        copy_s2Buffer(content, &(pp->ldat.key));
+        if (copy_s2Buffer(content, &(pp->ldat.key))<0) return NULL;
     }
 
     return pp;

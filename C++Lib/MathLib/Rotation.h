@@ -43,6 +43,21 @@ class  DllExport Quaternion
 クォータニオンの定義
 
 回転の合成：A*B => Bの回転 -> Aの回転
+
+@par ノルムと回転
+- n はノルムのキャッシュである．s, x, y, z を直接書き換えた場合は norm() で更新すること．
+- 一般の四元数の演算（積，和，スカラー倍）は正規化しない（四元数の代数としての性質を保つ）．積の n は計算し直す．
+- 回転として使う関数（getRotMatrix()，execRotation()，execInvRotation()，VectorRotation()，VectorInvRotation()，
+  getAngle()，getMathAngle()，SlerpQuaternion()）は，n を信用せずに実際のノルムを調べ，1 でない場合は正規化した
+  クォータニオンで計算する．ゼロ，又は有限でない成分を持つクォータニオンは，normalize() と同じく単位回転として扱う．
+  getRotMatrix() は従来どおり自分自身を正規化する．他の関数は自分自身（引数）を変更しない．
+- 信頼度 c が負のクォータニオンは無効な回転を表す．回転として使う関数は，無効な回転を単位回転（ベクトルを変えない）として扱う．
+  - getRotMatrix() は単位行列を返す（自分自身は変更しない）．
+  - execRotation()，execInvRotation()，VectorRotation()，VectorInvRotation() は座標を変えず，結果の c を v.c と q.c の小さい方
+    （負）にして無効を伝える．配列版は座標を変えない．
+  - getAngle()，getMathAngle() は 0．SlerpQuaternion() は無効 (c=-1) の単位クォータニオンを返す．
+  - AffineTrans の成分による変換と，成分から作る行列も単位回転とする．
+  一般の四元数の演算（積など）は従来どおりで，どちらかが無効なら無効 (init(-1)) を返す．
 */
 template <typename T=double> class  DllExport Quaternion
 {
@@ -61,16 +76,23 @@ public:
     Quaternion(T S, Vector<T> v) { setRotation(S, v);}
     virtual ~Quaternion(void) {}
 
-    T       norm(void)  { n = (T)sqrt(s*s+x*x+y*y+z*z); return n;}
+    T       norm(void)  { n = (T)VectorNorm4(s, x, y, z); return n;}
     void    normalize(void);
+    /// 実際のノルムの二乗が 1 と丸め誤差 (16 ulp) の範囲で等しいか．n のキャッシュは使わない．NaN は false．
+    bool    _is_unit_norm(void) const { T d = s*s + x*x + y*y + z*z - (T)1.0; T e = (T)16.0*std::numeric_limits<T>::epsilon(); return d<=e && d>=-e;}
+    /// 回転に使うクォータニオン．ノルムが 1 なら自分自身，そうでなければ正規化した複製 (ゼロ／非有限は単位回転)．
+    /// 無効な回転 (c<0) は単位回転．信頼度 c は変えない．
+    Quaternion<T> _rotation_quaternion(void) const { Quaternion<T> q = *this; T cc = q.c; if (cc<(T)0.0) q.init(cc); else if (!q._is_unit_norm()) { q.normalize(); q.c = cc;} return q;}
 
     void    set(T S, T X, T Y, T Z, T N=(T)0.0, T C=(T)1.0);
     void    init(T C=(T)1.0)  { s=n=(T)1.0; x=y=z=(T)0.0; c=C;}
 
     Vector<T> getVector() { Vector<T> v(x, y, z, (T)0.0, c); return v;}
     T         getScalar() { return s;}
-    T         getAngle()  { return (T)(2.0*acos(s));}    ///< 0〜2π
-    T         getMathAngle() { T t=(T)(2.0*acos(s)); if(t>(T)PI)t-=(T)PI2; return t;} ///< -π〜π
+    T         getAngle()  { return (T)(2.0*acos(_cos_half_angle()));}    ///< 0〜2π．ノルムが 1 でない場合は正規化した値で計算する
+    T         getMathAngle() { T t=(T)(2.0*acos(_cos_half_angle())); if(t>(T)PI)t-=(T)PI2; return t;} ///< -π〜π
+    /// cos(θ/2)．正規化したクォータニオンの s を，丸め誤差を考慮して [-1, 1] の範囲に制限する
+    T         _cos_half_angle(void) const { Quaternion<T> q = _rotation_quaternion(); T cs = q.s; if (cs>(T)1.0) cs = (T)1.0; else if (cs<-(T)1.0) cs = -(T)1.0; return cs;}
     
     Matrix<T> getRotMatrix();
 
@@ -152,7 +174,7 @@ template <typename T> inline Quaternion<T> operator * (const Quaternion<T> a, co
     Quaternion<T> quat;
     if (a.c<(T)0.0 || b.c<(T)0.0) quat.init(-(T)1.0);
     else  quat.set(a.s*b.s-a.x*b.x-a.y*b.y-a.z*b.z, a.s*b.x+a.x*b.s+a.y*b.z-a.z*b.y, 
-                   a.s*b.y+a.y*b.s+a.z*b.x-a.x*b.z, a.s*b.z+a.z*b.s+a.x*b.y-a.y*b.x, (T)1.0, Min(a.c, b.c)); 
+                   a.s*b.y+a.y*b.s+a.z*b.x-a.x*b.z, a.s*b.z+a.z*b.s+a.x*b.y-a.y*b.x, (T)0.0, Min(a.c, b.c));     // n は計算し直す (以前は常に 1)
     return quat;
 }
 
@@ -163,7 +185,7 @@ template <typename T> inline Quaternion<T> operator * (const Quaternion<T> q, co
     Quaternion<T> quat;
     if (q.c<(T)0.0 || v.c<(T)0.0) quat.init(-(T)1.0);
     else quat.set(-q.x*v.x-q.y*v.y-q.z*v.z, q.s*v.x+q.y*v.z-q.z*v.y, 
-                   q.s*v.y+q.z*v.x-q.x*v.z, q.s*v.z+q.x*v.y-q.y*v.x, v.n, Min(q.c, v.c));
+                   q.s*v.y+q.z*v.x-q.x*v.z, q.s*v.z+q.x*v.y-q.y*v.x, (T)0.0, Min(q.c, (T)v.c));     // n は計算し直す (以前は v.n)
     return quat;
 }
 
@@ -174,7 +196,7 @@ template <typename T> inline Quaternion<T> operator * (const Vector<T> v, const 
     Quaternion<T> quat;
     if (q.c<(T)0.0 || v.c<(T)0.0) quat.init(-(T)1.0);
     else quat.set(-v.x*q.x-v.y*q.y-v.z*q.z, v.x*q.s+v.y*q.z-v.z*q.y, 
-                   v.y*q.s+v.z*q.x-v.x*q.z, v.z*q.s+v.x*q.y-v.y*q.x, (T)v.n, (T)Min(v.c, q.c));
+                   v.y*q.s+v.z*q.x-v.x*q.z, v.z*q.s+v.x*q.y-v.y*q.x, (T)0.0, (T)Min(v.c, q.c));   // n は計算し直す (以前は v.n)
     return quat;
 }
 
@@ -284,20 +306,42 @@ template <typename T> void  Quaternion<T>::set(T S, T X, T Y, T Z, T N, T C)
     c  = C;
 
     if (n<=0.0) {
-        n = (T)sqrt(s*s + x*x + y*y + z*z);
+        n = (T)VectorNorm4(s, x, y, z);
     }
 }
 
 
+/**
+正規化する．ノルムが Zero_Eps 未満の場合，又は有限でない成分がある場合は単位クォータニオン (init()) になる．@n
+0 除算をしない．ノルムが T の正規化数の範囲を外れる有限の入力 (二乗和のオーバーフロー／アンダーフロー) は，
+2のべき乗でスケーリングして正規化する．通常の入力の結果は従来と同じ．@n
+浮動小数点型が対象．整数型でも 0 除算はしない（Zero_Eps が 0 の場合のノルム 0 を含む）が，結果は丸められた値になる．
+*/
 template <typename T> void  Quaternion<T>::normalize() 
 {
     T nrm = (T)sqrt(s*s + x*x + y*y + z*z);
     
-    if (nrm>=Zero_Eps) {
+    // nrm>0 は整数型のため (整数型の min() は負．Zero_Eps が 0 の場合にノルム 0 で割らない)
+    if (std::isfinite((double)nrm) && nrm>(T)0 && nrm>=(std::numeric_limits<T>::min)() && nrm>=Zero_Eps) {
         s  = s/nrm;
         x  = x/nrm;
         y  = y/nrm;
         z  = z/nrm;
+        n  = (T)1.0;
+        return;
+    }
+
+    double mx = Max(Max(Xabs((double)s), Xabs((double)x)), Max(Xabs((double)y), Xabs((double)z)));
+    if (std::isfinite(mx) && mx>0.0 && ScaledNorm4((double)s, (double)x, (double)y, (double)z)>=Zero_Eps) {
+        int ex = 0;
+        std::frexp(mx, &ex);
+        double ss = std::ldexp((double)s, -ex), sx = std::ldexp((double)x, -ex);
+        double sy = std::ldexp((double)y, -ex), sz = std::ldexp((double)z, -ex);
+        double sn = std::sqrt(ss*ss + sx*sx + sy*sy + sz*sz);
+        s  = (T)(ss/sn);
+        x  = (T)(sx/sn);
+        y  = (T)(sy/sn);
+        z  = (T)(sz/sn);
         n  = (T)1.0;
     }
     else {
@@ -309,12 +353,26 @@ template <typename T> void  Quaternion<T>::normalize()
 /**
 回転を定義する
 
+回転軸は正規化して使う（軸の n のキャッシュは信用しない）．@n
+回転軸の長さが 0（正規化できない）の場合，回転角が 0 なら単位回転 (c=1)，0 でなければ回転が定義できないので
+無効な単位クォータニオン (c=-1) になる．回転角が有限でない場合も無効 (c=-1) になる．
+
 @param e 回転角．ラジアン単位．
 @param v 回転軸
 */
 template <typename T> void  Quaternion<T>::setRotation(T e, Vector<T> v)
 {
-    if (v.n!=(T)1.0) v.normalize();
+    if (!std::isfinite((double)e)) {
+        init(-(T)1.0);
+        return;
+    }
+    T vv = v.x*v.x + v.y*v.y + v.z*v.z - (T)1.0, ve = (T)16.0*std::numeric_limits<T>::epsilon();
+    if (v.n!=(T)1.0 || !(vv<=ve && vv>=-ve)) v.normalize();
+    if (v.n<=0.0) {                 // 正規化できない (長さ 0，又は有限でない)
+        if (e==(T)0.0) init();
+        else           init(-(T)1.0);
+        return;
+    }
 
     if (e>(T)PI)       e = e - (T)PI2;
     else if (e<-(T)PI) e = (T)PI2 + e;
@@ -446,48 +504,84 @@ template <typename T> void  Quaternion<T>::setExtEulerZXY(Vector<T> e)
 同じ回転を座標軸の回転として扱うには，共役クォータニオンの getRotMatrix() を呼ぶ．
 
 */
+/// 単位クォータニオン q の回転行列の要素 r[i][j]（i,j は 0〜2）．q の正規化は呼出し側で行う．
+template <typename T> inline void  _QuaternionRotMatrix3(const Quaternion<T>& q, T r[3][3])
+{
+    T s = q.s, x = q.x, y = q.y, z = q.z;
+    r[0][0] = (T)1.0 - (T)2.0*y*y - (T)2.0*z*z;
+    r[0][1] = (T)2.0*x*y - (T)2.0*s*z;
+    r[0][2] = (T)2.0*x*z + (T)2.0*s*y;
+    r[1][0] = (T)2.0*x*y + (T)2.0*s*z;
+    r[1][1] = (T)1.0 - (T)2.0*x*x - (T)2.0*z*z;
+    r[1][2] = (T)2.0*y*z - (T)2.0*s*x;
+    r[2][0] = (T)2.0*x*z - (T)2.0*s*y;
+    r[2][1] = (T)2.0*y*z + (T)2.0*s*x;
+    r[2][2] = (T)1.0 - (T)2.0*x*x - (T)2.0*y*y;
+}
+
+
+/**
+ベクトルを回転させる場合の回転行列を求める．
+同じ回転を座標軸の回転として扱うには，共役クォータニオンの getRotMatrix() を呼ぶ．@n
+n が 1 でない場合（従来の条件），又は実際のノルムが 1 でない場合（n のキャッシュが誤っている場合）は，自分自身を正規化する．
+無効な回転 (c<0) の場合は単位行列を返す（自分自身は変更しない．以前は c を無視して成分の回転行列を返していた）．
+メモリを確保できない場合は空のマトリックスを返す．
+*/
 template <typename T> Matrix<T>  Quaternion<T>::getRotMatrix()
 {
     Matrix<T> mtx(2, 3, 3);    // 2次元マトリックス, 3x3
 
-    if (n!=(T)1.0) normalize();
+    Quaternion<T> q;           // 無効な回転は単位回転
+    if (c>=(T)0.0) {
+        if (n!=(T)1.0 || !_is_unit_norm()) normalize();
+        q = *this;
+    }
+    if (mtx.mx==NULL) return mtx;
 
-    mtx.element(1, 1) = (T)1.0 - (T)2.0*y*y - (T)2.0*z*z;
-    mtx.element(1, 2) = (T)2.0*x*y - (T)2.0*s*z;
-    mtx.element(1, 3) = (T)2.0*x*z + (T)2.0*s*y;
-    mtx.element(2, 1) = (T)2.0*x*y + (T)2.0*s*z;
-    mtx.element(2, 2) = (T)1.0 - (T)2.0*x*x - (T)2.0*z*z;
-    mtx.element(2, 3) = (T)2.0*y*z - (T)2.0*s*x;
-    mtx.element(3, 1) = (T)2.0*x*z - (T)2.0*s*y;
-    mtx.element(3, 2) = (T)2.0*y*z + (T)2.0*s*x;
-    mtx.element(3, 3) = (T)1.0 - (T)2.0*x*x - (T)2.0*y*y;
+    T r[3][3];
+    _QuaternionRotMatrix3(q, r);
+    for (int i=0; i<3; i++) {
+        for (int j=0; j<3; j++) mtx.element(i+1, j+1) = r[i][j];
+    }
 
     return mtx;
 }
 
 
-/// Exec Rotation  qv(~q)
+/// Exec Rotation  qv(~q)．ノルムが 1 でない場合は正規化したクォータニオンで回転する．
+/// 無効な回転 (c<0) の場合は座標を変えない（単位回転）．
+/// 結果の n は計算し直す．c は v と q の小さい方（無効な回転，v.c<0 の場合は負），d は v の値（VectorRotation() と同じ）．
 template <typename T> Vector<T>  Quaternion<T>::execRotation(Vector<T> v)
 {
-    if (c<(T)0.0) return v;
+    double cc = Min(v.c, (double)c);
+    if (c<(T)0.0) return Vector<T>(v.x, v.y, v.z, 0.0, cc, v.d);
 
-    Quaternion<T> inv = ~(*this);
-    Quaternion<T> qut =  (*this)*(v*inv);
+    Vector<T> w = v;
+    if (w.c<0.0) w.c = 1.0;     // 一般の四元数の積は c<0 で無効 (init(-1)) になるので，回転の計算には v.c を使わない
+    Quaternion<T> q   = _rotation_quaternion();
+    Quaternion<T> inv = ~q;
+    Quaternion<T> qut =  q*(w*inv);
     Vector<T> vct = qut.getVector();
+    vct.c = cc;
     vct.d = v.d;
 
     return vct;
 }
 
 
-/// Exec Inv Rotation  (~q)vq
+/// Exec Inv Rotation  (~q)vq．正規化，無効な回転，結果の n, c, d の扱いは execRotation() と同じ．
 template <typename T> Vector<T>  Quaternion<T>::execInvRotation(Vector<T> v)
 {
-    if (c<(T)0.0) return v;
+    double cc = Min(v.c, (double)c);
+    if (c<(T)0.0) return Vector<T>(v.x, v.y, v.z, 0.0, cc, v.d);
 
-    Quaternion<T> inv = ~(*this);
-    Quaternion<T> qut =  inv*(v*(*this));
+    Vector<T> w = v;
+    if (w.c<0.0) w.c = 1.0;
+    Quaternion<T> q   = _rotation_quaternion();
+    Quaternion<T> inv = ~q;
+    Quaternion<T> qut =  inv*(w*q);
     Vector<T> vct = qut.getVector();
+    vct.c = cc;
     vct.d = v.d;
 
     return vct;
@@ -996,8 +1090,22 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerZXY(T m12, T m13, T m
 
 // Rotation Matrix -> ExtEuler
 //
+// mtx は 3x3 以上の 2次元マトリックスで，使う要素が有限でなければならない．そうでない場合（空のマトリックスなど）は
+// 失敗 (c=-1 の零ベクトル) を返し，vct は変更しない．直交性 (det=+1) は検査しない（回転行列でない行列の結果は保証しない）．
+//
+template <typename T> inline bool  _RotMatrixValid3x3(const Matrix<T>& mtx)
+{
+    if (mtx.n!=2 || mtx.sz==NULL || mtx.mx==NULL || mtx.sz[0]<3 || mtx.sz[1]<3) return false;
+    for (int i=0; i<3; i++) {
+        for (int j=0; j<3; j++) if (!std::isfinite((double)mtx.mx[i*mtx.sz[1]+j])) return false;
+    }
+    return true;
+}
+
+
 template <typename T> Vector<T>  RotMatrix2ExtEulerXYZ(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
+    if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
     T m11 = mtx.element(1, 1);
     T m12 = mtx.element(1, 2);
     T m13 = mtx.element(1, 3);
@@ -1012,9 +1120,9 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerXYZ(Matrix<T> mtx, Vector<T>*
 }
 
 
-//template <typename T> Vector<T>  RotMatrix2ExtEulerZYX(Matrix<T> mtx, Vector<T>* vct=NULL)
-template <typename T> Vector<T>  RotMatrix2ExtEulerZYX(Matrix<T> mtx, Vector<T>* vct)
+template <typename T> Vector<T>  RotMatrix2ExtEulerZYX(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
+    if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
     T m11 = mtx.element(1, 1);
     T m12 = mtx.element(1, 2);
     T m13 = mtx.element(1, 3);
@@ -1031,6 +1139,7 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerZYX(Matrix<T> mtx, Vector<T>*
 
 template <typename T> Vector<T>  RotMatrix2ExtEulerXZY(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
+    if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
     T m11 = mtx.element(1, 1);
     T m12 = mtx.element(1, 2);
     T m13 = mtx.element(1, 3);
@@ -1047,6 +1156,7 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerXZY(Matrix<T> mtx, Vector<T>*
 
 template <typename T> Vector<T>  RotMatrix2ExtEulerYZX(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
+    if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
     T m11 = mtx.element(1, 1);
     T m12 = mtx.element(1, 2);
     T m13 = mtx.element(1, 3);
@@ -1063,6 +1173,7 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerYZX(Matrix<T> mtx, Vector<T>*
 
 template <typename T> Vector<T>  RotMatrix2ExtEulerYXZ(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
+    if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
     T m12 = mtx.element(1, 2);
     T m21 = mtx.element(2, 1);
     T m22 = mtx.element(2, 2);
@@ -1079,6 +1190,7 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerYXZ(Matrix<T> mtx, Vector<T>*
 
 template <typename T> Vector<T>  RotMatrix2ExtEulerZXY(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
+    if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
     T m12 = mtx.element(1, 2);
     T m13 = mtx.element(1, 3);
     T m21 = mtx.element(2, 1);
@@ -1166,13 +1278,19 @@ template <typename T> Vector<T>  Quaternion2ExtEulerZXY(Quaternion<T> qut, Vecto
 // 回転行列 (3x3) からクォータニオンを直接求める (Shepperd の方法)．
 // オイラー角を経由すると，ジンバルロック付近 (第2軸が ±90度付近) で行列の丸め誤差 (float 精度の入力など) が
 // atan2 で増幅され，回転が大きくずれる．この方法はどの回転でも誤差を増幅しない．s>=0 の正規化されたクォータニオンを返す．
+// 要素に有限でない値がある場合は，無効な単位クォータニオン (c=-1) を返す．
+// 直交性 (det=+1) は検査しない．回転行列でない行列（スケール，せん断，鏡映を含む）の結果は回転として保証しない．
 //
-template <typename T> Quaternion<T>  RotMatrix2Quaternion(Matrix<T> mtx)
+template <typename T> Quaternion<T>  RotMatrixElements2Quaternion(T m11, T m12, T m13, T m21, T m22, T m23, T m31, T m32, T m33)
 {
     Quaternion<T> qut;
-    T m11 = mtx.element(1, 1), m12 = mtx.element(1, 2), m13 = mtx.element(1, 3);
-    T m21 = mtx.element(2, 1), m22 = mtx.element(2, 2), m23 = mtx.element(2, 3);
-    T m31 = mtx.element(3, 1), m32 = mtx.element(3, 2), m33 = mtx.element(3, 3);
+    T me[9] = { m11, m12, m13, m21, m22, m23, m31, m32, m33 };
+    for (int i=0; i<9; i++) {
+        if (!std::isfinite((double)me[i])) {
+            qut.init(-(T)1.0);
+            return qut;
+        }
+    }
     T tr  = m11 + m22 + m33;
     T s, x, y, z;
     if (tr>=m11 && tr>=m22 && tr>=m33) {
@@ -1207,6 +1325,23 @@ template <typename T> Quaternion<T>  RotMatrix2Quaternion(Matrix<T> mtx)
 }
 
 
+// mtx は 3x3 以上の 2次元マトリックス．そうでない場合（空のマトリックスなど）は無効な単位クォータニオン (c=-1) を返す．
+// 直交性 (回転行列か) は検査しない．直交でない行列（せん断，スケールを含む行列）では，Shepperd の式による近似の回転を
+// 正規化して返す（AffineTrans::computeComponents() のせん断の近似と同じ用途．従来どおり）．純粋な回転行列であることを
+// 確かめる必要がある場合は，呼出し側で直交性と行列式 (+1) を検査すること．
+template <typename T> Quaternion<T>  RotMatrix2Quaternion(Matrix<T> mtx)
+{
+    if (!_RotMatrixValid3x3(mtx)) {
+        Quaternion<T> qut;
+        qut.init(-(T)1.0);
+        return qut;
+    }
+    return RotMatrixElements2Quaternion<T>(mtx.element(1, 1), mtx.element(1, 2), mtx.element(1, 3),
+                                           mtx.element(2, 1), mtx.element(2, 2), mtx.element(2, 3),
+                                           mtx.element(3, 1), mtx.element(3, 2), mtx.element(3, 3));
+}
+
+
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // ベクトルの回転，クォータニオン
@@ -1215,10 +1350,16 @@ template <typename T> Quaternion<T>  RotMatrix2Quaternion(Matrix<T> mtx)
 /**
 ベクトル回転の高速計算
 
+q のノルムが 1 の場合（丸め誤差の範囲）は従来と同じ式で計算する．1 でない場合は正規化した q で計算する
+（以前は |q|^2 倍されていた）．ゼロ／非有限の q は単位回転．q.c<0（無効な回転）の場合も単位回転（座標を変えない）．@n
+結果の n は計算し直す．c は v と q の小さい方（無効な回転では負になる），d は v の値（Quaternion::execRotation() と同じ）．
+
 @sa http://www.euclideanspace.com/maths/algebra/realNormedAlgebra/quaternions/transforms/
 */
 template <typename T> Vector<T>  VectorRotation(Vector<T> v, Quaternion<T> q)
 {
+    q = q._rotation_quaternion();       // 無効な回転 (c<0) は単位回転 (c は保持)
+
     Vector<T> vect;
 
     vect.x = (q.s*q.s + q.x*q.x - q.y*q.y -q.z*q.z)*v.x +
@@ -1233,12 +1374,16 @@ template <typename T> Vector<T>  VectorRotation(Vector<T> v, Quaternion<T> q)
              ((T)2.0*q.y*q.z + (T)2.0*q.s*q.x)*v.y +
              (q.s*q.s - q.x*q.x - q.y*q.y + q.z*q.z)*v.z;
 
+    vect.set(vect.x, vect.y, vect.z, 0.0, Min(v.c, (double)q.c), v.d);
     return vect;
 }
 
 
+/// VectorRotation() の逆回転．正規化，無効な回転，結果の n, c, d の扱いは VectorRotation() と同じ．
 template <typename T> Vector<T>  VectorInvRotation(Vector<T> v, Quaternion<T> q)
 {
+    q = q._rotation_quaternion();
+
     Vector<T> vect;
 
     vect.x = (q.s*q.s + q.x*q.x - q.y*q.y -q.z*q.z)*v.x +
@@ -1253,12 +1398,17 @@ template <typename T> Vector<T>  VectorInvRotation(Vector<T> v, Quaternion<T> q)
              ((T)2.0*q.y*q.z - (T)2.0*q.s*q.x)*v.y +
              (q.s*q.s - q.x*q.x - q.y*q.y + q.z*q.z)*v.z;
 
+    vect.set(vect.x, vect.y, vect.z, 0.0, Min(v.c, (double)q.c), v.d);
     return vect;
 }
 
 
+/// 配列 v[0]〜v[2] を回転する（v を書き換えて返す）．正規化，無効な回転の扱いは VectorRotation(Vector<T>, Quaternion<T>) と同じ．
 template <typename T> T*  VectorRotation(T* v, Quaternion<T> q)
 {
+    if (v==NULL || q.c<(T)0.0) return v;    // 無効な回転は単位回転（座標を変えない）
+    q = q._rotation_quaternion();
+
     T x, y, z;
 
     x = (q.s*q.s + q.x*q.x - q.y*q.y -q.z*q.z)*v[0] +
@@ -1281,8 +1431,12 @@ template <typename T> T*  VectorRotation(T* v, Quaternion<T> q)
 }
 
 
+/// 配列 v[0]〜v[2] を逆回転する（v を書き換えて返す）．
 template <typename T> T*  VectorInvRotation(T* v, Quaternion<T> q)
 {
+    if (v==NULL || q.c<(T)0.0) return v;
+    q = q._rotation_quaternion();
+
     T x, y, z;
 
     x = (q.s*q.s + q.x*q.x - q.y*q.y -q.z*q.z)*v[0] +
@@ -1305,6 +1459,13 @@ template <typename T> T*  VectorInvRotation(T* v, Quaternion<T> q)
 }
 
 
+/**
+ベクトル a を b の方向に回転させるクォータニオン．@n
+a, b のどちらかが零ベクトルの場合は単位回転．@n
+a と b が反平行に近い場合（cos(θ/2) が sqrt(ε) 未満）は 180度回転を返す．回転軸は a×b を使い，a×b から回転軸を決められない場合は
+a に直交する軸（a の成分の絶対値が最小の座標軸と a の外積）を使う（反平行の回転軸は一意ではない）．
+以前は反平行で無効 (c=-1，ゼロクォータニオン) を返し，θ が π と約 2.8e-4 ラジアン以内の場合は a×b の周りの 180度回転にしていた．
+*/
 template <typename T> Quaternion<T>  V2VQuaternion(Vector<T> a, Vector<T> b)
 {
     Quaternion<T> qut((T)1.0, (T)0.0, (T)0.0, (T)0.0, (T)1.0);
@@ -1322,25 +1483,26 @@ template <typename T> Quaternion<T>  V2VQuaternion(Vector<T> a, Vector<T> b)
     if (cs2>(T)0.5) sn = (T)0.0;
     else            sn = (T)sqrt(0.5 - cs2);
 
-    if (Xabs(sn-(T)1.0)<(T)Zero_Eps) {
-        Vector<T> c = a + b;
-        if (c.norm()<(T)1.0) {
-            qut.setRotation(PI,  nr);
-            if (nr.n<Zero_Eps) {
-                qut.s = (T)0.0;
-                qut.n = (T)0.0;
-                qut.c = -(T)1.0;
-            }
-        }
-        else {
-            qut.setRotation((T)0.0, nr);
-        }
-        return qut;
-    }
-
     T cs;
     if (cs2<-(T)0.5) cs = (T)0.0;
     else             cs = (T)sqrt(0.5 + cs2);
+
+    // 反平行に近い場合 (cos(θ/2) が sqrt(ε) 未満，又は a×b から軸を決められない場合) は 180度回転にする．
+    // 以前は sin(θ/2) が 1 と Zero_Eps 以内 (θ が π と約 2.8e-4 以内) で 180度回転にしていたので，その範囲では
+    // 最大で約 2.8e-4 ラジアンの誤差があった．cos(θ/2) が sqrt(ε) 以上なら通常の式の誤差は sqrt(ε) 程度以下．
+    if (cs<(T)std::sqrt(std::numeric_limits<T>::epsilon()) || (nr.n<Zero_Eps && cs2<(T)0.0)) {
+        if (nr.n<Zero_Eps) {        // a×b から軸を決められない: a に直交する軸を選ぶ（一意ではない）
+            T ax = Xabs(a.x), ay = Xabs(a.y), az = Xabs(a.z);
+            Vector<T> e((T)0.0, (T)0.0, (T)0.0);
+            if (ax<=ay && ax<=az) e.x = (T)1.0;
+            else if (ay<=az)      e.y = (T)1.0;
+            else                  e.z = (T)1.0;
+            nr = a^e;
+            nr.normalize();
+        }
+        qut.setRotation((T)PI, nr);
+        return qut;
+    }
 
     //
     if (cs>(T)1.0) qut.set((T)1.0, (T)0.0, (T)0.0, (T)0.0, (T)1.0, -(T)1.0);
@@ -1392,6 +1554,9 @@ Quaternion<T>  SlerpQuaternion(Quaternion<T> qa, Quaternion<T> qb, T t)
 内積が負の場合は，同じ回転を表す -qb を終点に用いる．
 両者がほぼ同じ場合は，線形補間の結果を正規化する．
 
+ノルムが 1 でない入力は正規化して使う（ゼロ／非有限は単位回転）．
+どちらかが無効な回転 (c<0) の場合は，無効 (c=-1) の単位クォータニオンを返す．
+
 @param   qa  始点のクオータニオン
 @param   qb  終点のクオータニオン
 @param   t   パラメータ 0〜1
@@ -1403,8 +1568,14 @@ q(t) = qa*sin((1-t)*th)/sin(th) + qb*sin(t*th)/sin(th)
 */
 template <typename T> Quaternion<T>  SlerpQuaternion(Quaternion<T> qa, Quaternion<T> qb, T t)
 {
-    if (qa.n!=(T)1.0) qa.normalize();
-    if (qb.n!=(T)1.0) qb.normalize();
+    if (qa.c<(T)0.0 || qb.c<(T)0.0) {
+        Quaternion<T> qi;
+        qi.init(-(T)1.0);
+        return qi;
+    }
+    // n が 1 でない場合（従来の条件）と，実際のノルムが 1 でない場合（n のキャッシュが誤っている場合）に正規化する
+    if (qa.n!=(T)1.0 || !qa._is_unit_norm()) qa.normalize();
+    if (qb.n!=(T)1.0 || !qb._is_unit_norm()) qb.normalize();
 
     T dot = qa.x*qb.x + qa.y*qb.y + qa.z*qb.z + qa.s*qb.s;
     if (dot<(T)0.0) {

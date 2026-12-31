@@ -32,6 +32,52 @@ namespace  jbxl {
     - dup(a) は既存の行列を解放せずに a の複製を持つ（*this = p の後に呼ぶ使い方があるため）．
       自分の行列を所有している場合は，先に free() するか，newAffineTrans()，dup(void)，replaceAffineTrans() を使う．
     - operator *，getInverseAffine()，dup(void) が返す AffineTrans の行列は，受け取った側が所有する．
+
+行列と成分（shift, scale, rotate）の同期について
+    - 成分を変更すると _changed_components，行列を直接変更 (setMatrix()，element(i, j, v)) すると _changed_matrix が立つ．
+    - 「最新の行列」(getLatestMatrix()) は，成分の方が新しい場合（_changed_components だけが立っている場合），又は行列が
+      computeMatrix(false) でスケールなしに作られている場合は成分から作った行列，それ以外（両方のフラグが立っている場合を含む）は
+      保持している行列とする．operator *，affineMatrixAfter()，affineMatrixBefore()，execMatrixTrans()，getInverseAffine()，
+      isInvertible() は最新の行列を使う．operator * と getLatestMatrix() は入力の行列や成分を変更しない．
+    - 行列はせん断を含むことができるが，成分（回転・スケール・平行移動）では表せない．computeComponents() はせん断を含む行列では
+      近似の成分を計算する（行列は変更しない）．成分による変換 (execTrans() 等) は近似になるので，行列による変換 (execMatrixTrans()) を使うこと．
+      行列の積 (operator *，affineMatrixAfter/Before()) と逆行列 (getInverseAffine()) は，せん断を含む行列をそのまま正確に扱う．
+      逆行列の計算に成功しても，成分への分解 (computeComponents()) が成功するとは限らない．
+
+行列の契約
+    - 扱う行列はアフィン変換で，第4行は (0, 0, 0, 1) とする．第4行がそれ以外の行列（射影変換）は成分に分解しない（computeComponents() が false）．
+      行列の積と逆行列は 4x4 の行列として計算する．
+
+不正値とメモリ確保の失敗の扱い
+    - 有限でない値は行列の演算でそのまま伝わる（積，execMatrixTrans() の結果）．成分は更新しない（computeComponents() が false で，
+      行列の方が新しい状態 (_changed_matrix) が残る）．getLatestMatrix() は有限でない値があると false を返すので，それで検出できる．
+      getInverseAffine() は失敗 (*ok=false，単位変換)，affineMatrixAfter/Before() は false を返す．
+    - 行列を確保できないために結果が分からない場合は，エラー状態 (is_error() が true) にする．エラー状態の AffineTrans は，
+      getLatestMatrix() と isAffineMatrix() が false，isInvertible() が false，getInverseAffine() が失敗 (*ok=false) になり，
+      operator * と affineMatrixAfter/Before() の結果にも伝わる（成功した単位変換と区別できる）．
+        - operator * は，結果の行列を確保できない場合，又は a, b がエラー状態の場合に，行列の無いエラー状態の単位変換を返す．
+          一部分だけの行列は作らない．
+        - affineMatrixAfter/Before() は，行列を確保できない場合，又は自分か a がエラー状態の場合に，エラー状態にして false を返す．
+        - getInverseAffine() は，自分がエラー状態の場合と，結果の行列を確保できない場合にエラー状態の単位変換を返す．
+        - dup() で行列を複製できなかった場合（複製元が行列を持っている場合）もエラー状態になる．
+        - setMatrix()，element(i, j, v) で，行列が無く，確保もできない場合（設定する要素が失われる）もエラー状態になる (false を返す)．
+          エラー状態では，setMatrix() は何もせずに false を返す．free() 等で解除してから全ての要素を設定し直すこと．
+      エラー状態は init()，reset()，clear()，set()，free() で解除する（成分の setShift() 等，computeMatrix()，setMatrix() では解除しない）．
+      free() の後の行列の無い通常の状態（成分から行列を作る）は，エラー状態ではない．成分が全て分かっているので，computeMatrix() で
+      行列を確保できなくても（行列は無いまま）最新の行列 (getLatestMatrix()) は成分から作れる．個別の要素を失った状態とは区別する．
+    - エラー状態の execMatrixTrans() は，成分から作った行列（多くは単位変換）で変換するので，結果を使う前に is_error() で確認すること．
+    - 行列の積が有限なアフィン行列でも，成分に分解できない（特異，退化）場合がある．その場合，affineMatrixAfter/Before() は false，
+      isAffineMatrix() は true で，行列の方が新しい状態 (is_changed_matrix()) が残る．この状態で computeMatrix() を呼ぶと，
+      古い成分から行列を作り直してしまうので呼ばないこと．
+
+型
+    - 行列の分解 (computeComponents())，逆行列 (getInverseAffine()，isInvertible())，回転の正規化は浮動小数点型 (float，double) を対象とする．
+      整数型では，computeComponents() は常に false（分解しない），逆行列はコンパイルエラー (Matrix4Inverse() の static_assert) になる．
+      整数型の成分による変換 (execInvScale() 等) は，スケールが 0 の場合に 0 除算になるので，呼出し側で確認すること．
+
+回転
+    - 回転の成分 rotate の信頼度 c が負（無効な回転）の場合は，成分からの行列 (computeMatrix()，getLatestMatrix()) でも
+      成分による変換 (execRotation() 等) でも単位回転として扱う（c は保持する）．
 */
 template <typename T=double> class  DllExport AffineTrans
 {
@@ -46,22 +92,24 @@ private:
     bool             _changed_matrix;
     bool             _changed_components;
     bool             _matrix_no_scale;      // matrix は computeMatrix(false) で作られた (スケールを含まない)
+    bool             _error;                // エラー状態 (行列を確保できず，結果が分からない)
 
 public:
     AffineTrans(void) { init();}
     virtual ~AffineTrans(void) {}
 
     /// 単位変換にする (初回の状態設定)．既に持っている行列は解放しない (getMatrix() などで共有されている場合がある)．
-    void   init(void) { initComponents(); matrix = Matrix<T>(2, 4, 4); _changed_matrix = false; computeMatrix();}
+    /// 行列を確保できない場合も全てのフラグを初期化する（以前は _matrix_no_scale が未初期化のまま残り，コピーで不定値を読んでいた）．
+    void   init(void) { initComponents(); matrix = Matrix<T>(2, 4, 4); _changed_matrix = false; _matrix_no_scale = false; _error = false; computeMatrix();}
     void   setup(void){ init();}
     /// 自分が所有している行列を解放してから単位変換にする．行列を他と共有している場合は使わないこと．
     /// free() の後や，コンストラクタの直後でも使える（free() は行列が無ければ何もしない）．
     void   reset(void){ free(); init();}
     void   initComponents(void) { initScale(); initRotation(); initShift();}
 
-    void   set(Vector<T> s, Quaternion<T> q, Vector<T> t) { scale = s; shift = t, rotate = q; computeMatrix();}
-    void   free(void) { initComponents(); matrix.free(); _changed_matrix = false; _changed_components = false; _matrix_no_scale = false;}
-    void   clear(void){ initComponents(); matrix.clear(); _changed_matrix = false; computeMatrix();}
+    void   set(Vector<T> s, Quaternion<T> q, Vector<T> t) { scale = s; shift = t, rotate = q; _error = false; computeMatrix();}
+    void   free(void) { initComponents(); matrix.free(); _changed_matrix = false; _changed_components = false; _matrix_no_scale = false; _error = false;}
+    void   clear(void){ initComponents(); matrix.clear(); _changed_matrix = false; _error = false; computeMatrix();}
     void   dup(AffineTrans a);
     AffineTrans<T>  dup(void);
 
@@ -73,9 +121,15 @@ public:
     bool   is_changed_components(void)  { return _changed_components;}    // true なら computeMatrix() を実行する（推奨）
     bool   need_compute_matrix(void)    { return ( _changed_components && !_changed_matrix);}
     bool   need_compute_components(void){ return (!_changed_components &&  _changed_matrix);}
+    /// エラー状態 (行列を確保できず，結果が分からない) か．
+    bool   is_error(void)               { return _error;}
+    void   _set_error(void)             { _error = true;}
 
     void   computeMatrix(bool with_scale = true);
-    void   computeComponents(void);
+    bool   computeComponents(void);
+    bool   getLatestMatrix(T m[4][4]);
+    void   _components_matrix(T m[4][4], bool with_scale);
+    bool   _valid_matrix(void) { return matrix.n==2 && matrix.r==16 && matrix.sz!=NULL && matrix.mx!=NULL && matrix.sz[0]==4 && matrix.sz[1]==4;}
 
     void   initShift(void) { shift.init(); _changed_components = true;}
     void   initScale(void) { scale.set((T)1.0, (T)1.0, (T)1.0); _changed_components = true;}
@@ -97,9 +151,17 @@ public:
     void   addScale(Vector<T> v) { addScale(v.x, v.y, v.z);}
     void   addRotation(Quaternion<T> q) { rotate = q*rotate; _changed_components = true;}
 
-    void   setMatrix(int i, int j, T v) { matrix.element(i, j) = v; _changed_matrix = true; _matrix_no_scale = false;}
+    // 行列の要素 (i, j は 1〜4) を設定する．設定できた場合は true．
+    // 行列が無い場合 (free() の後，確保失敗) は，先に成分から行列を作る．行列を確保できない場合は，設定する要素が失われるので
+    // エラー状態にして false（以前は何もせずに戻ったので，次の要素の設定が成功すると，欠けた行列が正しいものとして扱われた）．
+    // エラー状態の場合と，添字が範囲外の場合も false で，何も変更しない（範囲外の添字は以前は Matrix の err に書き込んでいた）．
+    bool   setMatrix(int i, int j, T v) {
+               if (_error || i<1 || i>4 || j<1 || j>4) return false;
+               if (!_valid_matrix()) computeMatrix();
+               if (!_valid_matrix()) { _error = true; return false;}
+               matrix.element(i, j) = v; _changed_matrix = true; _matrix_no_scale = false; return true;}
     T      getMatrix(int i, int j) { return matrix.element(i, j);}
-    void   element(int i, int j, T v) { matrix.element(i, j) = v; _changed_matrix = true; _matrix_no_scale = false;}
+    bool   element(int i, int j, T v) { return setMatrix(i, j, v);}
     T      element(int i, int j) { return matrix.element(i, j);}
 
     T      getShiftX(void)   { return shift.x;}
@@ -118,12 +180,14 @@ public:
     Vector<T>       getShift (void)   { return shift;}
     Matrix<T>       getMatrix(void)   { return matrix;}
     Matrix<T>       getRotationMatrix(void);
-    AffineTrans<T>  getInverseAffine(void);
+    AffineTrans<T>  getInverseAffine(bool* ok = NULL);
 
-    // operator * は コンポーネントが計算されていることが条件．
-    // 下記関数は コンポ―テントが計算されていなくても良い．
-    void   affineMatrixAfter (AffineTrans<T> a);  // *this = (*this) * a を Matrix のままで計算する．
-    void   affineMatrixBefore(AffineTrans<T> a);  // *this = a * (*this) を Matrix のままで計算する．
+    // operator * と下記関数は，最新の行列（getLatestMatrix()）の積を計算する．
+    // 下記関数は，行列と成分を更新できた場合に true．行列を確保できない場合，自分か a がエラー状態の場合 (エラー状態にする)，
+    // 結果の行列から成分を計算できない場合（有限でない，特異，射影．行列は更新して _changed_matrix が残る）は false．
+    // 失敗の種類は is_error() と isAffineMatrix() で区別できる．
+    bool   affineMatrixAfter (AffineTrans<T> a);  // *this = (*this) * a を Matrix のままで計算する．
+    bool   affineMatrixBefore(AffineTrans<T> a);  // *this = a * (*this) を Matrix のままで計算する．
 
     bool   isSetComponents(void) { if(isSetShift() || isSetScale() || isSetRotation()) return true; else return false;}
     bool   isSetShift(void){ return (shift !=Vector<T>());}
@@ -131,8 +195,12 @@ public:
     bool   isSetRotation(void) { return (rotate!=Quaternion<T>());}
     /// スケールの成分が全て正 (JBXL_EPS 以上) か．鏡映 (負のスケール) は false になる．逆変換できるかの判定には isInvertible() を使う．
     bool   isNormal(void){ if(scale.x>=JBXL_EPS && scale.y>=JBXL_EPS && scale.z>=JBXL_EPS) return true; else return false;}
-    /// スケールの成分の絶対値が全て JBXL_EPS 以上で有限か (成分から逆変換を計算できるか)．負のスケール (鏡映) も逆変換できる．
-    bool   isInvertible(void){ return _invertible_scale(scale.x) && _invertible_scale(scale.y) && _invertible_scale(scale.z);}
+    /// 最新の行列 (getLatestMatrix()) が有限で，逆行列を計算できるか (Matrix4Inverse())．負のスケール (鏡映) も逆変換できる．
+    /// 以前はスケールの成分だけで判定していたので，各列の長さが 0 でない特異な行列 (せん断) でも true になっていた．
+    bool   isInvertible(void){ T m[4][4], inv[4][4]; if (!getLatestMatrix(m)) return false; return Matrix4Inverse(m, inv);}
+    /// 最新の行列 (getLatestMatrix()) が有限で，第4行が (0, 0, 0, 1) のアフィン行列か．エラー状態なら false．
+    /// 成分に分解できるか（特異でないか）は問わない．
+    bool   isAffineMatrix(void){ T m[4][4]; if (!getLatestMatrix(m)) return false; return m[3][0]==(T)0.0 && m[3][1]==(T)0.0 && m[3][2]==(T)0.0 && m[3][3]==(T)1.0;}
     static bool _invertible_scale(T s) { T a = (s<(T)0.0) ? -s : s; return a>=(T)JBXL_EPS && a-a==(T)0.0;}  // a-a は NaN/Inf では 0 にならない
 
     Vector<T> execMatrixTrans(Vector<T> v);
@@ -191,20 +259,32 @@ template <typename T> inline void  replaceAffineTrans(AffineTrans<T>*& dst, Affi
 /**
 変換の合成：A*B => Bの変換 -> Aの変換
 
+a, b の最新の行列 (getLatestMatrix()) の積を返す．a, b（と行列を共有している元のオブジェクト）は変更しない．@n
+以前は a, b（浅いコピー）に computeMatrix() を呼んでいたので，元のオブジェクトの行列が成分から作り直した行列で
+上書きされ，せん断を含む行列（非等方スケールと回転の合成など）が失われていた．@n
+結果の成分は computeComponents() で計算する（せん断を含む場合は近似）．@n
+a, b に有限でない値がある場合は，積の行列にそのまま伝わり，成分は計算しない（結果の getLatestMatrix() が false になる）．@n
+結果の行列を確保できない場合，及び a, b がエラー状態の場合は，行列の無いエラー状態 (is_error()) の単位変換を返す
+（一部分だけの行列を作らない．成功した単位変換と区別できる）．
 */
 template <typename T> inline AffineTrans<T> operator * (AffineTrans<T> a, AffineTrans<T> b)
 { 
-    a.computeMatrix();
-    b.computeMatrix();
+    T ma[4][4], mb[4][4], mc[4][4];
+    a.getLatestMatrix(ma);
+    b.getLatestMatrix(mb);
+    Matrix4Multiply(ma, mb, mc);        // 以前と同じ順序で積和を計算する
 
     AffineTrans<T> affine;
+    if (!affine._valid_matrix()) affine.computeMatrix();    // コンストラクタで確保できなかった場合は，もう一度だけ確保を試す
+    if (!affine._valid_matrix() || a.is_error() || b.is_error()) {  // メモリ不足，又はエラー状態の入力: 行列の無いエラー状態の単位変換
+        affine.free();
+        affine._set_error();
+        return affine;
+    }
+
     for (int i=1; i<=4; i++) {
         for (int j=1; j<=4; j++) {
-            T sum = (T)0.0;
-            for (int k=1; k<=4; k++) {
-                sum += a.element(i, k) * b.element(k, j);
-            }
-            affine.element(i, j, sum);
+            affine.element(i, j, mc[i-1][j-1]);
         }
     }
     affine.computeComponents();
@@ -225,6 +305,7 @@ template <typename T> void  AffineTrans<T>::dup(AffineTrans<T> a)
 {
     *this = a;
     matrix.dup(a.matrix);
+    if (a._valid_matrix() && !_valid_matrix()) _error = true;     // 行列を複製できなかった
 
     return;
 }
@@ -247,8 +328,9 @@ template <typename T> Matrix<T>  AffineTrans<T>::getRotationMatrix(void)
 {
     Matrix<T> mt;
 
-    if (matrix.element(4, 4)==(T)1.0) {
+    if (_valid_matrix() && matrix.element(4, 4)==(T)1.0) {
         mt.init(2, 3, 3);
+        if (mt.mx==NULL) return mt;     // メモリ不足: 空のマトリックス
         for (int j=1; j<=3; j++) { 
             for (int i=1; i<=3; i++) { 
                 mt.element(i, j) = matrix.element(i, j);
@@ -263,58 +345,51 @@ template <typename T> Matrix<T>  AffineTrans<T>::getRotationMatrix(void)
 }
 
 
-// 各コンポーテントの成分から，逆変換を定義する．
-// 逆変換できない場合 (スケールの絶対値が JBXL_EPS 未満，非有限値) は単位変換を返す．
-// 行列とコンポーネントのうち新しい方に合わせてから判定する（以前は古いコンポーネントで判定し，負のスケールも逆変換しなかった）．
-//   - コンポーネントの方が新しい場合，または行列がスケール無しで作られている場合は，先に行列を計算し直す (execMatrixTrans() と同じ条件)．
-//   - その後，行列からコンポーネントを計算し直す (従来どおり)．行列の列の長さが JBXL_EPS 未満の場合は computeComponents() が
-//     コンポーネントを更新しないので，行列の列の長さも検査する．
-// 行列がせん断を含む場合は，回転とスケールに分解できないので正確な逆変換にならない（従来からの制約）．
-// 逆変換の行列は S^-1 R^-1 T^-1 で正確だが，等方でないスケールと軸に沿わない回転の場合は T*R*S の形で表せないので，
-// 返した AffineTrans の成分による変換 (execTrans() 等) は不正確になる．行列による変換 (execMatrixTrans()) を使うこと（従来からの制約）．
-template <typename T> AffineTrans<T>  AffineTrans<T>::getInverseAffine(void)
+// 逆変換を返す．最新の行列 (getLatestMatrix()) の逆行列を，部分ピボット選択付きの Gauss-Jordan 法 (Matrix4Inverse()) で正確に計算する．
+// 逆変換できない場合 (特異 (ピボットの絶対値が JBXL_EPS 未満)，又は有限でない) は単位変換を返す（従来どおり）．
+// ok が NULL でなければ，成功の場合は *ok=true，逆変換できない場合は *ok=false にする．
+//   - 従来どおり，先に自分自身の行列と成分を同期する（成分の方が新しい場合，又は行列がスケール無しで作られている場合は computeMatrix(true)，
+//     その後 computeComponents()）．
+//   - 以前は成分 (S^-1 R^-1 T^-1) から逆行列を作っていたので，せん断を含む行列では不正確になり，各列の長さが 0 でない特異な行列でも
+//     逆行列でない行列を返していた．
+//   - 返す AffineTrans の成分は逆行列から computeComponents() で計算する．逆変換が回転・スケール・平行移動に分解できない場合
+//     （等方でないスケールと軸に沿わない回転，せん断）は成分による変換 (execTrans() 等) は近似になるので，行列による変換
+//     (execMatrixTrans()) を使うこと．
+//   - *ok が true でも，成分への分解に成功したとは限らない（第4行が (0, 0, 0, 1) でない場合など）．分解できなかった場合は，返す AffineTrans の
+//     is_changed_matrix() が true（行列の方が新しい）になる．
+//   - 自分がエラー状態の場合と，結果の行列を確保できない場合は，エラー状態 (is_error()) の単位変換を返す (*ok=false)．
+template <typename T> AffineTrans<T>  AffineTrans<T>::getInverseAffine(bool* ok)
 {
+    if (ok!=NULL) *ok = false;
+
     AffineTrans<T> affine;
+    if (_error) {                       // エラー状態: 結果も分からない
+        affine.free();
+        affine._set_error();
+        return affine;
+    }
     if (need_compute_matrix() || (_matrix_no_scale && !_changed_matrix)) computeMatrix(true);
     computeComponents();
-    for (int j=1; j<=3; j++) {
-        T cl = (T)0.0;
-        for (int i=1; i<=3; i++) cl += matrix.element(i, j)*matrix.element(i, j);
-        if (!(cl>=(T)(JBXL_EPS*JBXL_EPS)) || cl-cl!=(T)0.0) return affine;
+
+    T m[4][4], inv[4][4];
+    if (!getLatestMatrix(m)) return affine;
+    if (!Matrix4Inverse(m, inv)) return affine;
+    if (!affine._valid_matrix()) affine.computeMatrix();    // コンストラクタで確保できなかった場合は，もう一度だけ確保を試す
+    if (!affine._valid_matrix()) {      // メモリ不足
+        affine.free();
+        affine._set_error();
+        return affine;
     }
-    if (!isInvertible()) return affine;
 
-    Matrix<T> rsz(2, 3, 3);
-    rsz.element(1, 1) = (T)1.0/scale.x;
-    rsz.element(2, 2) = (T)1.0/scale.y;
-    rsz.element(3, 3) = (T)1.0/scale.z;
-
-    Matrix<T> rot = (~rotate).getRotMatrix();      // 一時的な回転行列．使用後に解放する
-    Matrix<T> rmt = rsz*rot;
-    rot.free();
-
-    affine.matrix.element(4, 4) = (T)1.0;
-    for (int j=1; j<=3; j++) { 
-        for (int i=1; i<=3; i++) { 
-            affine.matrix.element(i, j) = rmt.element(i, j);
-        }
+    for (int i=1; i<=4; i++) {
+        for (int j=1; j<=4; j++) affine.matrix.element(i, j) = inv[i-1][j-1];
     }
-    rsz.free();
-    rmt.free();
+    affine._changed_matrix     = true;
+    affine._changed_components = false;
+    affine._matrix_no_scale    = false;
+    affine.computeComponents();     // 計算できない場合は _changed_matrix が立ったまま (行列の方が新しい)
 
-    Matrix<T> rst(2, 4, 4);
-    rst.element(1, 1) = rst.element(2,2) = rst.element(3,3) = rst.element(4,4) = (T)1.0;
-    rst.element(1, 4) = -shift.x;
-    rst.element(2, 4) = -shift.y;
-    rst.element(3, 4) = -shift.z;
-
-    Matrix<T> mtx = affine.matrix*rst;
-    affine.matrix.free();                           // affine はこの関数内で作ったもので，行列を共有していない
-    affine.matrix = mtx;
-    affine.computeComponents();
-
-    rst.free();
-
+    if (ok!=NULL) *ok = true;
     return affine;
 }
 
@@ -322,97 +397,156 @@ template <typename T> AffineTrans<T>  AffineTrans<T>::getInverseAffine(void)
 /**
 template <typename T> void  AffineTrans<T>::affineMatrixAfter(AffineTrans<T> a)
 
-*this = (*this) * a を Matrix のままで計算する．
+*this = (*this) * a を Matrix のままで計算する．@n
+自分と a の最新の行列 (getLatestMatrix()) を使う（以前は保持している行列をそのまま使ったので，setShift() 等の直後
+(computeMatrix() の前) では成分の変更が失われていた）．a は変更しない．結果の行列から成分を計算する．@n
+行列と成分を更新できた場合は true．行列を確保できない場合，及び自分か a がエラー状態の場合は，エラー状態 (is_error()) にして false．
+結果の行列から成分を計算できない場合（有限でない値，特異，第4行が (0, 0, 0, 1) でない）は，行列だけを更新して false
+（行列の方が新しい状態 (_changed_matrix) が残る）．失敗の種類は is_error() と isAffineMatrix() で区別できる．
+false の場合に computeMatrix() を呼ぶと古い成分から行列を作り直すので，呼ばないこと．
 */
-template <typename T> void  AffineTrans<T>::affineMatrixAfter(AffineTrans<T> a)
+template <typename T> bool  AffineTrans<T>::affineMatrixAfter(AffineTrans<T> a)
 {
-    AffineTrans<T> affine;
-    for (int i=1; i<=4; i++) {
-        for (int j=1; j<=4; j++) {
-            T sum = (T)0;
-            for (int k=1; k<=4; k++) {
-                sum += matrix.element(i, k) * a.element(k, j);
-            }
-            affine.element(i, j, sum);
+    if (_error || a.is_error()) {       // エラー状態が伝わる
+        _error = true;
+        return false;
+    }
+    T m1[4][4], m2[4][4], mc[4][4];
+    getLatestMatrix(m1);
+    a.getLatestMatrix(m2);
+    Matrix4Multiply(m1, m2, mc);
+    if (!_valid_matrix()) {             // 行列が無い (free() の後，確保失敗)
+        Matrix<T> mt(2, 4, 4);
+        if (mt.mx==NULL) {              // メモリ不足: 結果が分からないのでエラー状態にする
+            _error = true;
+            return false;
         }
+        matrix = mt;
     }
     for (int i=1; i<=4; i++) {
         for (int j=1; j<=4; j++) {
-            matrix.element(i, j) = affine.element(i, j);
+            matrix.element(i, j) = mc[i-1][j-1];
         }
     }
-    affine.free();
-    computeComponents();
-    return;
+    _changed_matrix     = true;         // 成分の変更は行列に取り込んだ
+    _changed_components = false;
+    _matrix_no_scale    = false;
+    return computeComponents();         // false なら行列の方が新しい状態 (_changed_matrix) が残る
 }
 
 
 /**
 template <typename T> void  AffineTrans<T>::affineMatrixBefore(AffineTrans<T> a)
 
-*this = a * (*this) を Matrix のままで計算する．
+*this = a * (*this) を Matrix のままで計算する．最新の行列の扱い，戻り値は affineMatrixAfter() と同じ．
 */
-template <typename T> void  AffineTrans<T>::affineMatrixBefore(AffineTrans<T> a)
+template <typename T> bool  AffineTrans<T>::affineMatrixBefore(AffineTrans<T> a)
 {
-    AffineTrans<T> affine;
-    for (int i=1; i<=4; i++) {
-        for (int j=1; j<=4; j++) {
-            T sum = (T)0;
-            for (int k=1; k<=4; k++) {
-                sum += a.element(i, k) * matrix.element(k, j);
-            }
-            affine.element(i, j, sum);
+    if (_error || a.is_error()) {
+        _error = true;
+        return false;
+    }
+    T m1[4][4], m2[4][4], mc[4][4];
+    a.getLatestMatrix(m1);
+    getLatestMatrix(m2);
+    Matrix4Multiply(m1, m2, mc);
+    if (!_valid_matrix()) {
+        Matrix<T> mt(2, 4, 4);
+        if (mt.mx==NULL) {
+            _error = true;
+            return false;
         }
+        matrix = mt;
     }
     for (int i=1; i<=4; i++) {
         for (int j=1; j<=4; j++) {
-            matrix.element(i, j) = affine.element(i, j);
+            matrix.element(i, j) = mc[i-1][j-1];
         }
     }
-    affine.free();
-    computeComponents();
-    return;
+    _changed_matrix     = true;
+    _changed_components = false;
+    _matrix_no_scale    = false;
+    return computeComponents();
 }
 
 
-// 各コンポーネントから，変換行列を計算する．
+// 各コンポーネントから，行列の要素 m[4][4] を計算する（行列，成分，フラグは変更しない）．
+// computeMatrix() と同じ計算（回転のクォータニオンは getRotMatrix() と同じ条件で正規化した複製を使う）．
+// 無効な回転 (rotate.c<0) は単位回転とする (getRotMatrix()，VectorRotation() と同じ)．
+template <typename T> void  AffineTrans<T>::_components_matrix(T m[4][4], bool with_scale)
+{
+    Quaternion<T> q = rotate;
+    if (q.c<(T)0.0) q.init(q.c);
+    else if (q.n!=(T)1.0 || !q._is_unit_norm()) q.normalize();
+    T r[3][3], sc[3][3];
+    _QuaternionRotMatrix3(q, r);
+    for (int i=0; i<3; i++) for (int j=0; j<3; j++) sc[i][j] = (T)0.0;
+    if (with_scale) {
+        sc[0][0] = scale.x;
+        sc[1][1] = scale.y;
+        sc[2][2] = scale.z;
+    }
+    else {
+        sc[0][0] = sc[1][1] = sc[2][2] = (T)1.0;
+    }
+    for (int i=0; i<3; i++) {
+        for (int j=0; j<3; j++) {
+            T st = (T)0;
+            for (int k=0; k<3; k++) st = st + r[i][k]*sc[k][j];       // Matrix の operator * と同じ順序で計算する
+            m[i][j] = st;
+        }
+    }
+    m[0][3] = shift.x;
+    m[1][3] = shift.y;
+    m[2][3] = shift.z;
+    m[3][0] = m[3][1] = m[3][2] = (T)0.0;
+    m[3][3] = (T)1.0;
+}
+
+
+// 最新の行列を m[4][4] に返す．自分自身（行列，成分，フラグ）は変更しない．
+// 成分の方が新しい場合（_changed_components だけが立っている場合），行列がスケールなし (computeMatrix(false)) で作られている場合，
+// 行列が無い場合 (free() の後，確保失敗) は成分から作った行列．それ以外は保持している行列．
+// 全ての要素が有限なら true．エラー状態 (is_error()) の場合は，成分から作った行列を返して false．
+template <typename T> bool  AffineTrans<T>::getLatestMatrix(T m[4][4])
+{
+    if (_error) {
+        _components_matrix(m, true);
+        return false;
+    }
+    if (!_valid_matrix() || (_changed_components && !_changed_matrix) || (_matrix_no_scale && !_changed_matrix)) {
+        _components_matrix(m, true);
+    }
+    else {
+        for (int i=0; i<4; i++) {
+            for (int j=0; j<4; j++) m[i][j] = matrix.element(i+1, j+1);
+        }
+    }
+    return Matrix4Finite(m);
+}
+
+
+// 各コンポーネントから，変換行列を計算する．回転のクォータニオンは getRotMatrix() と同じ条件で正規化する（従来どおり）．
+// 無効な回転 (rotate.c<0) は正規化せずに (c を保持して) 単位回転とする．
+// 行列が無い場合 (free() の後，確保失敗) は確保する．確保できない場合は何もしない．
 template <typename T> void   AffineTrans<T>::computeMatrix(bool with_scale)
 {
     if (_changed_matrix) {
         PRINT_MESG("AffineTrans<T>::computeMatrix: ERROR: may destroy Matrix!\n");
     }
 
-    Matrix<T> sz(2, 3, 3);
-    if (with_scale) {
-        sz.element(1, 1) = scale.x;
-        sz.element(2, 2) = scale.y;
-        sz.element(3, 3) = scale.z;
+    if (rotate.c>=(T)0.0 && (rotate.n!=(T)1.0 || !rotate._is_unit_norm())) rotate.normalize();
+    if (!_valid_matrix()) {     // 行列が無いので，共有もしていない
+        Matrix<T> mt(2, 4, 4);
+        if (mt.mx==NULL) return;
+        matrix = mt;
     }
-    else {
-        sz.element(1, 1) = (T)1.0;
-        sz.element(2, 2) = (T)1.0;
-        sz.element(3, 3) = (T)1.0;
-    }
-    
-    matrix.clear();
-    Matrix<T> rotation = rotate.getRotMatrix();
-    Matrix<T> mt = rotation*sz;
-    rotation.free();
-    for (int j=1; j<=3; j++) { 
-        for (int i=1; i<=3; i++) { 
-            matrix.element(i, j) = mt.element(i, j);
-        }
-    }
-    sz.free();
-    mt.free();
 
-    matrix.element(1, 4) = shift.x;
-    matrix.element(2, 4) = shift.y;
-    matrix.element(3, 4) = shift.z;
-    matrix.element(4, 4) = (T)1.0;
-    matrix.element(4, 1) = (T)0.0;
-    matrix.element(4, 2) = (T)0.0;
-    matrix.element(4, 3) = (T)0.0;
+    T m[4][4];
+    _components_matrix(m, with_scale);
+    for (int i=1; i<=4; i++) {
+        for (int j=1; j<=4; j++) matrix.element(i, j) = m[i-1][j-1];
+    }
 
     _changed_matrix     = false;
     _changed_components = false;
@@ -422,74 +556,93 @@ template <typename T> void   AffineTrans<T>::computeMatrix(bool with_scale)
 
 
 // 変換行列から，各コンポーネントを再計算する．
-template <typename T> void   AffineTrans<T>::computeComponents(void)
+// 計算できた場合は true．次の場合は false で，成分 (scale, rotate, shift) とフラグは変更しない．
+//   - 整数型（分解は浮動小数点型が対象．以前は (T)JBXL_EPS が 0 になり，長さ 0 の列で 0 除算になった）．
+//   - エラー状態 (is_error())．
+//   - 行列が無い，又は 4x4 の要素に有限でない値がある．
+//   - 第4行が (0, 0, 0, 1) でない（射影変換はアフィン変換として分解しない．以前は m44 が 1 でない場合に現在の回転を使って分解していた）．
+//   - 線形部分（左上の 3x3）の列の長さが JBXL_EPS 未満，又は double の範囲を越える（退化）．
+//   - 列を正規化した行列の行列式の絶対値が JBXL_EPS 未満（列がほぼ同じ平面にある．特異，又は特異に近い）．
+// 列の長さは二乗和のオーバーフロー／アンダーフローを避けて計算する (VectorNorm3())．
+// せん断を含む行列（直交行列とスケールに分解できない行列）では近似の成分になる（true を返す）．
+template <typename T> bool   AffineTrans<T>::computeComponents(void)
 {
     if (_changed_components) {
         PRINT_MESG("AffineTrans<T>::computeComponents: ERROR: may destroy Components!\n");
     }
+    if (std::numeric_limits<T>::is_integer) return false;
+    if (_error || !_valid_matrix()) return false;
 
-    T sx, sy, sz; 
-    sx = sy = sz = (T)0.0;
-    for (int i=1; i<=3; i++) {
-        sx += matrix.element(i, 1)*matrix.element(i, 1);
-        sy += matrix.element(i, 2)*matrix.element(i, 2);
-        sz += matrix.element(i, 3)*matrix.element(i, 3);
+    T m[4][4];
+    for (int i=0; i<4; i++) {
+        for (int j=0; j<4; j++) m[i][j] = matrix.element(i+1, j+1);
     }
-    sx = (T)sqrt(sx); 
-    sy = (T)sqrt(sy); 
-    sz = (T)sqrt(sz); 
-    if (sx<JBXL_EPS || sy<JBXL_EPS || sz<JBXL_EPS) return;
-    // 線形部分の行列式が負（鏡映）の場合は，x のスケールを負にする．残りが回転行列になり，computeMatrix() で元の行列に戻る
-    // （以前は鏡映が失われていた）．行列式が正の場合は変わらない
-    T det = matrix.element(1,1)*(matrix.element(2,2)*matrix.element(3,3) - matrix.element(2,3)*matrix.element(3,2))
-          - matrix.element(1,2)*(matrix.element(2,1)*matrix.element(3,3) - matrix.element(2,3)*matrix.element(3,1))
-          + matrix.element(1,3)*(matrix.element(2,1)*matrix.element(3,2) - matrix.element(2,2)*matrix.element(3,1));
+    if (!Matrix4Finite(m)) return false;
+    if (m[3][0]!=(T)0.0 || m[3][1]!=(T)0.0 || m[3][2]!=(T)0.0 || m[3][3]!=(T)1.0) return false;
+
+    // 列の長さ（スケール）．通常の値では従来と同じ sqrt(二乗和)
+    T sx = (T)VectorNorm3(m[0][0], m[1][0], m[2][0]);
+    T sy = (T)VectorNorm3(m[0][1], m[1][1], m[2][1]);
+    T sz = (T)VectorNorm3(m[0][2], m[1][2], m[2][2]);
+    if (!(sx>=(T)JBXL_EPS && sy>=(T)JBXL_EPS && sz>=(T)JBXL_EPS)) return false;
+    if (!std::isfinite((double)sx) || !std::isfinite((double)sy) || !std::isfinite((double)sz)) return false;
+
+    // 正規化した列の行列式．負なら鏡映，絶対値が JBXL_EPS 未満なら特異（に近い）
+    T c[3][3];
+    for (int i=0; i<3; i++) {
+        c[i][0] = m[i][0]/sx;
+        c[i][1] = m[i][1]/sy;
+        c[i][2] = m[i][2]/sz;
+    }
+    T det = c[0][0]*(c[1][1]*c[2][2] - c[1][2]*c[2][1])
+          - c[0][1]*(c[1][0]*c[2][2] - c[1][2]*c[2][0])
+          + c[0][2]*(c[1][0]*c[2][1] - c[1][1]*c[2][0]);
+    if (!(std::fabs(det)>=(T)JBXL_EPS)) return false;
+    // 線形部分の行列式が負（鏡映）の場合は，x のスケールを負にする．残りが回転行列になり，computeMatrix() で元の行列に戻る．
     if (det<(T)0.0) sx = -sx;
-    scale.set(sx, sy, sz);
 
-    //
-    Matrix<T> mt = getRotationMatrix();
-
-    for (int i=1; i<=3; i++) {
-        mt.element(i, 1) /= sx;
-        mt.element(i, 2) /= sy;
-        mt.element(i, 3) /= sz;
+    T r[3][3];
+    for (int i=0; i<3; i++) {
+        r[i][0] = m[i][0]/sx;
+        r[i][1] = m[i][1]/sy;
+        r[i][2] = m[i][2]/sz;
     }
-    rotate = RotMatrix2Quaternion<T>(mt);    
-    mt.free();
-    //
-    shift.set(matrix.element(1,4), matrix.element(2,4), matrix.element(3,4));
+    Quaternion<T> rot = RotMatrixElements2Quaternion<T>(r[0][0], r[0][1], r[0][2], r[1][0], r[1][1], r[1][2], r[2][0], r[2][1], r[2][2]);
+    if (rot.c<(T)0.0) return false;
+
+    // 検証に成功したので確定する
+    scale.set(sx, sy, sz);
+    rotate = rot;
+    shift.set(m[0][3], m[1][3], m[2][3]);
 
     _changed_matrix     = false;
     _changed_components = false;
     _matrix_no_scale    = false;
-    return;
+    return true;
 }
 
 
-// 変換行列を用いて，ベクトルを変換する．
+// 変換行列を用いて，ベクトルを変換する．ヒープを使わない．
+// 結果の n は計算し直す．c と d は v の値を引き継ぐ（Matrix * Vector と同じ）．
+// 行列に有限でない値がある場合は，結果も有限でない値になる（従来どおり．getLatestMatrix() の false で検出できる）．
 template <typename T> Vector<T>  AffineTrans<T>::execMatrixTrans(Vector<T> v)
 {
     // コンポーネントが変更されている場合と，行列がスケールなし (computeMatrix(false)) で作られている場合は，
     // スケールを含めて計算し直す．行列を直接設定した場合 (_changed_matrix) はその行列を使う．
     if (need_compute_matrix() || (_matrix_no_scale && !_changed_matrix)) computeMatrix(true);
 
-    Matrix<T> mv(1, 4);
-    mv.mx[0] = v.x;
-    mv.mx[1] = v.y;
-    mv.mx[2] = v.z;
-    mv.mx[3] = (T)1.0;
+    T m[4][4];
+    getLatestMatrix(m);         // computeMatrix() で行列を確保できなかった場合は成分から作った行列
 
-    Matrix<T> mt = matrix * mv;
-    Vector<T> vct;
-    vct.x = mt.mx[0];
-    vct.y = mt.mx[1];
-    vct.z = mt.mx[2];
+    T vv[4] = { v.x, v.y, v.z, (T)1.0 };
+    T rv[3];
+    for (int i=0; i<3; i++) {
+        T st = (T)0;
+        for (int k=0; k<4; k++) st = st + m[i][k]*vv[k];         // Matrix の operator * と同じ順序で計算する
+        rv[i] = st;
+    }
 
-    mt.free();
-    mv.free();
-    
-    return vct;
+    return Vector<T>(rv[0], rv[1], rv[2], 0.0, v.c, v.d);
 }
 
 
