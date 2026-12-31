@@ -23,7 +23,7 @@ AM_CXXFLAGS = $(AM_CFLAGS)
 
 lib_LIBRARIES = libgraphpp.a 
 
-libbasicpp_a_SOURCES = $(CSRC) $(SRC)
+libgraphpp_a_SOURCES = $(CSRC) $(SRC)
 
 
 
