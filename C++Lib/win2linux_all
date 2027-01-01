@@ -34,6 +34,9 @@ BASICLIB_LIB_H=`(cd $LINUX_TOP && ls BasicLib/Lib/*.h)`
 EXTENDLIB_XLIB_C=`(cd $LINUX_TOP && ls ExtendLib/xLib/*.c)`
 EXTENDLIB_XLIB_H=`(cd $LINUX_TOP && ls ExtendLib/xLib/*.h)`
 
+GRAPHLIB_GLIB_C=`(cd $LINUX_TOP && ls GraphLib/gLib/*.c)`
+GRAPHLIB_GLIB_H=`(cd $LINUX_TOP && ls GraphLib/gLib/*.h)`
+
 
 copy2linux()
 {
@@ -84,12 +87,12 @@ diffwin_all()
         diffwin $LN
     done
 
-    for LN in $BASICLIB_LIB_H $EXTENDLIB_XLIB_H ; do
+    for LN in $BASICLIB_LIB_H $EXTENDLIB_XLIB_H $GRAPHLIB_GLIB_H ; do
         #echo $LN
         diffwin $LN
     done
 
-    for LN in $BASICLIB_LIB_C $EXTENDLIB_XLIB_C ; do
+    for LN in $BASICLIB_LIB_C $EXTENDLIB_XLIB_C $GRAPHLIB_GLIB_C ; do
         diffwin_c $LN
     done
 }
