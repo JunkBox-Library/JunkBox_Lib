@@ -25,7 +25,7 @@ namespace jbxl {
 #define  OBJDATATOOL_STR_MTLFL      "MTL File"
 #define  OBJDATATOOL_STR_TOOL       "Created by CBJDataTool in the JunkBox_Lib++ (https://github.com/JunkBox-Library)"
 #define  OBJDATATOOL_STR_AUTHOR     "JBXL OBJ Data Tool Library (C) 2026 by Fumi.Iseki"
-#define  OBJDATATOOL_STR_VER        "version 1.2.0, 29 Dec. 2026"
+#define  OBJDATATOOL_STR_VER        "version 1.3.0, 1 Jan. 2027"
 
 #define  OBJDATATOOL_MAX_FACET      500     ///< Max Facets number per File
 

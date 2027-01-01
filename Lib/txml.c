@@ -1,9 +1,9 @@
 ﻿/**
 @brief   Tiny XML ライブラリ 
 @file    txml.c
-@version 1.0
+@version 1.1
 @author  Fumi.Iseki (C)
-@date    2009/02/10
+@date    2027/01/01
 
 @par タイトル
 サブセット版 整形式XML 簡易パーサ
@@ -24,6 +24,11 @@
 
 #include "txml.h"
 #include "jbxl_state.h"
+
+
+static tXML*  _get_xml_content_st(tXML* pp, tXML* pt, int* err);
+static tList* _find_match_xml_endlist_rcsv_st(tXML* pp, tXML* pt, tXML* te, int* err);
+static tXML*  _xml_parse_pattern(const char* str);
 
 
 
@@ -1527,7 +1532,7 @@ int  add_xml_content_area(tXML* xml, int len)
     }
     free(area);
 
-    return TRUE;
+    return (pp!=NULL) ? TRUE : FALSE;     // コンテントノードを追加できなかった場合は失敗 (以前は TRUE を返していた)
 }
 
 
@@ -1656,36 +1661,39 @@ char*  get_first_xml_nodename(tXML* xml)
 }
 
 
+// name="value" の Buffer を作る (make_xml_attr_by*())．連結 (確保) に失敗した場合は空の Buffer (buf==NULL) を返す．
+// 以前は連結の失敗を無視して，name や name=" 等の途中までの文字列を返していたので，属性が欠けた XML を出力していた．
+static Buffer  _make_xml_attr(const char* name, const char* value)
+{
+    Buffer buf = make_Buffer_bystr(name);
+    if (buf.buf==NULL) return buf;
+    if (cat_s2Buffer("=\"", &buf)<0 || cat_s2Buffer(value, &buf)<0 || cat_s2Buffer("\"", &buf)<0) free_Buffer(&buf);
+    return buf;
+}
+
+
 /**
 Buffer make_xml_attr_bystr(const char* name, const char* value)
 
-属性名 name, 文字列の属性値 value を持つ Buffer型変数を作成する．
+属性名 name, 文字列の属性値 value を持つ Buffer型変数を作成する．value が NULL の場合は空文字列の属性値（従来どおり）．
+メモリの確保に失敗した場合は空の Buffer (buf==NULL)．
 */
 Buffer make_xml_attr_bystr(const char* name, const char* value)
 {
-    Buffer buf = make_Buffer_bystr(name);
-    cat_s2Buffer("=\"", &buf);
-    cat_s2Buffer(value, &buf);
-    cat_s2Buffer("\"",  &buf);
-
-    return buf;
+    return _make_xml_attr(name, value!=NULL ? value : "");
 }
 
 
 /**
 Buffer make_xml_attr_byint(const char* name, int value)
 
-属性名 name, 整数の属性値 value を持つ Buffer型変数を作成する．
+属性名 name, 整数の属性値 value を持つ Buffer型変数を作成する．メモリの確保に失敗した場合は空の Buffer (buf==NULL)．
 */
 Buffer make_xml_attr_byint(const char* name, int value)
 {
+    Buffer buf = init_Buffer();
     char* str = itostr_ts(value);
-
-    Buffer buf = make_Buffer_bystr(name);
-    cat_s2Buffer("=\"", &buf);
-    cat_s2Buffer(str, &buf);
-    cat_s2Buffer("\"",  &buf);
-
+    if (str!=NULL) buf = _make_xml_attr(name, str);
     freeNull(str);
     return buf;
 }
@@ -1694,17 +1702,13 @@ Buffer make_xml_attr_byint(const char* name, int value)
 /**
 Buffer make_xml_attr_byfloat(const char* name, float value)
 
-属性名 name, float型実数の属性値 value を持つ Buffer型変数を作成する．
+属性名 name, float型実数の属性値 value を持つ Buffer型変数を作成する．メモリの確保に失敗した場合は空の Buffer (buf==NULL)．
 */
 Buffer make_xml_attr_byfloat(const char* name, float value)
 {
+    Buffer buf = init_Buffer();
     char* str = ftostr_ts(value);
-
-    Buffer buf = make_Buffer_bystr(name);
-    cat_s2Buffer("=\"", &buf);
-    cat_s2Buffer(str, &buf);
-    cat_s2Buffer("\"",  &buf);
-
+    if (str!=NULL) buf = _make_xml_attr(name, str);
     freeNull(str);
     return buf;
 }
@@ -1713,17 +1717,13 @@ Buffer make_xml_attr_byfloat(const char* name, float value)
 /**
 Buffer make_xml_attr_bydouble(const char* name, double value)
 
-属性名 name, double型実数の属性値 value を持つ Buffer型変数を作成する．
+属性名 name, double型実数の属性値 value を持つ Buffer型変数を作成する．メモリの確保に失敗した場合は空の Buffer (buf==NULL)．
 */
 Buffer make_xml_attr_bydouble(const char* name, double value)
 {
+    Buffer buf = init_Buffer();
     char* str = dtostr_ts(value);
-
-    Buffer buf = make_Buffer_bystr(name);
-    cat_s2Buffer("=\"", &buf);
-    cat_s2Buffer(str, &buf);
-    cat_s2Buffer("\"",  &buf);
-
+    if (str!=NULL) buf = _make_xml_attr(name, str);
     freeNull(str);
     return buf;
 }
@@ -2211,11 +2211,21 @@ pt の中で ctrl が TREE_NOCMP_NODE または TREE_NOCMP_COPY_NODE となっ�
 */
 tXML*  get_xml_content(tXML* pp, tXML* pt)
 {
+    return _get_xml_content_st(pp, pt, NULL);
+}
+
+
+// get_xml_content() の本体．err が NULL でなければ，検索用の DUMMY ノードを確保できない場合に *err を TRUE にする
+// (それ以外は FALSE)．見つからない場合 (*err は FALSE) と確保の失敗の両方で NULL を返すので，区別には err を使う．
+// DUMMY を確保できない場合，pt は変更されない (add_xml_content_node() は失敗時にノードも lv も変更しない)．
+static tXML*  _get_xml_content_st(tXML* pp, tXML* pt, int* err)
+{
     int fnd;
     tXML* tt = NULL;
     tXML* pm;
     tXML* dm;
 
+    if (err!=NULL) *err = FALSE;
     if (pp==NULL || pt==NULL) return NULL;
 
     pm = pp;
@@ -2232,7 +2242,10 @@ tXML*  get_xml_content(tXML* pp, tXML* pt)
     if (tt==NULL) return NULL;
     tXML* te = tt;
     dm = add_xml_content_node(tt, (char*)"DUMMY");
-    if (dm==NULL) return NULL;
+    if (dm==NULL) {
+        if (err!=NULL) *err = TRUE;
+        return NULL;
+    }
     dm->ctrl = TREE_NOCMP_NODE;
 
     while(pp->esis!=NULL) pp = pp->esis;
@@ -2298,14 +2311,16 @@ int  get_xml_int_content(tXML* pp, tXML* pt)
 /**
 float  get_xml_float_content(tXML* pp, tXML* pt)
 
-get_xml_content() を使用し，XML コンテンツの内容を float型で返す．
+get_xml_content() を使用し，XML コンテンツの内容を float型で返す．@n
+コンテンツが無い場合と数値でない場合は 0.0，ロケールに依存しない変換ができない場合は NaN（atof_c()）．
+失敗を区別する必要がある場合は get_xml_float_content_checked() を使う．
 */
 float  get_xml_float_content(tXML* pp, tXML* pt)
 {
     float ret = 0.0;
 
     tXML* node = get_xml_content(pp, pt);
-    if (node!=NULL) ret = (float)atof((char*)(node->ldat.key.buf));
+    if (node!=NULL) ret = (float)atof_c((char*)(node->ldat.key.buf));
     return ret;
 }
 
@@ -2320,8 +2335,71 @@ double  get_xml_double_content(tXML* pp, tXML* pt)
     double ret = 0.0;
 
     tXML* node = get_xml_content(pp, pt);
-    if (node!=NULL) ret = atof((char*)(node->ldat.key.buf));
+    if (node!=NULL) ret = atof_c((char*)(node->ldat.key.buf));
     return ret;
+}
+
+
+// コンテンツのノードの内容を数値に変換する (get_xml_*_content_checked())．err は検索の確保の失敗 (_get_xml_content_st())．
+// 1: 成功，0: コンテンツが無い (*val は変更しない)，-1: 検索の確保の失敗，数値でない (空を含む)，有限でない，範囲外，
+// 又はロケールに依存しない変換ができない (文字列の複製の確保の失敗を含む)
+static int  _xml_content_double_checked(tXML* node, int err, double* val)
+{
+    if (err) return -1;
+    if (node==NULL) return 0;
+    double v = 0.0;
+    if (!str_to_double_finite((const char*)node->ldat.key.buf, &v)) return -1;
+    *val = v;
+    return 1;
+}
+
+
+static int  _xml_content_float_checked(tXML* node, int err, float* val)
+{
+    if (err) return -1;
+    if (node==NULL) return 0;
+    float v = 0.0f;
+    if (!str_to_float_finite((const char*)node->ldat.key.buf, &v)) return -1;
+    *val = v;
+    return 1;
+}
+
+
+/**
+int  get_xml_double_content_checked(tXML* pp, tXML* pt, double* val)
+
+get_xml_double_content() と同じく get_xml_content() で検索したコンテンツを double型に変換する．変換の失敗を戻り値で返す．@n
+get_xml_double_content() は，数値でない内容を 0.0，ロケールに依存しない変換ができない場合を NaN にして返すので，
+失敗を区別する必要がある場合はこちらを使う．内容は前後の空白を除いた全体が有限の数値でなければならない（str_to_double_finite()）．
+
+@param[out] val  変換した値．戻り値が 1 以外の場合は変更しない（呼出し側で既定値を設定しておく）．
+@retval  1  成功．
+@retval  0  コンテンツが無い（要素が無い，要素にコンテンツが無い等．欠損値として扱うかは呼出し側で決める）．
+            確保の失敗では 0 を返さない．
+@retval -1  読み取りの失敗．コンテンツはあるが，数値でない（空を含む），有限でない，又はロケールに依存しない変換ができない．
+            検索や変換の作業領域を確保できない（コンテンツの有無は不明）．val 又は pt が NULL．
+            pp が NULL の場合は 0（検索対象が無い）．
+*/
+int  get_xml_double_content_checked(tXML* pp, tXML* pt, double* val)
+{
+    if (val==NULL || pt==NULL) return -1;
+    int err = FALSE;
+    tXML* node = _get_xml_content_st(pp, pt, &err);
+    return _xml_content_double_checked(node, err, val);
+}
+
+
+/**
+int  get_xml_float_content_checked(tXML* pp, tXML* pt, float* val)
+
+get_xml_double_content_checked() の float 版．float の範囲外 (|値| > FLT_MAX) も -1．
+*/
+int  get_xml_float_content_checked(tXML* pp, tXML* pt, float* val)
+{
+    if (val==NULL || pt==NULL) return -1;
+    int err = FALSE;
+    tXML* node = _get_xml_content_st(pp, pt, &err);
+    return _xml_content_float_checked(node, err, val);
 }
 
 
@@ -2433,7 +2511,7 @@ double  get_xml_double_attr(tXML* pp, tXML* pt, const char* attr)
             size_t vlen = strlen(ptr);
             if (vlen>0 && ptr[vlen-1]=='"') ptr[vlen-1] = '\0';
             if (ptr[0]=='"') ptr++;
-            ret = atof(ptr);
+            ret = atof_c(ptr);
             free_Buffer(&buf);
         }
     }
@@ -2501,6 +2579,17 @@ int  replace_xml_content(tXML* pp, tXML* pt, const char* src, const char* dst)
 }
 
 
+// _bystr 関数の検索パターン (str) をパースする．パースがエラーで終わった場合 (確保の失敗を含む．state が負) は NULL．
+// 以前は途中までのパターン (例えば <a><b><c> の <a><b> まで) で検索していたので，確保に失敗すると別のノードを返して，
+// 呼出し側がそのノードを変更していた．閉じていないパターン (JBXL_XML_NOT_CLOSED．<a><b> 等の通常の形) はそのまま使う．
+static tXML*  _xml_parse_pattern(const char* str)
+{
+    tXML* tx = xml_parse((char*)str);
+    if (tx!=NULL && tx->state<0) del_all_xml(&tx);
+    return tx;
+}
+
+
 /**
 tXML*  get_xml_node_bystr(tXML* pp, const char* str)
 
@@ -2513,7 +2602,7 @@ tXML*  get_xml_node_bystr(tXML* pp, const char* str)
 
     if (pp==NULL || str==NULL) return FALSE;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     tt = get_xml_node(pp, tx);
     del_all_xml(&tx);
     return tt;
@@ -2532,7 +2621,7 @@ int  set_xml_node_bystr(tXML* pp, const char* str, const char* val)
 
     if (pp==NULL || str==NULL || val==NULL) return FALSE;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     rt = set_xml_node(pp, tx, val);
     del_all_xml(&tx);
     return rt;
@@ -2551,7 +2640,7 @@ int  set_xml_end_node_bystr(tXML* pp, const char* str)
 
     if (pp==NULL || str==NULL) return FALSE;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     rt = set_xml_end_node(pp, tx);
     del_all_xml(&tx);
     return rt;
@@ -2570,7 +2659,7 @@ tXML*  get_xml_content_bystr(tXML* pp, const char* str)
 
     if (pp==NULL || str==NULL) return FALSE;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     tt = get_xml_content(pp, tx);
     del_all_xml(&tx);
     return tt;
@@ -2604,7 +2693,7 @@ float  get_xml_float_content_bystr(tXML* pp, const char* str)
     float ret = 0.0;
 
     tXML* node = get_xml_content_bystr(pp, str);
-    if (node!=NULL) ret = (float)atof((char*)(node->ldat.key.buf));
+    if (node!=NULL) ret = (float)atof_c((char*)(node->ldat.key.buf));
     return ret;
 }
 
@@ -2620,7 +2709,47 @@ double  get_xml_double_content_bystr(tXML* pp, const char* str)
     double ret = 0.0;
 
     tXML* node = get_xml_content_bystr(pp, str);
-    if (node!=NULL) ret = atof((char*)(node->ldat.key.buf));
+    if (node!=NULL) ret = atof_c((char*)(node->ldat.key.buf));
+    return ret;
+}
+
+
+/**
+int  get_xml_double_content_bystr_checked(tXML* pp, const char* str, double* val)
+
+get_xml_double_content_checked() の _bystr バージョン．戻り値も同じ（1: 成功，0: コンテンツが無い，-1: 読み取りの失敗）．
+検索パターン str のパースの失敗（確保の失敗，又は不正なパターン）も -1（以前は get_xml_content_bystr() の NULL を
+コンテンツが無いとして 0 を返していた）．str が NULL の場合も -1．
+*/
+int  get_xml_double_content_bystr_checked(tXML* pp, const char* str, double* val)
+{
+    if (val==NULL || str==NULL) return -1;
+    if (pp==NULL) return 0;
+    tXML* tx = _xml_parse_pattern(str);
+    if (tx==NULL) return -1;
+    int err = FALSE;
+    tXML* node = _get_xml_content_st(pp, tx, &err);
+    int ret = _xml_content_double_checked(node, err, val);
+    del_all_xml(&tx);
+    return ret;
+}
+
+
+/**
+int  get_xml_float_content_bystr_checked(tXML* pp, const char* str, float* val)
+
+get_xml_float_content_checked() の _bystr バージョン．戻り値は get_xml_double_content_bystr_checked() と同じ．
+*/
+int  get_xml_float_content_bystr_checked(tXML* pp, const char* str, float* val)
+{
+    if (val==NULL || str==NULL) return -1;
+    if (pp==NULL) return 0;
+    tXML* tx = _xml_parse_pattern(str);
+    if (tx==NULL) return -1;
+    int err = FALSE;
+    tXML* node = _get_xml_content_st(pp, tx, &err);
+    int ret = _xml_content_float_checked(node, err, val);
+    del_all_xml(&tx);
     return ret;
 }
 
@@ -2654,7 +2783,7 @@ int  set_xml_content_bystr(tXML* pp, const char* str, const char* val)
 
     if (pp==NULL || str==NULL || val==NULL) return FALSE;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     rt = set_xml_content(pp, tx, val);
     del_all_xml(&tx);
     return rt;
@@ -2673,7 +2802,7 @@ tList*  get_xml_attr_bystr(tXML* pp, const char* str)
 
     if (pp==NULL || str==NULL) return NULL;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     tt = get_xml_attr(pp, tx);
     del_all_xml(&tx);
     return tt;
@@ -2749,7 +2878,7 @@ double  get_xml_double_attr_bystr(tXML* pp, const char* str, const char* attr)
             size_t vlen = strlen(ptr);
             if (vlen>0 && ptr[vlen-1]=='"') ptr[vlen-1] = '\0';
             if (ptr[0]=='"') ptr++;
-            ret = atof(ptr);
+            ret = atof_c(ptr);
             free_Buffer(&buf);
         }
     }
@@ -2769,7 +2898,7 @@ int  set_xml_attr_bystr(tXML* pp, const char* str, tList* at)
 
     if (pp==NULL || str==NULL || at==NULL) return FALSE;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     rt = set_xml_attr(pp, tx, at);
     del_all_xml(&tx);
     return rt;
@@ -2788,7 +2917,7 @@ int  replace_xml_content_bystr(tXML*pp, const char* str, const char* src, const 
 
     if (pp==NULL || str==NULL || src==NULL || dst==NULL) return FALSE;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     rt = replace_xml_content(pp, tx, src, dst);
     del_all_xml(&tx);
     return rt;
@@ -2812,6 +2941,7 @@ pt の中で ctrl が TREE_NOCMP_NODE または TREE_NOCMP_COPY_NODE となっ�
 @param  pp  検索対象のツリー
 @param  pt  検索するパターン
 @return 該当ノードへのポインタ情報(altp)を含んだリストへのポインタ
+@return リストのノードを確保できない場合も NULL（途中までのリストは返さない）．
 */
 tList*  get_xml_node_list(tXML* pp, tXML* pt)
 {
@@ -2925,7 +3055,7 @@ tList*  get_xml_node_list_bystr(tXML* pp, const char* str)
 
     if (pp==NULL || str==NULL) return NULL;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     tt = get_xml_node_list(pp, tx);
     del_all_xml(&tx);
 
@@ -2945,7 +3075,7 @@ tList*  get_xml_content_list_bystr(tXML* pp, const char* str)
 
     if (pp==NULL || str==NULL) return NULL;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     tt = get_xml_content_list(pp, tx);
     del_all_xml(&tx);
 
@@ -2965,7 +3095,7 @@ int  set_xml_content_list_bystr(tXML* pp, const char* str, const char* content)
 
     if (pp==NULL  || str==NULL || content==NULL) return 0;
 
-    tx = xml_parse((char*)str);
+    tx = _xml_parse_pattern(str);         // パースが途中で終わったパターンでは検索しない
     rt = set_xml_content_list(pp, tx, content);
     del_all_xml(&tx);
 
@@ -3043,16 +3173,19 @@ tXML*  find_match_xml_endlist(tXML* pp, tXML* pt)
 @param  pt  検索パターンのツリー
 
 @return 該当ノードへのポインタを保持するリスト．
+@return リストのノードを確保できない場合は NULL（途中までのリストは返さない．以前は確保の失敗で NULL を参照していた）．
 */
 tXML*  find_match_xml_endlist(tXML* pp, tXML* pt)
 {
     tXML*  te;
     tList* lp;
+    int    err = FALSE;
 
     te = find_xml_end(pt);
     while(pp->esis!=NULL) pp = pp->esis;
 
-    lp = _find_match_xml_endlist_rcsv(pp, pt, te);
+    lp = _find_match_xml_endlist_rcsv_st(pp, pt, te, &err);
+    if (err) del_tList(&lp);
     // 一致する枝が無い場合も，途中まで一致した枝に設定された TREE_ALREADY_FOUND_NODE が残るので，常にクリアする
     // （以前は結果がある場合だけクリアしていたため，同じツリーの次の検索で一致を見落とす場合があった）
     _clear_tTree_ctrl(pp);
@@ -3074,13 +3207,29 @@ check_match_*() が一致した枝に設定する TREE_ALREADY_FOUND_NODE によ
 */
 tList*  _find_match_xml_endlist_rcsv(tXML* pp, tXML* pt, tXML* te)
 {
+    int err = FALSE;
+    tList* lp = _find_match_xml_endlist_rcsv_st(pp, pt, te, &err);
+    if (err) del_tList(&lp);        // リストのノードを確保できない．途中までのリストは返さない
+    return lp;
+}
+
+
+// _find_match_xml_endlist_rcsv() の本体．リストのノードを確保できない場合は *err を TRUE にして検索を止める
+// (戻り値はそれまでのリスト．呼出し側で解放する)．ctrl の印は呼出し側 (find_match_xml_endlist()) で消す．
+static tList*  _find_match_xml_endlist_rcsv_st(tXML* pp, tXML* pt, tXML* te, int* err)
+{
     tList* lt = NULL;
     tList* lp = NULL;
                     
-    while(pp!=NULL) {             
+    while(pp!=NULL && !*err) {
         int ret = check_match_xml(pp, pt);
         if (ret && te->altp!=NULL) {
             tList* lm = new_tList_node();
+            if (lm==NULL) {
+                te->altp = NULL;
+                *err = TRUE;
+                break;
+            }
             lm->altp = te->altp;  
             lt = insert_tList(lt, lm);
             if (lp==NULL) lp = lt;
@@ -3093,7 +3242,7 @@ tList*  _find_match_xml_endlist_rcsv(tXML* pp, tXML* pt, tXML* te)
         if (ret) continue;
                             
         if (pp->next!=NULL) {     
-            tList* lm = _find_match_xml_endlist_rcsv(pp->next, pt, te);
+            tList* lm = _find_match_xml_endlist_rcsv_st(pp->next, pt, te, err);
             if (lm!=NULL) {       
                 lt = insert_tList(lt, lm);
                 if (lp==NULL) lp = lt;

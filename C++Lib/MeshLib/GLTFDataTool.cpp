@@ -215,6 +215,76 @@ void  GLTFData::setEngine(int e)
 }
 
 
+// JSON の文字列のリテラル ("..." ．前後の引用符を含む) を dst に作る．str の '"'，'\\'，制御文字 (0x00〜0x1f) はエスケープする．
+// quoted が true で str が引用符で囲まれている場合は，前後の引用符を除いた内容をエスケープする (ジョイント名は "name" の形で保持している)．
+// 以前は名前やパスをエスケープせずに JSON の文字列にしていたので，'"' や '\\' を含む名前で不正な JSON (途中までのパース) になっていた．
+// 確保に失敗した場合は false (dst は空)．
+static bool  _gltf_json_string(const char* str, bool quoted, Buffer* dst)
+{
+    *dst = init_Buffer();
+    if (str==NULL) return false;
+    size_t len = strlen(str);
+    if (quoted && len>=2 && str[0]=='"' && str[len-1]=='"') { str++; len -= 2;}
+    if (len>(size_t)(INT_MAX/6 - 3)) return false;
+    *dst = make_Buffer((int)(len*6 + 3));       // 最大で \u00XX (6文字) + 引用符 + \0
+    if (dst->buf==NULL) return false;
+    char* p = (char*)dst->buf;
+    *p++ = '"';
+    for (size_t k=0; k<len; k++) {
+        unsigned char c = (unsigned char)str[k];
+        if (c=='"' || c=='\\') { *p++ = '\\'; *p++ = (char)c;}
+        else if (c<0x20) { snprintf(p, 7, "\\u%04x", (unsigned int)c); p += 6;}
+        else *p++ = (char)c;
+    }
+    *p++ = '"';
+    *p = '\0';
+    dst->vldsz = (int)(p - (char*)dst->buf);
+    return true;
+}
+
+
+// JSON の文字列 str をパースして parent に追加する (json_insert_parse_strict())．完全にパースできた場合だけ追加する．
+// 確保の失敗等でパースが途中で終わった場合 (json_insert_parse() は途中までの内容を追加する) は何も追加せずに NULL．
+static tJson*  _gltf_insert(tJson* parent, const char* str)
+{
+    if (parent==NULL || str==NULL) return NULL;
+    return json_insert_parse_strict(parent, str);
+}
+
+
+// snprintf() の結果が buf (大きさ LBUF．書き込みは LBUF-1 まで) に収まったか (切り詰められた JSON をパースしない)
+static inline bool  _gltf_fmt_ok(int n)
+{
+    return n>=0 && n<LBUF-1;
+}
+
+
+// パスの拡張子が ext か (change_file_extension_Buffer() は確保に失敗しても結果を返さない)
+static bool  _gltf_has_ext(Buffer path, const char* ext)
+{
+    if (path.buf==NULL || ext==NULL) return false;
+    size_t pl = strlen((const char*)path.buf), el = strlen(ext);
+    return pl>el && !strcmp((const char*)path.buf + pl - el, ext);
+}
+
+
+// json の文字列の値を，エスケープした str にする (json_set_str_val() はエスケープせず，確保の失敗を返さない)．失敗した場合は false
+static bool  _gltf_set_str_val(tJson* json, const char* str)
+{
+    if (json==NULL || str==NULL) return false;
+    if (json->ldat.id==JSON_BRACKET_NODE) {
+        json = json->next;
+        if (json==NULL) return false;
+    }
+    Buffer val;
+    if (!_gltf_json_string(str, false, &val)) return false;
+    free_Buffer(&json->ldat.val);
+    json->ldat.val = val;
+    json->ldat.lv  = JSON_VALUE_STR;
+    return true;
+}
+
+
 void  GLTFData::initGLTF(void)
 {
     char asset[] = "{\"asset\": {\"copyright\", \"generator\", \"version\"}}";
@@ -228,10 +298,10 @@ void  GLTFData::initGLTF(void)
     temp = search_double_key_json(this->json_data, "asset", "version", FALSE);
     if (temp!=NULL) json_set_str_val(temp, JBXL_GLTF_VERSION);
 
-    json_insert_parse(this->json_data, "{\"scene\":0}");
+    tJson* scene       = _gltf_insert(this->json_data, "{\"scene\":0}");
     this->scenes       = json_append_array_key(this->json_data, "scenes");
-    this->scenes_name  = json_insert_parse(this->scenes, "{\"name\":\"\"}");  // 名前は addScenes() で設定する．初期値は空文字列
-    this->scenes_nodes = json_append_array_key(this->scenes->next, "nodes");
+    this->scenes_name  = _gltf_insert(this->scenes, "{\"name\":\"\"}");      // 名前は addScenes() で設定する．初期値は空文字列
+    this->scenes_nodes = (this->scenes!=NULL) ? json_append_array_key(this->scenes->next, "nodes") : NULL;
     this->nodes        = json_append_array_key(this->json_data, "nodes");
     this->skins        = json_append_array_key(this->json_data, "skins");
     this->meshes       = json_append_array_key(this->json_data, "meshes");
@@ -243,6 +313,15 @@ void  GLTFData::initGLTF(void)
     this->buffers      = json_append_array_key(this->json_data, "buffers");
     this->buffviews    = json_append_array_key(this->json_data, "bufferViews");
     this->accessors    = json_append_array_key(this->json_data, "accessors");
+
+    // JSON の確保の失敗 (json_append_array_key() 等は失敗すると NULL を返す)．data_error にして，addShell()，closeSolid()，
+    // outputFile() は何もしない (outputFile() は false)
+    if (this->json_data==NULL || scene==NULL || this->scenes==NULL || this->scenes_name==NULL || this->scenes_nodes==NULL || this->nodes==NULL ||
+        this->skins==NULL || this->meshes==NULL || this->materials==NULL || this->textures==NULL || this->images==NULL ||
+        this->buffers==NULL || this->buffviews==NULL || this->accessors==NULL) {
+        PRINT_MESG("GLTFData::initGLTF: ERROR: no more memory for the JSON data.\n");
+        this->data_error = true;
+    }
 }
 
 
@@ -268,19 +347,47 @@ static bool  _get_affine_matrix(AffineTrans<double>& a, double m[4][4])
 }
 
 
-// 有限なアフィン行列 m の線形部分（左上の 3x3）が，glTF のノードの TRS（平行移動 * 回転 * スケール）で表せるか．
-// TRS の線形部分は回転行列の各列をスケールした行列なので，長さが 0 でない列は互いに直交する（せん断を含まない）．
-// スケール 0 の列（長さが JBXL_EPS 以下）は許す．直交は，列の内積の絶対値が 列の長さの積 * 1.0e-6 以下で判定する（丸め誤差の許容）．
-static bool  _gltf_trs_matrix(const double m[4][4])
+// 3次元ベクトル v の長さを，最大の絶対値で割ってから計算する (極小・極大の値で 2乗がアンダーフロー・オーバーフローしない)．
+// 0 ベクトルは 0，有限でない成分がある場合は -1．
+static double  _gltf_stable_length(const double v[3])
 {
-    double len[3];
-    for (int j=0; j<3; j++) len[j] = sqrt(m[0][j]*m[0][j] + m[1][j]*m[1][j] + m[2][j]*m[2][j]);
+    if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2])) return -1.0;
+    double mx = Max(Max(fabs(v[0]), fabs(v[1])), fabs(v[2]));
+    if (mx==0.0) return 0.0;
+    double x = v[0]/mx, y = v[1]/mx, z = v[2]/mx;
+    return mx*sqrt(x*x + y*y + z*z);
+}
+
+
+#define  JBXL_GLTF_TRS_ORTHO_EPS   1.0e-6               // 0 でない列の単位方向の内積の許容値 (直交の判定)
+
+// 有限なアフィン行列 m の線形部分（左上の 3x3）の列を調べる．TRS（平行移動 * 回転 * スケール）の線形部分は回転行列の各列を
+// スケールした行列なので，0 でない列は互いに直交する（せん断を含まない）．
+// - 全ての成分が厳密に 0 の列だけをスケール 0 の列とする (zero[k]=true)．絶対的な閾値も，最大の列に対する相対的な閾値も使わない
+//   (1e-30 等の極小の 0 でない列もスケールとして残す．極小でも他の列と直交しない列は，丸めの残りとして消さずに TRS で表せないとする)．
+// - 0 でない列は，最大の絶対値で縮尺して長さ len[k] と単位方向 u[k] を求め，直交は単位方向の内積の絶対値が JBXL_GLTF_TRS_ORTHO_EPS
+//   以下で判定する（大きな列があっても小さな列の方向を無視しない）．
+// @retval false  有限でない，又は直交しない 0 でない列がある (TRS で表せない)．
+static bool  _gltf_trs_columns(const double m[4][4], double len[3], double u[3][3], bool zero[3])
+{
+    for (int k=0; k<3; k++) {
+        double v[3] = {m[0][k], m[1][k], m[2][k]};
+        len[k] = _gltf_stable_length(v);
+        if (len[k]<0.0) return false;
+        zero[k] = (len[k]==0.0);
+        for (int i=0; i<3; i++) u[k][i] = zero[k] ? 0.0 : v[i]/len[k];
+        if (!zero[k]) {         // 単位方向を正規化し直す (縮尺の丸め)
+            double n = sqrt(u[k][0]*u[k][0] + u[k][1]*u[k][1] + u[k][2]*u[k][2]);
+            if (!(n>0.0) || !std::isfinite(n)) return false;
+            for (int i=0; i<3; i++) u[k][i] /= n;
+        }
+    }
     for (int a=0; a<3; a++) {
-        if (len[a]<=JBXL_EPS) continue;
+        if (zero[a]) continue;
         for (int b=a+1; b<3; b++) {
-            if (len[b]<=JBXL_EPS) continue;
-            double dot = m[0][a]*m[0][b] + m[1][a]*m[1][b] + m[2][a]*m[2][b];
-            if (fabs(dot) > 1.0e-6*len[a]*len[b]) return false;
+            if (zero[b]) continue;
+            double dot = u[a][0]*u[b][0] + u[a][1]*u[b][1] + u[a][2]*u[b][2];
+            if (!(fabs(dot)<=JBXL_GLTF_TRS_ORTHO_EPS)) return false;    // 直交しない 0 でない列
         }
     }
     return true;
@@ -320,6 +427,76 @@ static bool  _float_matrix4(const double m[4][4])
 static bool  _float_value(double v)
 {
     return std::isfinite(v) && fabs(v)<=(double)FLT_MAX;
+}
+
+
+// v を float に変換した値を，JSON の数値の文字列にする (有効桁数 JBXL_GLTF_FLOAT_PREC．元の float に戻せる．小数点は '.')．
+// BIN データと同じ float の値になる．float で表せない値，又は str が小さい場合は false (str は空文字列)．
+static bool  _gltf_float_str(char* str, int len, double v)
+{
+    if (str==NULL || len<=0) return false;
+    str[0] = '\0';
+    if (!_float_value(v)) return false;
+    return json_snprint_real(str, len, (double)(float)v, JBXL_GLTF_FLOAT_PREC)>=0;
+}
+
+
+// v を float に変換した値を，JSON の配列に追加する (_gltf_float_str() と同じ表記)．
+// float で表せない値，配列でない，又はメモリを確保できない場合は false．
+static bool  _gltf_append_float(tJson* array, double v)
+{
+    if (array==NULL || !_float_value(v)) return false;
+    return json_append_array_real_val_prec(array, (double)(float)v, JBXL_GLTF_FLOAT_PREC)!=NULL;
+}
+
+
+// parent に末っ子として値のノードが追加されたか (before は追加前の末っ子)．json_append_array_int_val()，json_append_obj_int_val() は
+// void で，確保の失敗を返さない (値の無いノードを追加する場合もある) ので，追加したノードを確認する．
+static bool  _gltf_last_value_ok(tJson* parent, tJson* before)
+{
+    if (parent==NULL) return false;
+    tJson* node = parent->yngr;
+    return node!=NULL && node!=before && node->ldat.key.buf!=NULL && node->ldat.val.buf!=NULL && node->ldat.val.vldsz>0;
+}
+
+
+// 整数 val を JSON の配列に追加する (json_append_array_int_val() と同じ対象)．失敗した場合は false．
+static bool  _gltf_append_int(tJson* json, int val)
+{
+    if (json==NULL) return false;
+    tJson* arr = json;
+    if (arr->ldat.id==JSON_BRACKET_NODE) arr = arr->next;
+    if (arr==NULL || arr->ldat.id!=JSON_ARRAY_NODE) return false;
+    tJson* before = arr->yngr;
+    json_append_array_int_val(arr, val);
+    return _gltf_last_value_ok(arr, before);
+}
+
+
+// "key":val (val は整数) を JSON のオブジェクトに追加する (json_append_obj_int_val() と同じ対象)．失敗した場合は false．
+static bool  _gltf_append_obj_int(tJson* json, const char* key, int val)
+{
+    if (json==NULL || key==NULL) return false;
+    tJson* obj = json;
+    if (obj->ldat.id!=JSON_BRACKET_NODE && obj->ldat.lv!=JSON_VALUE_OBJ) {
+        obj = obj->next;
+        if (obj==NULL || (obj->ldat.id!=JSON_BRACKET_NODE && obj->ldat.lv!=JSON_VALUE_OBJ)) return false;
+    }
+    tJson* before = obj->yngr;
+    json_append_obj_int_val(obj, key, val);
+    return _gltf_last_value_ok(obj, before);
+}
+
+
+// 名前を含むノード (名前をエスケープして _gltf_insert() で作る) が，"name" と key (NULL でない場合．値を持つこと) を持つか．
+// _gltf_insert() は完全にパースできた場合だけ追加するが，念のために内容も確認する．
+static bool  _gltf_named_node_ok(tJson* node, const char* key)
+{
+    if (node==NULL) return false;
+    tJson* name = search_key_json(node, "name", FALSE, 1);
+    if (name==NULL || name->ldat.val.buf==NULL) return false;
+    if (key!=NULL && search_key_json(node, key, TRUE, 1)==NULL) return false;
+    return true;
 }
 
 
@@ -396,6 +573,8 @@ static int  _get_joint_parent_num(tList* top, tList* jl)
 #define  JBXL_GLTF_SIMILAR_EPS 1.0e-2   // 相似変換とみなす相対誤差
 #define  JBXL_GLTF_JOINT_EPS 1.0e-3     // SHELL 間でジョイントの行列が一致するとみなす誤差 (ジョイント空間)
 
+static void  _gltf_rotation_quaternion(const double c[3][3], double q[4]);
+
 // アフィン変換行列を translation (3), rotation (quaternion x, y, z, w), scale (3) に分解して trs[10] に格納する．
 // 3x3 部分の列ベクトルが直交していない（せん断がある）場合は false を返す（trs には近似値が入る）．
 static bool  _decompose_matrix4(const double m[4][4], double trs[10])
@@ -420,7 +599,16 @@ static bool  _decompose_matrix4(const double m[4][4], double trs[10])
             if (fabs(dot)>1.0e-4) orthogonal = false;
         }
     }
-    // 回転行列 r[i][j] = c[j][i] から Shepperd の方法で quaternion を求める
+    _gltf_rotation_quaternion(c, &trs[3]);
+    trs[7] = s[0];  trs[8] = s[1];  trs[9] = s[2];
+    return orthogonal;
+}
+
+
+// 列ベクトル c[0]〜c[2] を列とする回転行列 (r[i][j] = c[j][i]) から Shepperd の方法で quaternion (x, y, z, w) を求めて q[4] に格納する．
+// w は 0 以上にし，長さを 1 に正規化する（長さがほぼ 0 の場合は単位 quaternion）．
+static void  _gltf_rotation_quaternion(const double c[3][3], double q[4])
+{
     double r11 = c[0][0], r12 = c[1][0], r13 = c[2][0];
     double r21 = c[0][1], r22 = c[1][1], r23 = c[2][1];
     double r31 = c[0][2], r32 = c[1][2], r33 = c[2][2];
@@ -445,9 +633,127 @@ static bool  _decompose_matrix4(const double m[4][4], double trs[10])
     if (qw<0.0) { qw = -qw; qx = -qx; qy = -qy; qz = -qz;}
     double qn = sqrt(qw*qw + qx*qx + qy*qy + qz*qz);
     if (qn<JBXL_EPS) { qw = 1.0; qx = qy = qz = 0.0; qn = 1.0;}
-    trs[3] = qx/qn; trs[4] = qy/qn; trs[5] = qz/qn; trs[6] = qw/qn;
-    trs[7] = s[0];  trs[8] = s[1];  trs[9] = s[2];
-    return orthogonal;
+    q[0] = qx/qn; q[1] = qy/qn; q[2] = qz/qn; q[3] = qw/qn;
+}
+
+
+#define  JBXL_GLTF_TRS_CHECK_EPS  1.0e-5   // TRS から作り直した行列と元の行列の許容誤差 (相対)
+
+// 単位ベクトル v に直交する単位ベクトルを決定的に選んで w に返す（v の成分の絶対値が最も小さい軸方向から v の成分を除いて正規化）
+static void  _gltf_orthogonal_vector(const double v[3], double w[3])
+{
+    int k = 0;
+    if (fabs(v[1])<fabs(v[k])) k = 1;
+    if (fabs(v[2])<fabs(v[k])) k = 2;
+    double e[3] = {0.0, 0.0, 0.0};
+    e[k] = 1.0;
+    double d = e[0]*v[0] + e[1]*v[1] + e[2]*v[2];
+    for (int i=0; i<3; i++) w[i] = e[i] - d*v[i];
+    double n = sqrt(w[0]*w[0] + w[1]*w[1] + w[2]*w[2]);
+    for (int i=0; i<3; i++) w[i] /= n;     // v は単位ベクトルなので n は 1/sqrt(3) 以上
+}
+
+
+static void  _gltf_cross(const double a[3], const double b[3], double c[3])
+{
+    double t[3] = { a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0] };
+    for (int i=0; i<3; i++) c[i] = t[i];
+}
+
+
+// TRS (trs[10]: translation, rotation (x, y, z, w), scale) を float に変換した値から T*R*S の行列を作り，m と列ごとに比べる．
+// 線形部分の各列 j の許容誤差は，0 でない (スケールとして残した) 列は JBXL_GLTF_TRS_CHECK_EPS * len[j] (列自身の長さに対する相対誤差．
+// 大きな別の列があっても小さな列の消失や方向の誤りを許さない)，0 の列は 0 (スケールも厳密に 0)．
+// 平行移動は JBXL_GLTF_TRS_CHECK_EPS * (|m[i][3]|．1 未満なら 1)．
+// 0 でない列のスケールが float で 0 になる場合は false．float の非正規化数のスケールは一律には拒否せず，列の相対誤差が許容誤差以内
+// なら受理する (例: 2^-140 は float で正確に表せるので受理．1e-44 程度は float の丸めの相対誤差が 1e-5 を超えるので false)．
+// 許容誤差は，float への変換の丸め (相対 6.0e-8 程度) と，直交性の許容 (JBXL_GLTF_TRS_ORTHO_EPS) を含む値にしている．
+static bool  _gltf_trs_reconstruct_ok(const double m[4][4], const double trs[10], const double len[3], const bool zero[3])
+{
+    double f[10];
+    for (int i=0; i<10; i++) f[i] = (double)(float)trs[i];
+    double x = f[3], y = f[4], z = f[5], w = f[6];
+    double r[3][3] = {
+        { 1.0 - 2.0*(y*y + z*z), 2.0*(x*y - z*w),       2.0*(x*z + y*w) },
+        { 2.0*(x*y + z*w),       1.0 - 2.0*(x*x + z*z), 2.0*(y*z - x*w) },
+        { 2.0*(x*z - y*w),       2.0*(y*z + x*w),       1.0 - 2.0*(x*x + y*y) }
+    };
+    for (int j=0; j<3; j++) {
+        if (zero[j]) {
+            if (f[7+j]!=0.0) return false;
+            continue;               // 0 で作り直す (0 の列は一致)
+        }
+        if (!(fabs(f[7+j])>0.0)) return false;            // float で 0 になった (極小のスケールを保持できない)
+        double tol = JBXL_GLTF_TRS_CHECK_EPS*len[j];
+        double d[3];
+        for (int i=0; i<3; i++) d[i] = r[i][j]*f[7+j] - m[i][j];
+        double e = _gltf_stable_length(d);
+        if (!(e>=0.0 && e<=tol)) return false;            // NaN は false
+    }
+    for (int i=0; i<3; i++) {
+        if (!(fabs(f[i] - m[i][3])<=JBXL_GLTF_TRS_CHECK_EPS*Max(fabs(m[i][3]), 1.0))) return false;
+    }
+    return true;
+}
+
+
+// 特異な (スケール 0 の列を含む) 又はスケールが極小で成分に分解できなかった有限なアフィン行列 m を，glTF のノードの TRS
+// (trs[10]: translation, rotation (x, y, z, w), scale) に分解する．列の判定は _gltf_trs_columns() (全ての成分が 0 の列がスケール 0．
+// 0 でない列は単位方向で直交を確認する)．回転の基底は 0 でない列の方向とし，スケール 0 の列の方向は外積等で決定的に補って
+// 右手系の正規直交基底にする．0 でない列が 3つで左手系 (行列式が負) の場合は，1列目のスケールを負にする (_decompose_matrix4() と同じ)．
+// 全ての列が 0 の場合は単位回転．作った TRS を float に変換して T*R*S を作り直し，列ごとに m と一致することを確認する．
+// @retval false  0 でない列が直交しない，有限でない，float で表せない，又は作り直した行列が一致しない（呼出し側で data_error）．
+static bool  _gltf_singular_trs(const double m[4][4], double trs[10])
+{
+    if (!_finite_matrix4(m)) return false;
+
+    double c[3][3], len[3];
+    bool   zero[3], nz[3];
+    if (!_gltf_trs_columns(m, len, c, zero)) return false;
+    int num = 0;
+    for (int k=0; k<3; k++) {
+        nz[k] = !zero[k];
+        if (!nz[k]) { c[k][0] = c[k][1] = c[k][2] = 0.0;}
+        else num++;
+    }
+
+    if (num==0) {
+        for (int k=0; k<3; k++) for (int i=0; i<3; i++) c[k][i] = (i==k) ? 1.0 : 0.0;
+    }
+    else if (num==1) {
+        int a = nz[0] ? 0 : (nz[1] ? 1 : 2);
+        int b = (a+1)%3, d = (a+2)%3;
+        _gltf_orthogonal_vector(c[a], c[b]);
+        _gltf_cross(c[a], c[b], c[d]);          // (a, b, d) は巡回の順なので右手系
+    }
+    else if (num==2) {
+        int d = !nz[0] ? 0 : (!nz[1] ? 1 : 2);
+        int a = (d+1)%3, b = (d+2)%3;
+        // b を a に直交するように補正する (直交性の許容誤差の分)
+        double dt = c[a][0]*c[b][0] + c[a][1]*c[b][1] + c[a][2]*c[b][2];
+        for (int i=0; i<3; i++) c[b][i] -= dt*c[a][i];
+        double n = sqrt(c[b][0]*c[b][0] + c[b][1]*c[b][1] + c[b][2]*c[b][2]);
+        if (!(n>0.5)) return false;
+        for (int i=0; i<3; i++) c[b][i] /= n;
+        _gltf_cross(c[a], c[b], c[d]);          // (d, a, b) は巡回の順なので右手系
+    }
+
+    double sc[3];
+    for (int k=0; k<3; k++) sc[k] = nz[k] ? len[k] : 0.0;
+    if (num==3) {       // スケールが極小で成分に分解できなかった正則な行列
+        double det = c[0][0]*(c[1][1]*c[2][2]-c[1][2]*c[2][1]) - c[1][0]*(c[0][1]*c[2][2]-c[0][2]*c[2][1])
+                   + c[2][0]*(c[0][1]*c[1][2]-c[0][2]*c[1][1]);
+        if (det<0.0) {
+            sc[0] = -sc[0];
+            for (int i=0; i<3; i++) c[0][i] = -c[0][i];
+        }
+    }
+
+    for (int k=0; k<3; k++) trs[k] = m[k][3];
+    _gltf_rotation_quaternion(c, &trs[3]);
+    trs[7] = sc[0]; trs[8] = sc[1]; trs[9] = sc[2];
+    for (int i=0; i<10; i++) if (!_float_value(trs[i])) return false;
+    return _gltf_trs_reconstruct_ok(m, trs, len, zero);
 }
 
 
@@ -607,6 +913,14 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
         free_Buffer(&this->alt_name);
         this->alt_name = dup_Buffer(shelldata->alt_name);
     }
+    // 名前の確保の失敗．以前は失敗を無視して，別の名前 (空のシーン名，Node_#n) で出力していた
+    if ((this->shell_no==0 && this->gltf_name.buf==NULL) || (shelldata->alt_name.buf!=NULL && this->alt_name.buf==NULL)) {
+        PRINT_MESG("GLTFData::addShell: ERROR: no more memory for the name of the shell.\n");
+        this->data_error = true;
+        free_Buffer(&this->alt_name);
+        if (skin_joint!=NULL && joints_connection!=NULL && joints_connection!=this->joints_list) del_tList(&joints_connection);
+        return;
+    }
 
     this->has_joints = false;
     this->num_joints = 0;
@@ -714,9 +1028,23 @@ void  GLTFData::addShell(MeshObjectData* shelldata, bool collider, SkinJointData
 
     this->addTextures(facet);
     this->addMaterials(facet);
+    if (this->data_error) {             // JSON の確保の失敗
+        free_Buffer(&this->alt_name);
+        return;
+    }
 
     this->addMeshes(facet);
     this->execAffineUVMap(facet, affine);
+    // 零ベクトルの法線を補う (OBJ, FBX と同じ規則．PLANAR の UV は元の法線で計算した後)
+    for (MeshFacetNode* fc=facet; fc!=NULL; fc=fc->next) {
+        if (fc->normal_value==NULL) continue;
+        if (FillZeroNormals(fc->vertex_value, fc->normal_value, fc->num_vertex, fc->data_index, fc->num_index)<0) {
+            PRINT_MESG("GLTFData::addShell: ERROR: failed to fill zero normals.\n");
+            this->data_error = true;
+            free_Buffer(&this->alt_name);
+            return;
+        }
+    }
     // 頂点，法線，(変換後の) UV が float で出力できること (BIN データと accessor の min/max は float に変換する)
     if (!this->checkShellFloat(facet)) {
         this->data_error = true;
@@ -970,8 +1298,11 @@ bool  GLTFData::checkShellSize(MeshFacetNode* facet, int* shell_indexes, int* sh
 void  GLTFData::addScenes(void)
 {
     if (this->node_no==0) {
-        json_set_str_val(this->scenes_name, (char*)this->gltf_name.buf);
-        json_append_array_int_val(this->scenes_nodes, 0);
+        bool name_ok = _gltf_set_str_val(this->scenes_name, (this->gltf_name.buf!=NULL) ? (char*)this->gltf_name.buf : "");
+        if (!name_ok || !_gltf_append_int(this->scenes_nodes, 0)) {     // JSON の確保の失敗
+            PRINT_MESG("GLTFData::addScenes: ERROR: no more memory for the scene.\n");
+            this->data_error = true;
+        }
         this->node_offset = 1;
     }
     return;
@@ -981,8 +1312,14 @@ void  GLTFData::addScenes(void)
 void  GLTFData::addRootNode(AffineTrans<double>* affine)
 {
     // Root node of model
-    tJson* nodes_root = json_insert_parse(this->nodes, JBXL_GLTF_NODES_ROOT);
+    tJson* nodes_root = json_insert_parse_strict(this->nodes, JBXL_GLTF_NODES_ROOT);
     this->nodes_children = json_append_array_key(nodes_root, "children");
+    if (nodes_root==NULL || this->nodes_children==NULL) {       // JSON の確保の失敗
+        PRINT_MESG("GLTFData::addRootNode: ERROR: no more memory for the root node.\n");
+        this->data_error = true;
+        this->node_no++;
+        return;
+    }
 
     if (affine!=NULL) {
         // 入力の affine は変更しない．積は affine の最新の行列 (getLatestMatrix()) で計算する（以前は先頭で affine->computeMatrix() を
@@ -1023,11 +1360,17 @@ void  GLTFData::addRootNode(AffineTrans<double>* affine)
             return;
         }
         //
+        // float に変換した値を，元の float に戻せる有効桁数で出力する (_gltf_append_float())．確保の失敗は data_error
         tJson* root_matrix  = json_append_array_key(nodes_root, "matrix");
-        for (int j=1; j<=4; j++) {
-            for (int i=1; i<=4; i++) {
-                json_append_array_real_val(root_matrix, (float)this->affineRoot.element(i, j));
+        bool out_ok = (root_matrix!=NULL);
+        for (int j=1; j<=4 && out_ok; j++) {
+            for (int i=1; i<=4 && out_ok; i++) {
+                out_ok = _gltf_append_float(root_matrix, this->affineRoot.element(i, j));
             }
+        }
+        if (!out_ok) {
+            PRINT_MESG("GLTFData::addRootNode: ERROR: no more memory for the root matrix.\n");
+            this->data_error = true;
         }
     }
     
@@ -1049,71 +1392,123 @@ void  GLTFData::addNodes(AffineTrans<double>* affine)
         node_name = make_Buffer_bystr("Node_#");
         cat_i2Buffer(this->node_no, &node_name);
     }
+    if (node_name.buf==NULL) {  // 確保の失敗
+        PRINT_MESG("GLTFData::addNodes: ERROR: no more memory for the node name.\n");
+        this->data_error = true;
+        return;
+    }
 
-    memset(buf, 0, LBUF);
-    snprintf(buf, LBUF-1, JBXL_GLTF_NODES_MESH, (char*)node_name.buf, this->shell_no);
-    tJson* mesh = json_insert_parse(this->nodes, buf);
+    Buffer name_str;        // エスケープした名前 ("..." ．JBXL_GLTF_NODES_SKLTN と同じく引用符を含む)
+    bool name_ok = _gltf_json_string((char*)node_name.buf, false, &name_str);
     free_Buffer(&node_name);
+    tJson* mesh = NULL;
+    if (name_ok) {
+        memset(buf, 0, LBUF);
+        // JBXL_GLTF_NODES_MESH の名前は "%s" なので，引用符を含むエスケープした名前用の書式を使う
+        if (_gltf_fmt_ok(snprintf(buf, LBUF-1, "{\"name\":%s,\"mesh\":%d}", (char*)name_str.buf, this->shell_no))) {
+            mesh = _gltf_insert(this->nodes, buf);
+        }
+    }
+    free_Buffer(&name_str);
+    if (!_gltf_named_node_ok(mesh, "mesh")) {               // JSON の確保の失敗，又は名前が長過ぎる
+        PRINT_MESG("GLTFData::addNodes: ERROR: no more memory for the node.\n");
+        this->data_error = true;
+        return;
+    }
 
     if (this->has_joints) {
         // skins
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_NODES_SKIN, this->skin_no);
-        json_insert_parse(mesh, buf);
+        if (json_insert_parse_strict(mesh, buf)==NULL) {    // JSON の確保の失敗
+            PRINT_MESG("GLTFData::addNodes: ERROR: no more memory for the skin of the node.\n");
+            this->data_error = true;
+            return;
+        }
     }
     //else {
-    if (!this->has_joints || this->engine==JBXL_3D_ENGINE_UE) {     // for UE5 Bug
+    if ((!this->has_joints || this->engine==JBXL_3D_ENGINE_UE) && affine!=NULL) {     // for UE5 Bug
         // affine translarion
-        tJson* matrix = json_append_array_key(mesh, "matrix");
-        if (affine!=NULL) {
-            AffineTrans<double> bstrans = this->getAffineBaseTrans4Engine();
-            bool inv_ok = false;
-            AffineTrans<double> invroot = this->affineRoot.getInverseAffine(&inv_ok);
-            bool cmp_ok = bstrans.affineMatrixAfter(*affine);
-            cmp_ok = bstrans.affineMatrixBefore(invroot) && cmp_ok;
-            // 確保の失敗 (エラー状態)，有限でない値，射影の行列 (isAffineMatrix() が false) は出力しない (data_error)．
-            // 成分に分解できた場合は，従来どおり成分 (T*R*S) から行列を作り直す（glTF のノード行列は TRS に分解できる必要がある．
-            // せん断を含む場合は TRS の近似になる）．分解できない (特異) 場合は，古い成分で作り直さない．
-            // 特異な積の行列は，TRS で表せる場合（スケール 0 の列があり，0 でない列が互いに直交する）はそのまま出力し，
-            // 表せない場合（0 でない列が直交しない）は glTF の仕様 (Specification 3.5.3 Transformations) に反するので出力しない (data_error)．
-            bool fok = inv_ok && bstrans.isAffineMatrix();
-            if (fok && cmp_ok) bstrans.computeMatrix();
+        // affine が NULL の場合は変換を出力しない (単位変換)．以前は空の "matrix":[] を出力していた (glTF では 16要素が必要)．
+        AffineTrans<double> bstrans = this->getAffineBaseTrans4Engine();
+        bool inv_ok = false;
+        AffineTrans<double> invroot = this->affineRoot.getInverseAffine(&inv_ok);
+        bool cmp_ok = bstrans.affineMatrixAfter(*affine);
+        cmp_ok = bstrans.affineMatrixBefore(invroot) && cmp_ok;
+        // 確保の失敗 (エラー状態)，有限でない値，射影の行列 (isAffineMatrix() が false) は出力しない (data_error)．
+        // 成分に分解できた場合は，従来どおり成分 (T*R*S) から行列を作り直して matrix で出力する（glTF のノード行列は TRS に分解できる
+        // 必要がある．せん断を含む場合は TRS の近似になる）．分解できない (特異) 場合は，古い成分で作り直さない．
+        // 分解できない積の行列 (特異，又は JBXL_EPS 未満の極小のスケールを含む) は，TRS で表せる場合（全ての成分が 0 の列はスケール 0，
+        // 0 でない列は互いに直交する．極小でも 0 でないスケールは保つ）は translation, rotation, scale で出力する（_gltf_singular_trs()．
+        // Validator は行列式が 0 の matrix を TRS に分解できない (NODE_MATRIX_NON_TRS) とするが，scale が 0 の TRS は受理する）．
+        // 表せない場合（0 でない列が直交しない）は glTF の仕様 (Specification 3.5.3 Transformations) に反するので出力しない (data_error)．
+        bool fok = inv_ok && bstrans.isAffineMatrix();
+        if (fok && cmp_ok) bstrans.computeMatrix();
 
-            // float で出力できない値 (有限でない，又は FLT_MAX を超える) はキャストしない．data_error にする
-            // Root の逆変換が失敗した場合 (失敗時の単位変換) も出力しない
-            for (int j=1; j<=4; j++) {
-                for (int i=1; i<=4; i++) {
-                    if (!_float_value(bstrans.element(i, j))) fok = false;
+        // float で出力できない値 (有限でない，又は FLT_MAX を超える) はキャストしない．data_error にする
+        // Root の逆変換が失敗した場合 (失敗時の単位変換) も出力しない
+        for (int j=1; j<=4; j++) {
+            for (int i=1; i<=4; i++) {
+                if (!_float_value(bstrans.element(i, j))) fok = false;
+            }
+        }
+        bool use_trs = false;
+        double trs[10];
+        if (fok && !cmp_ok) {
+            double m[4][4];
+            fok = bstrans.getLatestMatrix(m);
+            if (fok) {
+                if (!_gltf_singular_trs(m, trs)) {
+                    PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is singular and cannot be decomposed to TRS.\n");
+                    this->data_error = true;
+                    fok = false;
                 }
+                else use_trs = true;
             }
-            bool trs_ok = true;
-            if (fok && !cmp_ok) {
-                double m[4][4];
-                fok = bstrans.getLatestMatrix(m);
-                trs_ok = _gltf_trs_matrix(m);
-            }
-            if (fok && !trs_ok) {
-                PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is singular and cannot be decomposed to TRS.\n");
+            else {
+                PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is in the error state (no more memory).\n");
                 this->data_error = true;
             }
-            else if (fok) {
-                for (int j=1; j<=4; j++) {
-                    for (int i=1; i<=4; i++) {
-                        float element = (float)bstrans.element(i, j);
-                        json_append_array_real_val(matrix, element);
+        }
+        else if (!fok) {
+            PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is not finite, not affine or out of float range, or no more memory.\n");
+            this->data_error = true;
+        }
+
+        if (fok) {
+            // float に変換した値を，元の float に戻せる有効桁数で出力する (_gltf_append_float())
+            bool out_ok = true;
+            if (use_trs) {
+                tJson* shift    = json_append_array_key(mesh, "translation");
+                tJson* rotation = json_append_array_key(mesh, "rotation");
+                tJson* scale    = json_append_array_key(mesh, "scale");
+                out_ok = (shift!=NULL && rotation!=NULL && scale!=NULL);
+                for (int i=0; i<3  && out_ok; i++) out_ok = _gltf_append_float(shift, trs[i]);
+                for (int i=3; i<7  && out_ok; i++) out_ok = _gltf_append_float(rotation, trs[i]);
+                for (int i=7; i<10 && out_ok; i++) out_ok = _gltf_append_float(scale, trs[i]);
+            }
+            else {
+                tJson* matrix = json_append_array_key(mesh, "matrix");
+                out_ok = (matrix!=NULL);
+                for (int j=1; j<=4 && out_ok; j++) {
+                    for (int i=1; i<=4 && out_ok; i++) {
+                        out_ok = _gltf_append_float(matrix, bstrans.element(i, j));
                     }
                 }
             }
-            else {
-                PRINT_MESG("GLTFData::addNodes: ERROR: node matrix is not finite, not affine or out of float range, or no more memory.\n");
+            if (!out_ok) {
+                PRINT_MESG("GLTFData::addNodes: ERROR: no more memory for the node transform.\n");
                 this->data_error = true;
             }
-            bstrans.free();
-            invroot.free();
         }
+        bstrans.free();
+        invroot.free();
     }
 
-    json_append_array_int_val(this->nodes_children, this->node_no);
+    if (!_gltf_append_int(this->nodes_children, this->node_no)) {     // JSON の確保の失敗
+        PRINT_MESG("GLTFData::addNodes: ERROR: no more memory for the children of the root node.\n");
+        this->data_error = true;
+    }
     this->node_no++;
 
     return;
@@ -1780,10 +2175,21 @@ void  GLTFData::addSkeletonNodes(void)
         memset(buf, 0, LBUF);
         if (s==0) snprintf(buf, LBUF-1, JBXL_GLTF_NODES_ARMATURE);
         else      snprintf(buf, LBUF-1, JBXL_GLTF_NODES_ARMATURE_N, s+1);
-        tJson* skeleton_root = json_insert_parse(this->nodes, buf);
+        tJson* skeleton_root = json_insert_parse_strict(this->nodes, buf);
         tJson* skeleton_children = json_append_array_key(skeleton_root, "children");
-        for (int j=0; j<njnt; j++) {
-            if (parent[j]<0) json_append_array_int_val(skeleton_children, skeleton.joints[j].node);
+        if (skeleton_root==NULL || skeleton_children==NULL) {      // JSON の確保の失敗
+            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the armature node.\n");
+            this->data_error = true;
+            return;
+        }
+        bool child_ok = true;
+        for (int j=0; j<njnt && child_ok; j++) {
+            if (parent[j]<0) child_ok = _gltf_append_int(skeleton_children, skeleton.joints[j].node);
+        }
+        if (!child_ok) {                // JSON の確保の失敗
+            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the children of the armature node.\n");
+            this->data_error = true;
+            return;
         }
         tJson* skeleton_matrix = json_append_array_key(skeleton_root, "matrix");
         if (!_float_matrix4(skeleton.armature)) {           // registerSkinJoints() で検査済み
@@ -1791,26 +2197,50 @@ void  GLTFData::addSkeletonNodes(void)
             this->data_error = true;
             return;
         }
-        for (int j=0; j<4; j++) {
-            for (int i=0; i<4; i++) {
-                json_append_array_real_val(skeleton_matrix, (float)skeleton.armature[i][j]);
+        bool out_ok = (skeleton_matrix!=NULL);
+        for (int j=0; j<4 && out_ok; j++) {
+            for (int i=0; i<4 && out_ok; i++) {
+                out_ok = _gltf_append_float(skeleton_matrix, skeleton.armature[i][j]);
             }
         }
-        json_append_array_int_val(this->nodes_children, armature_node);
+        if (!out_ok) {
+            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the armature matrix.\n");
+            this->data_error = true;
+            return;
+        }
+        if (!_gltf_append_int(this->nodes_children, armature_node)) {   // JSON の確保の失敗
+            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the children of the root node.\n");
+            this->data_error = true;
+            return;
+        }
         this->node_no++;
 
         // Joints
         for (int j=0; j<njnt; j++) {
             GLTFSkeletonJoint& joint = skeleton.joints[j];
-            memset(buf, 0, LBUF);
-            snprintf(buf, LBUF-1, JBXL_GLTF_NODES_SKLTN, joint.name.c_str());
-            tJson* skltn = json_insert_parse(this->nodes, buf);
+            tJson* skltn = NULL;
+            Buffer name_str;    // エスケープした名前 (joint.name は "name" の形)
+            if (_gltf_json_string(joint.name.c_str(), true, &name_str)) {
+                memset(buf, 0, LBUF);
+                if (_gltf_fmt_ok(snprintf(buf, LBUF-1, JBXL_GLTF_NODES_SKLTN, (char*)name_str.buf))) skltn = _gltf_insert(this->nodes, buf);
+            }
+            free_Buffer(&name_str);
+            if (!_gltf_named_node_ok(skltn, NULL)) skltn = NULL;    // 確保の失敗，又は名前が長過ぎる
 
             int count = 0;
             tJson* children = json_append_array_key(skltn, "children");
+            if (skltn==NULL || children==NULL) {                    // JSON の確保の失敗
+                PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the joint node %s.\n", joint.name.c_str());
+                this->data_error = true;
+                return;
+            }
             for (int k=0; k<njnt; k++) {
                 if (parent[k]==j) {
-                    json_append_array_int_val(children, skeleton.joints[k].node);
+                    if (!_gltf_append_int(children, skeleton.joints[k].node)) {     // JSON の確保の失敗
+                        PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the children of the joint node %s.\n", joint.name.c_str());
+                        this->data_error = true;
+                        return;
+                    }
                     count++;
                 }
             }
@@ -1831,15 +2261,24 @@ void  GLTFData::addSkeletonNodes(void)
                 this->data_error = true;
                 return;
             }
+            // float に変換した値を，元の float に戻せる有効桁数で出力する (_gltf_append_float())．確保の失敗は data_error
             tJson* shift = json_append_array_key(skltn, "translation");
-            for (int i=0; i<3; i++) json_append_array_real_val(shift, (float)trs[i]);
-            if (fabs(trs[3])>JBXL_GLTF_TRS_EPS || fabs(trs[4])>JBXL_GLTF_TRS_EPS || fabs(trs[5])>JBXL_GLTF_TRS_EPS) {
+            bool jnt_ok = (shift!=NULL);
+            for (int i=0; i<3 && jnt_ok; i++) jnt_ok = _gltf_append_float(shift, trs[i]);
+            if (jnt_ok && (fabs(trs[3])>JBXL_GLTF_TRS_EPS || fabs(trs[4])>JBXL_GLTF_TRS_EPS || fabs(trs[5])>JBXL_GLTF_TRS_EPS)) {
                 tJson* rotation = json_append_array_key(skltn, "rotation");
-                for (int i=3; i<7; i++) json_append_array_real_val(rotation, (float)trs[i]);
+                jnt_ok = (rotation!=NULL);
+                for (int i=3; i<7 && jnt_ok; i++) jnt_ok = _gltf_append_float(rotation, trs[i]);
             }
-            if (fabs(trs[7]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[8]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[9]-1.0)>JBXL_GLTF_TRS_EPS) {
+            if (jnt_ok && (fabs(trs[7]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[8]-1.0)>JBXL_GLTF_TRS_EPS || fabs(trs[9]-1.0)>JBXL_GLTF_TRS_EPS)) {
                 tJson* scale = json_append_array_key(skltn, "scale");
-                for (int i=7; i<10; i++) json_append_array_real_val(scale, (float)trs[i]);
+                jnt_ok = (scale!=NULL);
+                for (int i=7; i<10 && jnt_ok; i++) jnt_ok = _gltf_append_float(scale, trs[i]);
+            }
+            if (!jnt_ok) {
+                PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the transform of joint %s.\n", joint.name.c_str());
+                this->data_error = true;
+                return;
             }
             this->node_no++;
         }
@@ -1851,10 +2290,19 @@ void  GLTFData::addSkeletonNodes(void)
         if (sj.skin==NULL || sj.skeleton<0 || sj.skeleton>=(int)this->skeletons.size()) continue;
         GLTFSkeleton& skeleton = this->skeletons[sj.skeleton];
         int armature_node = skeleton.joints.empty() ? 0 : skeleton.joints[0].node - 1;
-        json_append_obj_int_val(sj.skin, "skeleton", armature_node);
-        tJson* jnt = json_append_array_key(sj.skin, "joints");
+        bool skel_ok = _gltf_append_obj_int(sj.skin, "skeleton", armature_node);
+        tJson* jnt = skel_ok ? json_append_array_key(sj.skin, "joints") : NULL;
+        if (jnt==NULL) {                // JSON の確保の失敗
+            PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the joints of the skin.\n");
+            this->data_error = true;
+            return;
+        }
         for (int j=0; j<(int)sj.joints.size(); j++) {
-            json_append_array_int_val(jnt, skeleton.joints[sj.joints[j]].node);
+            if (!_gltf_append_int(jnt, skeleton.joints[sj.joints[j]].node)) {     // JSON の確保の失敗
+                PRINT_MESG("GLTFData::addSkeletonNodes: ERROR: no more memory for the joints of the skin.\n");
+                this->data_error = true;
+                return;
+            }
         }
     }
     return;
@@ -1873,20 +2321,29 @@ void  GLTFData::addTextures(MeshFacetNode* facet)
             //
             if (lt==NULL) {
                 Buffer file_name = make_Buffer_str(image_name);
-                canonical_filename_Buffer(&file_name, TRUE);
+                if (file_name.buf!=NULL) canonical_filename_Buffer(&file_name, TRUE);
                 tList* ltend = find_tList_end(this->image_list);
-                add_tList_node_bystr(ltend, this->image_no, 0, (char*)file_name.buf, NULL, NULL, 0);
-                // images
-                memset(buf, 0, LBUF);
-                snprintf(buf, LBUF-1, JBXL_GLTF_IMAGES, (char*)file_name.buf);
-                json_insert_parse(this->images, buf);
-
+                tList* added = (file_name.buf!=NULL) ? add_tList_node_bystr(ltend, this->image_no, 0, (char*)file_name.buf, NULL, NULL, 0) : NULL;
+                // images（uri はエスケープする．JBXL_GLTF_IMAGES の uri は "%s" なので，引用符を含むエスケープした文字列用の書式を使う）
+                Buffer uri_str;
+                bool ok = added!=NULL && _gltf_json_string((char*)file_name.buf, false, &uri_str);
+                if (ok) {
+                    memset(buf, 0, LBUF);
+                    ok = _gltf_fmt_ok(snprintf(buf, LBUF-1, "{\"uri\":%s}", (char*)uri_str.buf)) && _gltf_insert(this->images, buf)!=NULL;
+                    free_Buffer(&uri_str);
+                }
                 // textures
-                memset(buf, 0, LBUF);
-                snprintf(buf, LBUF-1, JBXL_GLTF_TEXTURES, this->image_no);
-                json_insert_parse(this->textures, buf);
-
+                if (ok) {
+                    memset(buf, 0, LBUF);
+                    snprintf(buf, LBUF-1, JBXL_GLTF_TEXTURES, this->image_no);
+                    ok = _gltf_insert(this->textures, buf)!=NULL;
+                }
                 free_Buffer(&file_name);
+                if (!ok) {      // 確保の失敗 (画像と textures の番号がずれるので，以降を出力しない)
+                    PRINT_MESG("GLTFData::addTextures: ERROR: no more memory for the image (%s).\n", image_name);
+                    this->data_error = true;
+                    return;
+                }
                 this->image_no++;
             }
         }
@@ -1910,28 +2367,39 @@ void  GLTFData::addMaterials(MeshFacetNode* facet)
             tList* lt = search_key_tList(this->material_list, material_name, 1);
             if (lt==NULL) {
                 tList* ltend = find_tList_end(this->material_list);
-                add_tList_node_bystr(ltend, this->material_no, 0, material_name, NULL, NULL, 0);
+                tList* added = add_tList_node_bystr(ltend, this->material_no, 0, material_name, NULL, NULL, 0);
                 // 
                 char* image_name = (char*)facet->material_param.texture.getName();
                 Buffer file_name = make_Buffer_bystr(image_name);
-                canonical_filename_Buffer(&file_name, TRUE);
+                if (file_name.buf!=NULL) canonical_filename_Buffer(&file_name, TRUE);
                 int img_no = 0;
-                lt = search_key_tList(this->image_list, (char*)file_name.buf, 1);
+                lt = (file_name.buf!=NULL) ? search_key_tList(this->image_list, (char*)file_name.buf, 1) : NULL;
                 if (lt!=NULL) {
                     img_no = lt->ldat.id;
                 }
-                else {
+                else if (file_name.buf!=NULL) {
                     PRINT_MESG("GLTFData::addMaterials: ERROR: lost image file (%s). this is coding miss!\n", (char*)file_name.buf);
                 }
+                bool ok = added!=NULL && (image_name==NULL || file_name.buf!=NULL);
                 free_Buffer(&file_name);
-                //
-                memset(buf, 0, LBUF);
-                snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_NAME_PBR, material_name, img_no);
-                json_insert_parse(this->materials, buf);
-                tJson* pbr = search_key_json(this->materials, "pbrMetallicRoughness", FALSE, this->material_no + 1);
-                if (pbr!=NULL) {
-                    this->addMaterialParameters(pbr, facet, img_no);
+                // 名前はエスケープする (JBXL_GLTF_MTLS_NAME_PBR の名前は "%s" なので，引用符を含むエスケープした名前用の書式を使う)
+                tJson* mtl = NULL;
+                Buffer name_str;
+                if (ok && _gltf_json_string(material_name, false, &name_str)) {
+                    memset(buf, 0, LBUF);
+                    if (_gltf_fmt_ok(snprintf(buf, LBUF-1, "{\"name\":%s,\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":%d,\"texCoord\":0}}}",
+                                              (char*)name_str.buf, img_no))) {
+                        mtl = _gltf_insert(this->materials, buf);
+                    }
+                    free_Buffer(&name_str);
                 }
+                tJson* pbr = (mtl!=NULL) ? search_key_json(this->materials, "pbrMetallicRoughness", FALSE, this->material_no + 1) : NULL;
+                if (pbr==NULL) {    // 確保の失敗，又は名前が長過ぎる (マテリアルの番号がずれるので，以降を出力しない)
+                    PRINT_MESG("GLTFData::addMaterials: ERROR: no more memory for the material (%s).\n", material_name);
+                    this->data_error = true;
+                    return;
+                }
+                this->addMaterialParameters(pbr, facet, img_no);
                 this->material_no++;
             }
         }
@@ -1995,22 +2463,28 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_
     float green     = (float)texture.getColor(1);
     float blue      = (float)texture.getColor(2);
     float transp    = (float)texture.getColor(3);
+    // 係数は _gltf_float_str() で文字列にする（"%f" はロケール (LC_NUMERIC) によって小数点が ',' になり，JSON として不正になる）．
+    // float で表せない値は出力しない (data_error)
+    char v1[LEN_REAL*2], v2[LEN_REAL*2], v3[LEN_REAL*2], v4[LEN_REAL*2];
+    bool mtl_err = false;
+    bool num_ok = _gltf_float_str(v1, LEN_REAL*2, red) && _gltf_float_str(v2, LEN_REAL*2, green) &&
+                  _gltf_float_str(v3, LEN_REAL*2, blue) && _gltf_float_str(v4, LEN_REAL*2, transp);
     memset(buf, 0, LBUF);
-    snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_BCOLORF, red, green, blue, transp);
-    json_insert_parse(pbr, buf);
+    if (num_ok) snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_BCOLORF_STR, v1, v2, v3, v4);
+    if (!num_ok || json_insert_parse_strict(pbr, buf)==NULL) mtl_err = true;
 
     // OpenSim (Blinn-Phong) のマテリアルは金属ではない．
     // glTF では metallicFactor を省略すると 1.0（金属）になるため，常に 0.0 を出力する．
     memset(buf, 0, LBUF);
-    snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_METALF, 0.0f);
-    json_insert_parse(pbr, buf);
+    snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_METALF_STR, "0");
+    if (json_insert_parse_strict(pbr, buf)==NULL) mtl_err = true;
 
     // 滑らかさ．地形は従来どおり roughnessFactor を出力しない（既定値 1.0）
     if (kind_obj!='E') {        // !Earth
         float smoothness = _gltf_smoothness(&param);
         memset(buf, 0, LBUF);
-        snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_ROUGHF, 1.0f - smoothness);
-        json_insert_parse(pbr, buf);
+        if (_gltf_float_str(v1, LEN_REAL*2, 1.0f - smoothness)) snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_ROUGHF_STR, v1);
+        if (buf[0]=='\0' || json_insert_parse_strict(pbr, buf)==NULL) mtl_err = true;
     }
 
     //
@@ -2021,32 +2495,32 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_
     // Base64 の符号化に含まれるので変更しない．木のテクスチャはアルファを持つものとして扱う．
     bool tree_mask = (kind_obj=='T' && this->tree_alpha_mask && alpha_mode==MATERIAL_ALPHA_MASKING);
     if ((kind_obj=='T' || kind_obj=='G') && !tree_mask) {       // Tree and Grass
-        json_insert_parse(pbr->prev, "{\"alphaMode\":\"BLEND\"}");
+        if (_gltf_insert(pbr->prev, "{\"alphaMode\":\"BLEND\"}")==NULL) mtl_err = true;
     }
     else if (alpha_mode==MATERIAL_ALPHA_NONE) {
-        json_insert_parse(pbr->prev, "{\"alphaMode\":\"OPAQUE\"}");
+        if (_gltf_insert(pbr->prev, "{\"alphaMode\":\"OPAQUE\"}")==NULL) mtl_err = true;
     }
     else if (alpha_mode==MATERIAL_ALPHA_BLENDING && hasAlpha) {
-        json_insert_parse(pbr->prev, "{\"alphaMode\":\"BLEND\"}");
+        if (_gltf_insert(pbr->prev, "{\"alphaMode\":\"BLEND\"}")==NULL) mtl_err = true;
     }
     else if (alpha_mode==MATERIAL_ALPHA_MASKING && (hasAlpha || tree_mask)) {
-        json_insert_parse(pbr->prev, "{\"alphaMode\":\"MASK\"}");
+        if (_gltf_insert(pbr->prev, "{\"alphaMode\":\"MASK\"}")==NULL) mtl_err = true;
         // TextureParam の AlphaCutoff は 0〜1 の値（oarconv は OpenSim の AlphaMaskCutoff（0〜255）を 255 で割って設定する．
         // 木は 0.5）．glTF の alphaCutoff も 0〜1 なので，そのまま使う．alpha < cutoff の画素を描画しない点は glTF と同じ
         // （0 なら全ての画素を描画する）．
         float cutoff = (float)texture.getAlphaCutoff();
         memset(buf, 0, LBUF);
-        snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_CUTOFF, cutoff);
-        json_insert_parse(pbr->prev, buf);
+        if (_gltf_float_str(v1, LEN_REAL*2, cutoff)) snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_CUTOFF_STR, v1);
+        if (buf[0]=='\0' || json_insert_parse_strict(pbr->prev, buf)==NULL) mtl_err = true;
     }
     //else if (alpha_mode==MATERIAL_ALPHA_EMISSIVE) {
     //}
     else {
         if (transp<=0.99) {
-            json_insert_parse(pbr->prev, "{\"alphaMode\":\"BLEND\"}");
+            if (_gltf_insert(pbr->prev, "{\"alphaMode\":\"BLEND\"}")==NULL) mtl_err = true;
         }
         else {
-            json_insert_parse(pbr->prev, "{\"alphaMode\":\"OPAQUE\"}");
+            if (_gltf_insert(pbr->prev, "{\"alphaMode\":\"OPAQUE\"}")==NULL) mtl_err = true;
         }
     }
 
@@ -2054,12 +2528,14 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_
     float glow = (float)param.getGlow();
     if (glow>0.0) {
         memset(buf, 0, LBUF);
-        snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_EMISSIVE, glow*red, glow*green, glow*blue);
-        json_insert_parse(pbr->prev, buf);
+        if (_gltf_float_str(v1, LEN_REAL*2, glow*red) && _gltf_float_str(v2, LEN_REAL*2, glow*green) && _gltf_float_str(v3, LEN_REAL*2, glow*blue)) {
+            snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_EMISSIVE_STR, v1, v2, v3);
+        }
+        if (buf[0]=='\0' || json_insert_parse_strict(pbr->prev, buf)==NULL) mtl_err = true;
         if (tex_no>=0) {
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_MTLS_EMISSIVE_TEX, tex_no);
-            json_insert_parse(pbr->prev, buf);
+            if (_gltf_insert(pbr->prev, buf)==NULL) mtl_err = true;
         }
     }
 
@@ -2072,12 +2548,16 @@ void  GLTFData::addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_
     // extensionsRequired には入れないので，未対応のビューアでは通常の PBR として表示される．
     bool avatar_trans = (param.isAvatar() && kind_obj=='O' && alpha_mode==MATERIAL_ALPHA_BLENDING && hasAlpha);
     if ((param.getBright()>0.5 && kind_obj!='E') || avatar_trans) {
-        json_insert_parse(pbr->prev, JBXL_GLTF_MTLS_UNLIT);
+        if (_gltf_insert(pbr->prev, JBXL_GLTF_MTLS_UNLIT)==NULL) mtl_err = true;
         tJson* ext = search_key_json(this->json_data, "extensionsUsed", FALSE, 1);
-        if (ext==NULL) {
-            ext = json_append_array_key(this->json_data, "extensionsUsed");
-            json_append_array_str_val(ext, JBXL_GLTF_EXT_UNLIT);
+        if (ext==NULL) {    // キーと値を 1回でパースして追加する (途中までの追加をしない)
+            if (_gltf_insert(this->json_data, "{\"extensionsUsed\":[\"" JBXL_GLTF_EXT_UNLIT "\"]}")==NULL) mtl_err = true;
         }
+    }
+
+    if (mtl_err) {
+        PRINT_MESG("GLTFData::addMaterialParameters: ERROR: material factor is out of float range, or no more memory.\n");
+        this->data_error = true;
     }
 
     DEBUG_MODE param.printParam(stderr);
@@ -2092,6 +2572,11 @@ void  GLTFData::addMeshes(MeshFacetNode* facet)
     int acsr_no = 0;
 
     tJson* primitives = json_append_array_key(this->meshes, "primitives");
+    if (primitives==NULL) {     // JSON の確保の失敗 (以前は "primitives" の無いメッシュを出力していた)
+        PRINT_MESG("GLTFData::addMeshes: ERROR: no more memory for the primitives.\n");
+        this->data_error = true;
+        return;
+    }
     while (facet!=NULL) {
         // material_id が空 (テクスチャ名が無い) の場合は，material を持たないプリミティブにする
         int mtl_no = -1;
@@ -2122,7 +2607,10 @@ void  GLTFData::addMeshes(MeshFacetNode* facet)
             else           snprintf(buf, LBUF-1, JBXL_GLTF_MESHES_PRIM_NOMTL, acsr_no, acsr_no+1, acsr_no+2, acsr_no+3);
             this->mesh_prim_no += 4;
         }
-        json_insert_parse(primitives, buf);
+        if (json_insert_parse_strict(primitives, buf)==NULL) {     // JSON の確保の失敗
+            PRINT_MESG("GLTFData::addMeshes: ERROR: no more memory for the primitive.\n");
+            this->data_error = true;
+        }
 
         this->mesh_no++;
         facet = facet->next;
@@ -2138,7 +2626,11 @@ void  GLTFData::addSkins(void)
     
     memset(buf, 0, LBUF);
     snprintf(buf, LBUF-1, JBXL_GLTF_SKINS, this->accessor_no);
-    tJson* skn = json_insert_parse(skins, buf);
+    tJson* skn = _gltf_insert(skins, buf);
+    if (skn==NULL) {        // 確保の失敗
+        PRINT_MESG("GLTFData::addSkins: ERROR: no more memory for the skin.\n");
+        this->data_error = true;
+    }
 
     // skeleton と joints は closeSolid() の addSkeletonNodes() で追加する
     this->shell_skin.skin = skn;
@@ -2165,7 +2657,7 @@ void  GLTFData::closeSolid(void)
         else                                   createBinDataSoA();
     }
 
-    if (this->skins->next==NULL) del_json_node(&this->skins);
+    if (this->skins!=NULL && this->skins->next==NULL) del_json_node(&this->skins);
 
     return;
 }
@@ -2213,7 +2705,7 @@ void  GLTFData::addBufferViewsAoS(MeshFacetNode* facet)
         unsigned int i_length = (unsigned int)facet->num_index*uint_size;                       // I(1) x n
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS_ELEMENT, 0, this->bin_offset, i_length);
-        json_insert_parse(this->buffviews, buf);
+        if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->bin_offset += i_length;
 
         if (this->has_joints){
@@ -2221,7 +2713,7 @@ void  GLTFData::addBufferViewsAoS(MeshFacetNode* facet)
             unsigned int j_length = (unsigned int)facet->num_vertex*j_stride;                   // (V, N, U, J, W) x n
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS, 0, this->bin_offset, j_length, j_stride);
-            json_insert_parse(this->buffviews, buf);
+            if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
             this->bin_offset += j_length;
         }
         else {
@@ -2229,12 +2721,38 @@ void  GLTFData::addBufferViewsAoS(MeshFacetNode* facet)
             unsigned int v_length = (unsigned int)facet->num_vertex*v_stride;                   // (V, N, U) x n
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS, 0, this->bin_offset, v_length, v_stride);
-            json_insert_parse(this->buffviews, buf);
+            if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
             this->bin_offset += v_length;
         }
         facet = facet->next;
     }
     return;
+}
+
+
+/**
+bool  GLTFData::addAccessorPositionMinMax(int view, unsigned int offset, int count, gltfFacetMinMax& mm)
+
+POSITION の accessor (VEC3, float) を min/max 付きで追加する．min/max は getFacetMinMax() で求めた float の値
+（BIN データの値と同じ）を，元の float に戻せる有効桁数 (JBXL_GLTF_FLOAT_PREC) で出力する．
+（以前は "%f" で出力していたので，小数点以下 6桁に丸められ，Validator の ACCESSOR_MIN_MISMATCH 等になっていた）
+
+@retval true   追加した．
+@retval false  min/max が float で表せない，文字列が溢れる，又はメモリを確保できない．追加しない．
+*/
+bool  GLTFData::addAccessorPositionMinMax(int view, unsigned int offset, int count, gltfFacetMinMax& mm)
+{
+    char vmax[3][LEN_REAL*2], vmin[3][LEN_REAL*2];
+    bool ok = _gltf_float_str(vmax[0], LEN_REAL*2, mm.vertex_x_max) && _gltf_float_str(vmax[1], LEN_REAL*2, mm.vertex_y_max) &&
+              _gltf_float_str(vmax[2], LEN_REAL*2, mm.vertex_z_max) && _gltf_float_str(vmin[0], LEN_REAL*2, mm.vertex_x_min) &&
+              _gltf_float_str(vmin[1], LEN_REAL*2, mm.vertex_y_min) && _gltf_float_str(vmin[2], LEN_REAL*2, mm.vertex_z_min);
+    if (!ok) return false;
+
+    char buf[LBUF];
+    int len = snprintf(buf, LBUF, JBXL_GLTF_ACCESSORS_V3_STR, view, offset, 5126, count, "VEC3",
+                       vmax[0], vmax[1], vmax[2], vmin[0], vmin[1], vmin[2]);
+    if (len<0 || len>=LBUF) return false;
+    return json_insert_parse_strict(this->accessors, buf)!=NULL;
 }
 
 
@@ -2260,28 +2778,28 @@ void  GLTFData::addAccessorsAoS(MeshFacetNode* facet)
         // accessor of indexies
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, 0U, 5125, facet->num_index, "SCALAR");            // 5125: unsigned int
-        json_insert_parse(this->accessors, buf);
+        if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->view_no++;
         this->accessor_no++;
 
         // accessors of vertex/normal/uvmap
         unsigned int offset = 0;
-        memset(buf, 0, LBUF);
-        snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS_V3, this->view_no, 0U, 5126, facet->num_vertex, "VEC3",
-                 mm.vertex_x_max, mm.vertex_y_max, mm.vertex_z_max, mm.vertex_x_min, mm.vertex_y_min, mm.vertex_z_min);
-        json_insert_parse(this->accessors, buf);
+        if (!this->addAccessorPositionMinMax(this->view_no, 0U, facet->num_vertex, mm)) {
+            PRINT_MESG("GLTFData::addAccessorsAoS: ERROR: accessor of positions cannot be added (min/max is out of float range, or no more memory).\n");
+            this->data_error = true;
+        }
         offset += float_size*3U;
         this->accessor_no++;
         //
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, offset, 5126, facet->num_vertex, "VEC3");         // 5126: float
-        json_insert_parse(this->accessors, buf);
+        if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
         offset += float_size*3U;
         this->accessor_no++;
         //
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, offset, 5126, facet->num_vertex, "VEC2");
-        json_insert_parse(this->accessors, buf);
+        if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
         offset += float_size*2U;
         this->accessor_no++;
         //
@@ -2289,13 +2807,13 @@ void  GLTFData::addAccessorsAoS(MeshFacetNode* facet)
             // weighted joints
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, offset, 5123, facet->num_vertex, "VEC4");     // 5123: short unsigned int
-            json_insert_parse(this->accessors, buf);
+            if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
             offset += shortu_size*4U;
             this->accessor_no++;
             // weight value
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, offset, 5126, facet->num_vertex, "VEC4");
-            json_insert_parse(this->accessors, buf);
+            if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
             offset += float_size*4U;
             this->accessor_no++;
         }
@@ -2329,8 +2847,9 @@ void  GLTFData::createBinDataSeqAoS(MeshFacetNode* facet, int shell_indexes, int
         temp_len += (unsigned int)shell_vertexes*(j_length + w_length);      // + J, W of the Shell
     }
     unsigned char* temp_buffer = (unsigned char*)malloc(temp_len);
-    if (temp_buffer==NULL) {
+    if (temp_buffer==NULL) {      // BIN データが欠けるので出力しない (以前はエラーにしていなかった)
         PRINT_MESG("GLTFData::createBinDataSeqAoS: ERROR: temp_buffer. no more memory.\n");
+        this->data_error = true;
         return;
     }
     //
@@ -2338,6 +2857,7 @@ void  GLTFData::createBinDataSeqAoS(MeshFacetNode* facet, int shell_indexes, int
         this->bin_buffer = make_Buffer(temp_len);
         if (this->bin_buffer.bufsz<=0) {
             PRINT_MESG("GLTFData::createBinDataSeqAoS: ERROR: bin_buffer. no more memory.\n");
+            this->data_error = true;
             ::free(temp_buffer);
             return;
         }
@@ -2425,7 +2945,10 @@ void  GLTFData::createBinDataSeqAoS(MeshFacetNode* facet, int shell_indexes, int
         facet = facet->next;
     }
     //
-    cat_b2Buffer(temp_buffer, &(this->bin_buffer), temp_len);
+    if (cat_b2Buffer(temp_buffer, &(this->bin_buffer), (int)temp_len)<0) {     // 確保の失敗 (bufferView と BIN データが一致しない．戻り値は連結後の長さ)
+        PRINT_MESG("GLTFData::createBinDataSeq: ERROR: bin_buffer. no more memory.\n");
+        this->data_error = true;
+    }
     ::free(temp_buffer);
 
     return;
@@ -2459,28 +2982,28 @@ void  GLTFData::addBufferViewsSoA(MeshFacetNode* facet)
         length = (unsigned int)facet->num_index*uint_size;
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS_ELEMENT, 0, this->bin_offset, length);
-        json_insert_parse(this->buffviews, buf);
+        if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->bin_offset += length;
 
         // bufferview of vertex
         length = (unsigned int)facet->num_vertex*float_size*3U;
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS, 0, this->bin_offset, length, float_size*3U);
-        json_insert_parse(this->buffviews, buf);
+        if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->bin_offset += length;
 
         // bufferview of normal
         length = (unsigned int)facet->num_vertex*float_size*3U;
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS, 0, this->bin_offset, length, float_size*3U);
-        json_insert_parse(this->buffviews, buf);
+        if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->bin_offset += length;
 
         // bufferview of uvmap
         length = (unsigned int)facet->num_vertex*float_size*2U;
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS, 0, this->bin_offset, length, float_size*2U);
-        json_insert_parse(this->buffviews, buf);
+        if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->bin_offset += length;
 
         if (this->has_joints) {
@@ -2488,14 +3011,14 @@ void  GLTFData::addBufferViewsSoA(MeshFacetNode* facet)
             length = (unsigned int)facet->num_vertex*shortu_size*4U;
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS, 0, this->bin_offset, length, shortu_size*4U);
-            json_insert_parse(this->buffviews, buf);
+            if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
             this->bin_offset += length;
 
             // weight value
             length = (unsigned int)facet->num_vertex*float_size*4U;
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS, 0, this->bin_offset, length, float_size*4U);
-            json_insert_parse(this->buffviews, buf);
+            if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
             this->bin_offset += length;
         }
         facet = facet->next;
@@ -2515,27 +3038,27 @@ void  GLTFData::addAccessorsSoA(MeshFacetNode* facet)
         // accessor of indexies
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, 0U, 5125, facet->num_index, "SCALAR");        // 5125: unsigned int
-        json_insert_parse(this->accessors, buf);
+        if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->view_no++;
         this->accessor_no++;
 
         // accessors of vertex/normal/uvmap
-        memset(buf, 0, LBUF);
-        snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS_V3, this->view_no, 0U, 5126, facet->num_vertex, "VEC3",
-                 mm.vertex_x_max, mm.vertex_y_max, mm.vertex_z_max, mm.vertex_x_min, mm.vertex_y_min, mm.vertex_z_min);
-        json_insert_parse(this->accessors, buf);
+        if (!this->addAccessorPositionMinMax(this->view_no, 0U, facet->num_vertex, mm)) {
+            PRINT_MESG("GLTFData::addAccessorsSoA: ERROR: accessor of positions cannot be added (min/max is out of float range, or no more memory).\n");
+            this->data_error = true;
+        }
         this->view_no++;
         this->accessor_no++;
         //
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, 0U, 5126, facet->num_vertex, "VEC3");         // 5126: floaat
-        json_insert_parse(this->accessors, buf);
+        if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->view_no++;
         this->accessor_no++;
         //
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, 0U, 5126, facet->num_vertex, "VEC2");
-        json_insert_parse(this->accessors, buf);
+        if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
         this->view_no++;
         this->accessor_no++;
         
@@ -2543,13 +3066,13 @@ void  GLTFData::addAccessorsSoA(MeshFacetNode* facet)
             // weighted joints
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS,  this->view_no, 0U, 5123, facet->num_vertex, "VEC4");    // 5123: short unsigned int
-            json_insert_parse(this->accessors, buf);
+            if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
             this->view_no++;
             this->accessor_no++;
             // weight value
             memset(buf, 0, LBUF);
             snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS,  this->view_no, 0U, 5126, facet->num_vertex, "VEC4");
-            json_insert_parse(this->accessors, buf);
+            if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
             this->view_no++;
             this->accessor_no++;
         }
@@ -2590,8 +3113,9 @@ void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int
         temp_len += (unsigned int)shell_vertexes*(j_length + w_length);      // + J, W of the Shell
     }
     unsigned char* temp_buffer = (unsigned char*)malloc(temp_len);
-    if (temp_buffer==NULL) {
+    if (temp_buffer==NULL) {      // BIN データが欠けるので出力しない (以前はエラーにしていなかった)
         PRINT_MESG("GLTFData::createBinDataSeqSoA: ERROR: temp_buffer. no more memory.\n");
+        this->data_error = true;
         return;
     }
     //
@@ -2599,6 +3123,7 @@ void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int
         this->bin_buffer = make_Buffer(temp_len);
         if (this->bin_buffer.bufsz<=0) {
             PRINT_MESG("GLTFData::createBinDataSeqSoA: ERROR: bin_buffer. no more memory.\n");
+            this->data_error = true;
             ::free(temp_buffer);
             return;
         }
@@ -2723,7 +3248,10 @@ void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int
         facet = facet->next;
     }
     //
-    cat_b2Buffer(temp_buffer, &(this->bin_buffer), temp_len);
+    if (cat_b2Buffer(temp_buffer, &(this->bin_buffer), (int)temp_len)<0) {     // 確保の失敗 (bufferView と BIN データが一致しない．戻り値は連結後の長さ)
+        PRINT_MESG("GLTFData::createBinDataSeq: ERROR: bin_buffer. no more memory.\n");
+        this->data_error = true;
+    }
     ::free(temp_buffer);
 
     return;
@@ -2974,6 +3502,7 @@ void  GLTFData::createBinDataAoS(void)
     this->bin_buffer = make_Buffer(buffer_len);
     if (this->bin_buffer.buf==NULL) {
         PRINT_MESG("GLTFData::createBinDataAoS: ERROR: No more memory.\n");
+        this->data_error = true;
         return;
     }
 
@@ -3023,6 +3552,11 @@ void  GLTFData::createBinDataAoS(void)
 
         shell_node = shell_node->next;
     }
+    // 連結の確保の失敗 (bufferView と BIN データが一致しない．以前は無視していた)
+    if (this->bin_buffer.vldsz<0 || (unsigned int)this->bin_buffer.vldsz!=buffer_len) {
+        PRINT_MESG("GLTFData::createBinDataAoS: ERROR: No more memory.\n");
+        this->data_error = true;
+    }
     return;
 }
 
@@ -3059,6 +3593,7 @@ void  GLTFData::createBinDataSoA(void)
     this->bin_buffer = make_Buffer(buffer_len);
     if (this->bin_buffer.buf==NULL) {
         PRINT_MESG("GLTFData::createBinDataSoA: ERROR: No more memory.\n");
+        this->data_error = true;
         return;
     }
 
@@ -3118,6 +3653,11 @@ void  GLTFData::createBinDataSoA(void)
 
         shell_node = shell_node->next;
     }
+    // 連結の確保の失敗 (bufferView と BIN データが一致しない．以前は無視していた)
+    if (this->bin_buffer.vldsz<0 || (unsigned int)this->bin_buffer.vldsz!=buffer_len) {
+        PRINT_MESG("GLTFData::createBinDataSoA: ERROR: No more memory.\n");
+        this->data_error = true;
+    }
     return;
 }
 
@@ -3134,7 +3674,7 @@ void  GLTFData::addBufferViewsIBM(void)
     unsigned int length = float_size*16U*this->num_joints;
     memset(buf, 0, LBUF);
     snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS_DATA, 0, this->bin_offset, length);
-    json_insert_parse(this->buffviews, buf);
+    if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
     this->bin_offset += length;
 }
 
@@ -3145,7 +3685,7 @@ void  GLTFData::addAccessorsIBM(void)
 
     memset(buf, 0, LBUF);
     snprintf(buf, LBUF-1, JBXL_GLTF_ACCESSORS, this->view_no, 0U, 5126, this->num_joints, "MAT4");
-    json_insert_parse(this->accessors, buf);
+    if (_gltf_insert(this->accessors, buf)==NULL) this->data_error = true;      // 確保の失敗
 
     this->accessor_no++;
     this->mesh_prim_no++;
@@ -3171,11 +3711,15 @@ void  GLTFData::createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>*
             return;
         }
 
+        float val[16];
         for (int j=0; j<4; j++) {
-            for (int i=0; i<4; i++) {
-                float val = (float)ibm[i][j];
-                cat_b2Buffer(&val, &(this->bin_buffer), float_size);
-            }
+            for (int i=0; i<4; i++) val[j*4 + i] = (float)ibm[i][j];
+        }
+        // 確保の失敗 (以前は無視して，accessor の count より短い IBM を出力していた)
+        if (cat_b2Buffer(val, &(this->bin_buffer), (int)(float_size*16U))<0) {       // 戻り値は連結後の長さ
+            PRINT_MESG("GLTFData::createBinDataIBM: ERROR: bin_buffer. no more memory.\n");
+            this->data_error = true;
+            return;
         }
         jl = jl->next;
     }
@@ -3260,24 +3804,30 @@ JSON の文字列を作れない場合，ファイルの作成・書き込み・
 */
 bool  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
 {
-    Buffer out_path = make_Buffer_bystr(out_dirn);
-    cat_s2Buffer(fn, &out_path);
-    change_file_extension_Buffer(&out_path, ".gltf");
+    // パスの連結の失敗 (確保の失敗) を検査する．以前は失敗を無視して，別の名前のファイル (out_dirn + ".gltf" 等) を出力していた．
+    // out_dirn，bin_dirn，tex_dirn が NULL の場合は空文字列として扱う (従来の make_Buffer_bystr() と同じ)．
+    bool path_ok = true;
+    Buffer out_path = make_Buffer_bystr(out_dirn!=NULL ? out_dirn : "");
+    path_ok = path_ok && out_path.buf!=NULL && cat_s2Buffer(fn, &out_path)>=0;
+    if (path_ok) change_file_extension_Buffer(&out_path, ".gltf");
 
-    Buffer bin_path = make_Buffer_bystr(out_dirn);
-    cat_s2Buffer(bin_dirn, &bin_path);
-    cat_s2Buffer(fn, &bin_path);
-    change_file_extension_Buffer(&bin_path, ".bin");
+    Buffer bin_path = make_Buffer_bystr(out_dirn!=NULL ? out_dirn : "");
+    path_ok = path_ok && bin_path.buf!=NULL && cat_s2Buffer(bin_dirn!=NULL ? bin_dirn : "", &bin_path)>=0 && cat_s2Buffer(fn, &bin_path)>=0;
+    if (path_ok) change_file_extension_Buffer(&bin_path, ".bin");
 
-    Buffer tex_path = make_Buffer_bystr(tex_dirn);
-    Buffer rel_path = make_Buffer_bystr(bin_dirn);
-    cat_s2Buffer(fn, &rel_path);
-    change_file_extension_Buffer(&rel_path, ".bin");
+    Buffer tex_path = make_Buffer_bystr(tex_dirn!=NULL ? tex_dirn : "");
+    Buffer rel_path = make_Buffer_bystr(bin_dirn!=NULL ? bin_dirn : "");
+    path_ok = path_ok && tex_path.buf!=NULL && rel_path.buf!=NULL && cat_s2Buffer(fn, &rel_path)>=0;
+    if (path_ok) change_file_extension_Buffer(&rel_path, ".bin");
+    // 拡張子の変更も確保を伴うので，結果の拡張子を確認する
+    path_ok = path_ok && _gltf_has_ext(out_path, ".gltf") && _gltf_has_ext(bin_path, ".bin") && _gltf_has_ext(rel_path, ".bin");
 #ifdef WIN32
-    replace_char(rel_path.buf, rel_path.vldsz, '\\', '/');
-    replace_char(tex_path.buf, tex_path.vldsz, '\\', '/');
+    if (path_ok) {
+        replace_char(rel_path.buf, rel_path.vldsz, '\\', '/');
+        replace_char(tex_path.buf, tex_path.vldsz, '\\', '/');
+    }
 #endif
-    if (out_path.buf==NULL || bin_path.buf==NULL || rel_path.buf==NULL) {
+    if (!path_ok) {
         PRINT_MESG("GLTFData::output_gltf: ERROR: no more memory.\n");
         free_Buffer(&tex_path);
         free_Buffer(&rel_path);
@@ -3287,11 +3837,25 @@ bool  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_
     }
     convertJson_TexturePath((char*)tex_path.buf);
 
-    // update buffers
+    // update buffers（uri はエスケープして，完全にパースできた場合だけ追加する．JBXL_GLTF_BUFFERS_BIN の uri は "%s" なので，
+    // 引用符を含むエスケープした文字列用の書式を使う）
     char buf[LBUF];
-    memset(buf, 0, LBUF);
-    snprintf(buf, LBUF-1, JBXL_GLTF_BUFFERS_BIN, (char*)rel_path.buf, this->bin_buffer.vldsz);
-    json_insert_parse(this->buffers, buf);
+    Buffer uri_str;
+    bool buf_ok = _gltf_json_string((char*)rel_path.buf, false, &uri_str);
+    if (buf_ok) {
+        memset(buf, 0, LBUF);
+        buf_ok = _gltf_fmt_ok(snprintf(buf, LBUF-1, "{\"uri\":%s,\"byteLength\":%u}", (char*)uri_str.buf, (unsigned int)this->bin_buffer.vldsz));
+        free_Buffer(&uri_str);
+    }
+    if (this->data_error || !buf_ok || _gltf_insert(this->buffers, buf)==NULL) {     // 確保の失敗 (不完全な JSON は出力しない)
+        PRINT_MESG("GLTFData::output_gltf: ERROR: no more memory for the JSON data.\n");
+        this->data_error = true;
+        free_Buffer(&tex_path);
+        free_Buffer(&rel_path);
+        free_Buffer(&out_path);
+        free_Buffer(&bin_path);
+        return false;
+    }
 
 /*
     if (this->has_joints && this->matrix_buffer.vldsz>0) {
@@ -3375,18 +3939,32 @@ bool  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
 {
     UNUSED(bin_dirn);
 
-    // update buffers
+    // update buffers（convertJson_gltf2glb() で uri を削除し，byteLength を設定する）
     char buf[LBUF];
     memset(buf, 0, LBUF);
     snprintf(buf, LBUF-1, JBXL_GLTF_BUFFERS_BIN, "", 0);
-    json_insert_parse(this->buffers, buf);
+    if (_gltf_insert(this->buffers, buf)==NULL) {       // 確保の失敗
+        PRINT_MESG("GLTFData::output_glb: ERROR: no more memory for the JSON data.\n");
+        this->data_error = true;
+        return false;
+    }
 
-    Buffer out_path = make_Buffer_bystr(out_dirn);
-    cat_s2Buffer(fn, &out_path);
-    change_file_extension_Buffer(&out_path, ".glb");
+    // パスの連結の失敗 (確保の失敗) を検査する．以前は失敗を無視して，別の名前のファイル等を出力していた
+    bool path_ok = true;
+    Buffer out_path = make_Buffer_bystr(out_dirn!=NULL ? out_dirn : "");
+    path_ok = path_ok && out_path.buf!=NULL && cat_s2Buffer(fn, &out_path)>=0;
+    if (path_ok) change_file_extension_Buffer(&out_path, ".glb");
+    path_ok = path_ok && _gltf_has_ext(out_path, ".glb");
 
-    Buffer tex_path = make_Buffer_bystr(out_dirn);
-    cat_s2Buffer(tex_dirn, &tex_path);
+    Buffer tex_path = make_Buffer_bystr(out_dirn!=NULL ? out_dirn : "");
+    path_ok = path_ok && tex_path.buf!=NULL && cat_s2Buffer(tex_dirn!=NULL ? tex_dirn : "", &tex_path)>=0;
+    if (!path_ok) {
+        PRINT_MESG("GLTFData::output_glb: ERROR: no more memory.\n");
+        this->data_error = true;
+        free_Buffer(&out_path);
+        free_Buffer(&tex_path);
+        return false;
+    }
 
     glbFileHeader header;
     memcpy((void*)&(header.magic), (void*)JBXL_GLB_HEADER, 4);
@@ -3422,6 +4000,13 @@ bool  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
     }
 
     uDWord tex_size = convertJson_gltf2glb(texture_info);
+    if (this->data_error) {     // JSON の確保の失敗 (不完全な JSON は出力しない)
+        PRINT_MESG("GLTFData::output_glb: ERROR: no more memory for the JSON data. file is not output. (%s)\n", (char*)out_path.buf);
+        free_Buffer(&out_path);
+        free_Buffer(&tex_path);
+        freeGLBTextureInfo(texture_info);
+        return false;
+    }
 
     // 埋め込まない（ファイルが無い）画像の uri を，glb ファイルからの相対パス (tex_dirn + ファイル名) にする．
     // 埋め込んだ画像は uri を持たないので変わらない．
@@ -3429,8 +4014,16 @@ bool  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_d
 #ifdef WIN32
     replace_char(rel_tex.buf, rel_tex.vldsz, '\\', '/');
 #endif
-    convertJson_TexturePath((char*)rel_tex.buf);
+    if (rel_tex.buf!=NULL) convertJson_TexturePath((char*)rel_tex.buf);
+    else this->data_error = true;
     free_Buffer(&rel_tex);
+    if (this->data_error) {     // 確保の失敗 (不完全な JSON は出力しない)
+        PRINT_MESG("GLTFData::output_glb: ERROR: no more memory for the JSON data.\n");
+        free_Buffer(&out_path);
+        free_Buffer(&tex_path);
+        freeGLBTextureInfo(texture_info);
+        return false;
+    }
     /**/
     DEBUG_MODE {
         glbTextureInfo* info = texture_info;
@@ -3561,15 +4154,33 @@ void  GLTFData::convertJson_TexturePath(char* tex_dirn)
     while (json!=NULL) {     // here is {
         tJson* uri = search_key_json(json, "uri", FALSE, 1);
         if (uri!=NULL) {
-            Buffer* tex = new_Buffer((int)strlen(tex_dirn) + uri->ldat.val.vldsz + 5);   // ../ + \0 + 1(予備)
-            if (tex==NULL) {
-                PRINT_MESG("GLTFData::convertJson_TexturePath: ERROR: no more memory.\n");
+            // 確保の失敗は data_error にする (呼出し側は出力しない)．以前は失敗を無視して，空の uri を参照していた
+            if (uri->ldat.val.buf==NULL || uri->ldat.val.vldsz<1) {
+                PRINT_MESG("GLTFData::convertJson_TexturePath: ERROR: uri of the image is lost.\n");
+                this->data_error = true;
                 return;
             }
-            cat_s2Buffer("\"", tex); 
+            Buffer* tex = new_Buffer((int)strlen(tex_dirn) + uri->ldat.val.vldsz + 5);   // ../ + \0 + 1(予備)
+            if (tex==NULL || tex->buf==NULL) {
+                PRINT_MESG("GLTFData::convertJson_TexturePath: ERROR: no more memory.\n");
+                if (tex!=NULL) del_Buffer(&tex);
+                this->data_error = true;
+                return;
+            }
+            // tex_dirn は JSON の文字列としてエスケープする (uri の値は引用符を含むエスケープ済みの文字列)
+            Buffer dir_str;
+            bool cat_ok = _gltf_json_string(tex_dirn, false, &dir_str) && dir_str.vldsz>=2;
+            if (cat_ok) dir_str.buf[dir_str.vldsz-1] = '\0';         // 後の引用符を除く ("dir)
             ////if (this->phantom_out && this->engine==JBXL_3D_ENGINE_UNITY) cat_s2Buffer("../", tex); 
-            cat_s2Buffer(tex_dirn, tex);
-            cat_s2Buffer(&(uri->ldat.val.buf[1]), tex); 
+            cat_ok = cat_ok && cat_s2Buffer((char*)dir_str.buf, tex)>=0;
+            free_Buffer(&dir_str);
+            cat_ok = cat_ok && cat_s2Buffer(&(uri->ldat.val.buf[1]), tex)>=0;
+            if (!cat_ok) {
+                PRINT_MESG("GLTFData::convertJson_TexturePath: ERROR: no more memory.\n");
+                del_Buffer(&tex);
+                this->data_error = true;
+                return;
+            }
             free_Buffer(&uri->ldat.val);
             uri->ldat.val = *tex;
             ::free(tex);            // 中身は uri に移したので，new_Buffer() が確保した構造体だけを解放する
@@ -3674,14 +4285,14 @@ uDWord  GLTFData::convertJson_gltf2glb(glbTextureInfo* tex_info)
         memset(buf, 0, LBUF);
         uDWord length = tex_info->length + tex_info->pad;
         snprintf(buf, LBUF-1, JBXL_GLTF_VIEWS_DATA, 0, this->bin_offset, length);
-        json_insert_parse(this->buffviews, buf);
+        if (_gltf_insert(this->buffviews, buf)==NULL) this->data_error = true;      // 確保の失敗
         // images: 画像オブジェクトの uri をその場で bufferView と mimeType に置き換える．
         // 埋め込まない（ファイルが無い）画像は uri のまま残るので，配列の順番（textures の source）を変えないようにその場で置き換える．
         tJson* image_obj = tex_info->json->prev;
         del_json(&(tex_info->json));
         memset(buf, 0, LBUF);
         snprintf(buf, LBUF-1, JBXL_GLB_ACCESSORS_PNG_IMAGE, this->view_no);
-        json_insert_parse(image_obj, buf);
+        if (_gltf_insert(image_obj, buf)==NULL) this->data_error = true;      // 確保の失敗
         //
         this->bin_offset += length;
         this->view_no++;
@@ -3695,9 +4306,19 @@ uDWord  GLTFData::convertJson_gltf2glb(glbTextureInfo* tex_info)
     uDWord bin_pad = (4 - bin_len%4)%4;
 
     tJson* buffer_uri = search_key_json(this->buffers, "uri", FALSE, 1);
-    tJson* buffer_len = buffer_uri->ysis;
+    tJson* buffer_len = (buffer_uri!=NULL) ? buffer_uri->ysis : NULL;
+    if (buffer_len==NULL) {     // output_glb() で追加した buffers が無い (確保の失敗)
+        PRINT_MESG("GLTFData::convertJson_gltf2glb: ERROR: buffers of the JSON data is lost.\n");
+        this->data_error = true;
+        return tex_size;
+    }
     del_json(&buffer_uri);
-    json_set_uint_val(buffer_len, bin_len + bin_pad);     // 2GiB 以上でも負の数にならないように符号無しで設定する（合計は output_glb() で 32bit 以内を確認済み）
+    // 2GiB 以上でも負の数にならないように符号無しで設定する（合計は output_glb() で 32bit 以内を確認済み）．
+    // 値の確保の失敗は data_error にする（以前は json_set_uint_val() の失敗を検出できず，byteLength が 0 のままの GLB になり得た）
+    if (!json_set_uint_val_checked(buffer_len, bin_len + bin_pad)) {
+        PRINT_MESG("GLTFData::convertJson_gltf2glb: ERROR: no more memory for byteLength of the buffers.\n");
+        this->data_error = true;
+    }
 
     return tex_size;
 }
@@ -3715,10 +4336,22 @@ glbTextureInfo*  GLTFData::getGLBTextureInfo(const char* tex_dirn)
     // Texture Data
     glbTextureInfo*  p_tex_info = NULL;
     glbTextureInfo** n_info = &p_tex_info;
+    int img_no = 0;         // images の配列の番号 (addTextures() で image_list に同じ番号 (ldat.id) で実際のファイル名を登録している)
+    if (tex_dirn==NULL) tex_dirn = "";
     //
     while (tjsn!=NULL) {     // here is {
         tJson* texture_uri = search_key_json(tjsn, "uri", FALSE, 1);
         if (texture_uri!=NULL && texture_uri->ldat.val.buf!=NULL) {
+            // 埋め込むファイルの名前は，JSON の uri (JSON 用にエスケープした表現) ではなく，image_list の実際のファイル名を使う．
+            // 以前は uri の引用符だけを除いていたので，エスケープが必要な名前 ('"'，'\\' 等) では別のファイルを探していた．
+            tList* img = search_id_tList(this->image_list, img_no, 1);
+            if (img==NULL || img->ldat.key.buf==NULL) {
+                PRINT_MESG("GLTFData::getGLBTextureInfo: ERROR: file name of the image %d is lost.\n", img_no);
+                freeGLBTextureInfo(p_tex_info);
+                this->data_error = true;
+                return NULL;
+            }
+            const char* img_fname = (const char*)img->ldat.key.buf;
             // メモリ確保に失敗した場合は，作成済みのリストを解放し，data_error を設定して NULL を返す（呼び出し側は glb を出力しない）
             *n_info = (glbTextureInfo*)malloc(sizeof(glbTextureInfo));
             if (*n_info==NULL) {
@@ -3729,7 +4362,7 @@ glbTextureInfo*  GLTFData::getGLBTextureInfo(const char* tex_dirn)
             }
             (*n_info)->length = 0;
             (*n_info)->pad    = 0;
-            (*n_info)->fname  = new_Buffer((int)strlen(tex_dirn) + texture_uri->ldat.val.vldsz + 2);     // \0 + 1(予備)
+            (*n_info)->fname  = new_Buffer((int)strlen(tex_dirn) + (int)strlen(img_fname) + 2);     // \0 + 1(予備)
             (*n_info)->json   = texture_uri;
             (*n_info)->next   = NULL;
             if ((*n_info)->fname==NULL || (*n_info)->fname->buf==NULL) {     // Buffer 構造体と内部バッファの両方を確認する
@@ -3742,13 +4375,14 @@ glbTextureInfo*  GLTFData::getGLBTextureInfo(const char* tex_dirn)
                 return NULL;
             }
             //
-            cat_s2Buffer(tex_dirn, (*n_info)->fname);
-            if (texture_uri->ldat.val.buf[0]=='"') {                                                // 最初の " を避ける
-                cat_s2Buffer(&(texture_uri->ldat.val.buf[1]), (*n_info)->fname);
-            }
-            if ((*n_info)->fname->buf[(*n_info)->fname->vldsz-1]=='"') {                            // 最期の " を避ける
-                (*n_info)->fname->buf[(*n_info)->fname->vldsz-1] = '\0';
-                (*n_info)->fname->vldsz--;
+            if (cat_s2Buffer(tex_dirn, (*n_info)->fname)<0 || cat_s2Buffer(img_fname, (*n_info)->fname)<0) {
+                PRINT_MESG("GLTFData::getGLBTextureInfo: ERROR: no more memory!\n");
+                del_Buffer(&((*n_info)->fname));
+                ::free(*n_info);
+                *n_info = NULL;
+                freeGLBTextureInfo(p_tex_info);
+                this->data_error = true;
+                return NULL;
             }
             //
             // 存在しない（file_size() は負の値を返す）か，大きさが 0 または 4GB 以上のファイルは glb に埋め込まない（uri のまま残す）．
@@ -3769,6 +4403,7 @@ glbTextureInfo*  GLTFData::getGLBTextureInfo(const char* tex_dirn)
             }
         }
         tjsn = tjsn->ysis;
+        img_no++;
     }
     
     /*

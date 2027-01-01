@@ -94,6 +94,7 @@ void  freeMeshFacetList(MeshFacetNode*& node);
 MeshFacetNode*  DelMeshFacetNode(MeshFacetNode* node);
 MeshFacetNode*  AddMeshFacetNode(MeshFacetNode* list, MeshFacetNode* node);
 
+int   FillZeroNormals(const Vector<double>* vertex, Vector<double>* normal, int num_vertex, const int* index, int num_index);   ///< 零ベクトルの法線を最初の退化していない三角形の面の法線（無ければ (0,0,1)，n=1）で補う．補った数，-1: 引数エラー
 int   FillEmptyWeights(MeshFacetNode* facet);   ///< 重みの無い頂点に最も近い頂点の重みをコピー．0: 正常，1: 重みを持つ頂点が無い，-1: エラー
 
 

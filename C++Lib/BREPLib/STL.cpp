@@ -60,7 +60,7 @@ static bool readSTLVector(const char* text, float* vector)
 {
     for (int i=0; i<3; i++) {
         char* end;
-        float value = strtof(text, &end);
+        float value = strtof_c(text, &end);
         if (end==text || !std::isfinite(value) ||
             (*end!='\0' && !isspace((unsigned char)*end))) return false;
         vector[i] = value;
@@ -277,13 +277,18 @@ static bool writeAsciiSTLFacets(FILE* fp, BREP_SOLID* solid, int& nn)
             PRINT_MESG("JBXL::writeSTLFileA: ERROR: value is not finite.\n");
             return false;
         }
-        fprintf(fp, "facet normal %g %g %g\n", (*icon)->normal.x, (*icon)->normal.y, (*icon)->normal.z);
+        // 数値は有効桁数 9 (snprint_real()．小数点はロケールに依らず '.') で書く．以前は "%g" (有効桁数 6) だったので，
+        // 座標が大きいと精度が失われていた (例: 81.441177 が 81.4412)．STL の数値は指数表記も書ける
+        char n1[LEN_REAL*2], n2[LEN_REAL*2], n3[LEN_REAL*2];
+        if (snprint_real(n1, LEN_REAL*2, nv.x, 9)<0 || snprint_real(n2, LEN_REAL*2, nv.y, 9)<0 || snprint_real(n3, LEN_REAL*2, nv.z, 9)<0) return false;
+        fprintf(fp, "facet normal %s %s %s\n", n1, n2, n3);
         fprintf(fp, "    outer loop\n");
 
         BREP_WING* wing = (*icon)->wing;
         for (int i=0; i<3; i++) {
             Vector<double> vect = wing->vertex->point;
-            fprintf(fp, "        vertex %g %g %g\n", vect.x, vect.y, vect.z);
+            if (snprint_real(n1, LEN_REAL*2, vect.x, 9)<0 || snprint_real(n2, LEN_REAL*2, vect.y, 9)<0 || snprint_real(n3, LEN_REAL*2, vect.z, 9)<0) return false;
+            fprintf(fp, "        vertex %s %s %s\n", n1, n2, n3);
             wing = wing->next;
         }
         fprintf(fp,"    endloop\n");

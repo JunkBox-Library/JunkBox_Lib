@@ -254,6 +254,10 @@ char*   lltostr_ts(long long int n);                             ///< long long 
 char*   ulltostr_ts(long unsigned long int n);                   ///< long unsigned long int を文字に変換する．要 free() 
 char*   ftostr_ts(float n);                                      ///< float  を文字に変換する．要 free()
 char*   dtostr_ts(double n);                                     ///< double を文字に変換する．要 free()
+int     snprint_real(char* buf, int len, double val, int prec);      ///< 実数を "%.*g" (有効桁数 prec) の文字列にする．小数点はロケールに依らず '.'．有限でない値はエラー
+double  strtod_c(const char* str, char** endptr);                   ///< strtod() と同じだが，小数点は常に '.'（ロケールに依存しない）．変換できない場合は *endptr=str と errno
+float   strtof_c(const char* str, char** endptr);                   ///< strtof() と同じだが，小数点は常に '.'（ロケールに依存しない）
+double  atof_c(const char* str);                                     ///< atof() と同じだが，小数点は常に '.'．NULL は 0.0．ロケールに依存しない変換ができない場合は NaN（失敗の判定は str_to_double_finite() で行う）
 
 int     count_lines(const char* buf);                            ///< 文字列データの行数を数える．行頭が '@\0'の場合も1行と数える．
 int     hexstr2i(const char* str);                               ///< 16進の文字列を整数に変換する．
@@ -409,7 +413,8 @@ int             is_uuid_string(const char* str);        ///< UUID の文字列�
 
 // 文字列から数値への厳密な変換
 int     str_to_int32_strict(const char* str, int* val);         ///< 10進数の文字列全体を int に変換する（前後の空白は許す）．
-int     str_to_double_finite(const char* str, double* val);     ///< 文字列全体を有限の double に変換する（前後の空白は許す）．
+int     str_to_double_finite(const char* str, double* val);     ///< 文字列全体を有限の double に変換する（前後の空白は許す）．ロケールに依存しない変換ができない場合も FALSE
+int     str_to_float_finite(const char* str, float* val);       ///< 文字列全体を有限の float に変換する（前後の空白は許す．float の範囲外は FALSE）
 
 
 #ifndef WIN32

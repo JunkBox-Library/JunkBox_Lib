@@ -4,9 +4,9 @@
 /** 
 @brief   Tiny JSON ライブラリヘッダ 
 @file    tjson.h
-@version 1.2.0
+@version 1.3.0
 @author  Fumi.Iseki (C)
-@date    2021/08/19
+@date    2027/01/01
 
 @par タイトル
 Tiny JSON tjson.h v1.0 @n
@@ -196,6 +196,7 @@ tJson*   json_parse_file(const char* fn, int num);                              
 void     json_set_str_val(tJson* json, const char* val);                                ///< json ノード "key":val に文字列の属性値(value)を設定する．
 void     json_set_int_val(tJson* json, int val);                                        ///< json ノード "key":val に整数の属性値(value)を設定する．
 void     json_set_uint_val(tJson* json, unsigned int val);                              ///< json ノード "key":val に符号無し整数の属性値(value)を設定する．
+int      json_set_uint_val_checked(tJson* json, unsigned int val);                      ///< json_set_uint_val() と同じ．確保の失敗等を FALSE で返す（値は変更しない）．
 void     json_set_real_val(tJson* json, float val);                                     ///< json ノード "key":val に実数の属性値(value)を設定する．
 
 void     json_copy_val (tJson* f_json, tJson* t_json);                                  ///< f_json から t_json へ属性値(value)をコピーする．
@@ -203,6 +204,7 @@ void     json_copy_data(tJson* f_json, tJson* t_json);                          
 
 tJson*   json_insert_child(tJson* parent, tJson* child);                                ///< parent に dict または array の child を繋げる．
 tJson*   json_insert_parse(tJson* parent, const char* str);                             ///< str をパースして繋げる．str は { または [ で始まる必要がある．
+tJson*   json_insert_parse_strict(tJson* parent, const char* str);                      ///< json_insert_parse() と同じだが，完全にパースできた場合だけ繋げる．失敗は NULL
 
 tJson*   json_append_obj_key(tJson* json, const char* key);                             ///< 属性値(value)なしのリストデータ "key":{} を追加する．
 tJson*   json_append_array_key(tJson* json, const char* key);                           ///< 値(value)なしの配列 "key":[] を追加する．
@@ -214,6 +216,8 @@ void     json_append_obj_real_val(tJson* json, const char* key, float val);     
 void     json_append_array_str_val (tJson* json, const char* val);                      ///< 配列 [] の要素として 文字列 val を追加する．
 void     json_append_array_int_val (tJson* json, int val);                              ///< 配列 [] の要素として 整数 val を追加する．
 void     json_append_array_real_val(tJson* json, float val);                            ///< 配列 [] の要素として 実数 val を追加する．
+tJson*   json_append_array_real_val_prec(tJson* json, double val, int prec);           ///< 配列 [] の要素として 実数 val を有効桁数 prec で追加する．失敗は NULL．
+int      json_snprint_real(char* buf, int len, double val, int prec);                  ///< 実数 val を JSON の数値の文字列 (有効桁数 prec，小数点は '.') にする．
 //
 tJson*   join_json(tJson* parent, tJson** child);                                       ///< parent の子として child そのものを 直接繋げる．
 #define  dup_merge_json(p, c)               dup_merge_tTree((p), (c))                   ///< p の子として c の複製を繋げる．

@@ -1,9 +1,9 @@
 /**
 @brief   Tiny JSON ライブラリ 
 @file    tjson.c
-@version 1.2.1
+@version 1.3.0
 @author  Fumi.Iseki (C)
-@date    2021/08/19
+@date    2027/01/01
 
 @par タイトル
 サブセット版 JSON 簡易 Parser
@@ -704,6 +704,34 @@ tJson*  json_parse_seq(tJson* json, const char* str, int num)
 // 逆 Parser
 //
 
+// 逆パース用のバッファ追加関数 (txml.c の _xml_cat_s2Buffer() と同じ)．追加に失敗した場合は buf->state に負数を設定する．
+// buf->state が負数の場合は何もしない．str (src) が NULL の場合は何も追加しない (エラーではない．従来の出力と同じ)．
+static void  _json_cat_s2Buffer(const void* str, Buffer* buf)
+{
+    if (buf==NULL || buf->state<0 || str==NULL) return;
+    int ret = cat_b2Buffer((void*)str, buf, -1);
+    if (ret<0) buf->state = ret;
+}
+
+
+static void  _json_cat_Buffer(Buffer* src, Buffer* buf)
+{
+    if (buf==NULL || buf->state<0 || src==NULL || src->buf==NULL) return;
+    int ret = cat_Buffer(src, buf);
+    if (ret<0) buf->state = ret;
+}
+
+
+// 逆パースのバッファの初期の大きさ．ノード数 * LSDATA (int の溢れを避けて 64MiB で打ち切る．足りない分は連結で伸ばす)
+#define  JBXL_JSON_INVERSE_INIT_MAX  (64*1024*1024)
+static int  _json_inverse_init_size(int cnt)
+{
+    if (cnt<=0) return LSDATA;
+    if (cnt>JBXL_JSON_INVERSE_INIT_MAX/LSDATA) return JBXL_JSON_INVERSE_INIT_MAX;
+    return cnt*LSDATA;
+}
+
+
 /**
 Buffer  json_inverse_parse(tJson* pp, int mode)
 
@@ -714,6 +742,8 @@ ppに格納された tJsonデータを mode に従って，元の書式に戻し
 @param  mode   @b JSON_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
 @param  mode   @b JSON_INDENT_FORMAT  先頭にインデント("    ")をつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @return 変換したJSONデータを格納した Buffer変数．
+@return バッファの確保，又は連結に失敗した場合は空の Buffer（buf.buf==NULL）．不完全な JSON は返さない
+        （以前は連結の失敗を調べずに，値の欠けた JSON を返していた）．
 */
 Buffer  json_inverse_parse(tJson* pp, int mode)
 {
@@ -726,8 +756,8 @@ Buffer  json_inverse_parse(tJson* pp, int mode)
     if (pp==NULL) return buf;
 
     cnt = count_tTree(pp);
-    buf = make_Buffer(cnt*LSDATA);
-    if (buf.buf==NULL) return buf;
+    buf = make_Buffer(_json_inverse_init_size(cnt));
+    if (buf.buf==NULL) return init_Buffer();
 
     if (pp->ctrl!=TREE_NOSIS_NODE) while (pp->esis!=NULL) pp = pp->esis;
 
@@ -739,6 +769,10 @@ Buffer  json_inverse_parse(tJson* pp, int mode)
     }
     else {
         _json_to_Buffer(pp, &buf, "", "");
+    }
+    if (buf.state<0) {                  // 出力中にバッファへの追加に失敗した．不完全な出力は返さない
+        free_Buffer(&buf);
+        return init_Buffer();
     }
 
     return buf;
@@ -753,7 +787,7 @@ ppに格納された tJsonデータを指定にしたっがて元の書式に戻
 @param  pp      tJsonデータが格納されたツリーへのポインタ
 @param  crlf    json へ戻す時の改行コード
 @param  space   インデントを付ける場合の空白やTAB
-@return 変換したJSONデータを格納した Buffer変数．
+@return 変換したJSONデータを格納した Buffer変数．失敗した場合は json_inverse_parse() と同じく空の Buffer．
 */
 Buffer  json_inverse_parse_opt(tJson* pp, const char* crlf, const char* space)
 {
@@ -766,11 +800,15 @@ Buffer  json_inverse_parse_opt(tJson* pp, const char* crlf, const char* space)
     if (pp==NULL) return buf;
 
     cnt = count_tTree(pp);
-    buf = make_Buffer(cnt*LSDATA);
-    if (buf.buf==NULL) return buf;
+    buf = make_Buffer(_json_inverse_init_size(cnt));
+    if (buf.buf==NULL) return init_Buffer();
 
     if (pp->ctrl!=TREE_NOSIS_NODE) while (pp->esis!=NULL) pp = pp->esis;
     _json_to_Buffer(pp, &buf, crlf, space);
+    if (buf.state<0) {                  // 出力中にバッファへの追加に失敗した．不完全な出力は返さない
+        free_Buffer(&buf);
+        return init_Buffer();
+    }
 
     return buf;
 }
@@ -784,13 +822,17 @@ ppに格納された JSONデータを元の書式に戻して Bufferに格納す
 
 @param  pp     JSONデータが格納されたツリーへのポインタ
 @param  buf    変換したJSONデータを格納する Buffer変数．データ格納領域は予め確保しておく.
-@param  crlf   JSONへ戻す時の改行コード
-@param  space  インデントを付ける場合の空白やTAB
+               バッファへの追加に失敗した場合は buf->state に負数を設定し，以降は追加しない（buf の内容は不完全）．
+               buf->state が負数の場合は何もしない．NULL のキーや値は従来どおり何も追加しない（エラーではない）．
+@param  crlf   JSONへ戻す時の改行コード（NULL は ""）
+@param  space  インデントを付ける場合の空白やTAB（NULL は ""）
 */
 void  _json_to_Buffer(tJson* pp, Buffer* buf, const char* crlf, const char* space)
 {
     if (pp==NULL) return;
-    if (buf==NULL || buf->buf==NULL) return;
+    if (buf==NULL || buf->buf==NULL || buf->state<0) return;
+    if (crlf==NULL)  crlf  = "";
+    if (space==NULL) space = "";
     //
     if (pp->ldat.id==JSON_ANCHOR_NODE) pp = pp->next;
 
@@ -798,46 +840,46 @@ void  _json_to_Buffer(tJson* pp, Buffer* buf, const char* crlf, const char* spac
         if (pp->ctrl!=TREE_NOSIS_NODE) while(pp->esis!=NULL) pp = pp->esis; // 長女から逆パースを開始．
         do {
             int i;
-            if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
+            if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
             //
             if (pp->ldat.id==JSON_BRACKET_NODE) {
                 //PRINT_MESG("JSON_BRACKET_NODE\n");
-                cat_s2Buffer("{", buf);
+                _json_cat_s2Buffer("{", buf);
                 if (pp->next!=NULL) {
-                    if (crlf[0]!='\0') cat_s2Buffer(crlf, buf);
+                    if (crlf[0]!='\0') _json_cat_s2Buffer(crlf, buf);
                     _json_to_Buffer(pp->next, buf, crlf, space);
-                    if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
+                    if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
                 }
-                //if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
-                cat_s2Buffer("}", buf); 
+                //if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
+                _json_cat_s2Buffer("}", buf);
             }
             //
             else if (pp->ldat.id==JSON_DATA_NODE) {
                 //PRINT_MESG("JSON_DATA_NODE\n");
-                cat_s2Buffer("\"", buf);
-                cat_s2Buffer(pp->ldat.key.buf, buf);
-                cat_s2Buffer("\"", buf);
+                _json_cat_s2Buffer("\"", buf);
+                _json_cat_s2Buffer(pp->ldat.key.buf, buf);
+                _json_cat_s2Buffer("\"", buf);
                 //
                 if (pp->ldat.lv==JSON_VALUE_OBJ) {
-                    if (space[0]!='\0') cat_s2Buffer(": {", buf);
-                    else                cat_s2Buffer(":{",  buf);
+                    if (space[0]!='\0') _json_cat_s2Buffer(": {", buf);
+                    else                _json_cat_s2Buffer(":{",  buf);
                     if (pp->next!=NULL) {
-                        if (crlf[0]!='\0') cat_s2Buffer(crlf, buf);
+                        if (crlf[0]!='\0') _json_cat_s2Buffer(crlf, buf);
                         _json_to_Buffer(pp->next, buf, crlf, space);
-                        if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
+                        if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
                     }
-                    //if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
-                    cat_s2Buffer("}", buf); 
+                    //if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
+                    _json_cat_s2Buffer("}", buf);
                 }
                 else {
                     if (pp->ldat.lv==JSON_VALUE_NULL) {
-                        if (space[0]!='\0') cat_s2Buffer(": null", buf);
-                        else                cat_s2Buffer(":null",  buf);
+                        if (space[0]!='\0') _json_cat_s2Buffer(": null", buf);
+                        else                _json_cat_s2Buffer(":null",  buf);
                     }
                     else  {
-                        if (space[0]!='\0') cat_s2Buffer(": ", buf);
-                        else                cat_s2Buffer(":",  buf);   
-                        cat_s2Buffer(pp->ldat.val.buf, buf);
+                        if (space[0]!='\0') _json_cat_s2Buffer(": ", buf);
+                        else                _json_cat_s2Buffer(":",  buf);
+                        _json_cat_s2Buffer(pp->ldat.val.buf, buf);
                     }
                 }
             }
@@ -846,23 +888,23 @@ void  _json_to_Buffer(tJson* pp, Buffer* buf, const char* crlf, const char* spac
             else if (pp->ldat.id==JSON_ARRAY_NODE) {
                 //PRINT_MESG("JSON_ARRAY_NODE\n");
                 if (pp->ldat.key.buf!=NULL) {
-                    cat_s2Buffer("\"", buf);
-                    cat_s2Buffer(pp->ldat.key.buf, buf);
-                    if (space[0]!='\0') cat_s2Buffer("\": ", buf);
-                    else                cat_s2Buffer("\":",  buf);   
+                    _json_cat_s2Buffer("\"", buf);
+                    _json_cat_s2Buffer(pp->ldat.key.buf, buf);
+                    if (space[0]!='\0') _json_cat_s2Buffer("\": ", buf);
+                    else                _json_cat_s2Buffer("\":",  buf);
                 }
                 if (pp->ldat.val.buf!=NULL) {
-                    cat_s2Buffer(pp->ldat.val.buf, buf); 
+                    _json_cat_s2Buffer(pp->ldat.val.buf, buf);
                 }
                 else {
-                    cat_s2Buffer("[", buf);
+                    _json_cat_s2Buffer("[", buf);
                     if (pp->next!=NULL) {
-                        if (crlf[0]!='\0') cat_s2Buffer(crlf, buf);
+                        if (crlf[0]!='\0') _json_cat_s2Buffer(crlf, buf);
                         _json_to_Buffer(pp->next, buf, crlf, space);
-                        if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
+                        if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
                     }
-                    //if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
-                    cat_s2Buffer("]", buf); 
+                    //if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
+                    _json_cat_s2Buffer("]", buf);
                 }
             }
 
@@ -870,32 +912,32 @@ void  _json_to_Buffer(tJson* pp, Buffer* buf, const char* crlf, const char* spac
                 //PRINT_MESG("JSON_ARRAY_VALUE_NODE\n");
                 if (pp->ldat.lv==JSON_VALUE_OBJ) {
                     if (pp->ldat.val.buf==NULL) {
-                        cat_s2Buffer("{", buf);
+                        _json_cat_s2Buffer("{", buf);
                         if (pp->next!=NULL) {
-                            if (crlf[0]!='\0') cat_s2Buffer(crlf, buf);
+                            if (crlf[0]!='\0') _json_cat_s2Buffer(crlf, buf);
                             _json_to_Buffer(pp->next, buf, crlf, space);
-                            if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
+                            if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
                         }
-                        //if (space[0]!='\0') for(i=0; i<pp->depth; i++) cat_s2Buffer(space, buf);
-                        cat_s2Buffer("}", buf); 
+                        //if (space[0]!='\0') for(i=0; i<pp->depth; i++) _json_cat_s2Buffer(space, buf);
+                        _json_cat_s2Buffer("}", buf);
                     }
                     else {
-                        cat_Buffer(&pp->ldat.val, buf);
+                        _json_cat_Buffer(&pp->ldat.val, buf);
                     }
                 }
                 else {
                     if (pp->ldat.lv==JSON_VALUE_NULL) {
-                        cat_s2Buffer("null", buf);
+                        _json_cat_s2Buffer("null", buf);
                     }
                     else  {
-                        cat_s2Buffer(pp->ldat.val.buf, buf);
+                        _json_cat_s2Buffer(pp->ldat.val.buf, buf);
                     }
                 }
             }
 
             if (pp->ctrl!=TREE_NOSIS_NODE && pp->ysis!=NULL && 
-                pp->prev!=NULL && pp->prev->ldat.id!=JSON_ANCHOR_NODE) cat_s2Buffer(",", buf);
-            if (crlf[0]!='\0') cat_s2Buffer(crlf, buf);
+                pp->prev!=NULL && pp->prev->ldat.id!=JSON_ANCHOR_NODE) _json_cat_s2Buffer(",", buf);
+            if (crlf[0]!='\0') _json_cat_s2Buffer(crlf, buf);
 
             if (pp->ctrl!=TREE_NOSIS_NODE) pp = pp->ysis;
             else                           pp = NULL;
@@ -1055,6 +1097,31 @@ void  json_set_uint_val(tJson* json, unsigned int val)
     copy_s2Buffer(num, &(json->ldat.val));
     json->ldat.lv = JSON_VALUE_INT;
     return;
+}
+
+
+/**
+int  json_set_uint_val_checked(tJson* json, unsigned int val)
+
+json_set_uint_val() と同じく json ノードに符号無し整数の属性値(value)を設定する．設定の成否を返す．@n
+json_set_uint_val() は値の確保の失敗を返せない (void) ので，失敗を検出する必要がある場合 (glb の byteLength など) はこちらを使う．
+
+@retval TRUE   設定した．
+@retval FALSE  json が NULL（又は JSON_BRACKET_NODE で子が無い），又は値を確保できない．値と値の種類は変更しない．
+*/
+int  json_set_uint_val_checked(tJson* json, unsigned int val)
+{
+    if (json==NULL) return FALSE;
+    if (json->ldat.id==JSON_BRACKET_NODE) {
+        json = json->next;
+        if (json==NULL) return FALSE;
+    }
+
+    char num[LEN_INT];
+    snprintf(num, LEN_INT-1, "%u", val);
+    if (copy_s2Buffer(num, &(json->ldat.val))<0) return FALSE;      // copy_b2Buffer() は失敗時に値を変更しない
+    json->ldat.lv = JSON_VALUE_INT;
+    return TRUE;
 }
 
 
@@ -1245,6 +1312,66 @@ static tJson*  _json_insert_parsed_tree(tJson* parent, tJson* jcld)
 }
 
 
+/*
+int  _json_parsed_ok(tJson* jcld)
+
+json_parse() の結果が完全にパースできたもの（アンカーで state が JBXL_JSON_PARSED）か．
+そうでない場合（確保失敗 (JBXL_MALLOC_ERROR) 等で途中のノードが返った場合を含む）は，一時ツリー全体を解放して FALSE を返す．
+*/
+static int  _json_parsed_ok(tJson* jcld)
+{
+    if (jcld==NULL) return FALSE;
+    if (jcld->ldat.id==JSON_ANCHOR_NODE && jcld->state==JBXL_JSON_PARSED) return TRUE;
+
+    tJson* top = jcld;
+    while (top->prev!=NULL) top = top->prev;
+    del_json(&top);
+    return FALSE;
+}
+
+
+/*
+int  _json_make_key_str(Buffer* buf, const char* key, const char* tail)
+
+{"key"<tail>} の文字列を buf に作る（key が " で囲まれていない場合は " で囲む）．
+確保に失敗した場合は FALSE（buf は解放済み）．以前は確保失敗を無視して，空のキー等の別の文字列をパースしていた．
+*/
+static int  _json_make_key_str(Buffer* buf, const char* key, const char* tail)
+{
+    *buf = make_Buffer_str("{");
+    if (buf->buf==NULL) return FALSE;
+
+    int ok = TRUE;
+    size_t klen = strlen(key);
+    if (klen==0 || key[0]!='"')       ok = ok && cat_s2Buffer("\"", buf)>=0;
+    ok = ok && cat_s2Buffer(key, buf)>=0;
+    if (klen<2 || key[klen-1]!='"')   ok = ok && cat_s2Buffer("\"", buf)>=0;
+    ok = ok && cat_s2Buffer(tail, buf)>=0;
+    if (!ok) free_Buffer(buf);
+    return ok;
+}
+
+
+/**
+tJson*  json_insert_parse_strict(tJson* json, const char* str)
+
+json_insert_parse() と同じだが，str を完全にパースできた場合（json_parse() の state が JBXL_JSON_PARSED）だけ json に繋げる．
+不完全な入力，確保失敗等でパースが途中で終わった場合は，何も繋げずに NULL を返す（json_insert_parse() は途中までの内容を繋げる）．
+
+@return json_insert_parse() と同じ．失敗した場合は NULL
+*/
+tJson*  json_insert_parse_strict(tJson* json, const char* str)
+{
+    if (str==NULL || json==NULL) return NULL;
+    if (json->ldat.id==JSON_ANCHOR_NODE) json = json->next;
+    if (json==NULL) return NULL;
+
+    tJson* jcld = json_parse(str, 99);
+    if (!_json_parsed_ok(jcld)) return NULL;
+    return _json_insert_parsed_tree(json, jcld);
+}
+
+
 /**
 tJson*  json_insert_parse(tJson* json, const char* str)
 
@@ -1277,15 +1404,12 @@ tJson*  json_append_obj_key(tJson* json, const char* key)
     if (json->ldat.id==JSON_ANCHOR_NODE) json = json->next;
     if (json==NULL) return NULL;
     
-    Buffer buf = make_Buffer_str("{");
-    size_t klen = strlen(key);
-    if (klen==0 || key[0]!='"') cat_s2Buffer("\"", &buf);
-    cat_s2Buffer(key, &buf);
-    if (klen<2 || key[klen-1]!='"') cat_s2Buffer("\"", &buf);
-    cat_s2Buffer(":{}}", &buf);
+    Buffer buf;
+    if (!_json_make_key_str(&buf, key, ":{}}")) return NULL;     // 確保失敗
 
     tJson* jcld = json_parse((char*)buf.buf, 1);
     free_Buffer(&buf);
+    if (!_json_parsed_ok(jcld)) return NULL;                    // 確保失敗等でパースが途中で終わった
 
     jcld = _json_insert_parsed_tree(json, jcld);    // 繋がなかった一時ツリーは解放される
     if (jcld==NULL) return NULL;
@@ -1308,15 +1432,12 @@ tJson*  json_append_array_key(tJson* json, const char* key)
     if (json->ldat.id==JSON_ANCHOR_NODE) json = json->next;
     if (json==NULL) return NULL;
 
-    Buffer buf = make_Buffer_str("{");
-    size_t klen = strlen(key);
-    if (klen==0 || key[0]!='"') cat_s2Buffer("\"", &buf);
-    cat_s2Buffer(key, &buf);
-    if (klen<2 || key[klen-1]!='"') cat_s2Buffer("\"", &buf);
-    cat_s2Buffer(":[]}", &buf);
+    Buffer buf;
+    if (!_json_make_key_str(&buf, key, ":[]}")) return NULL;     // 確保失敗
 
     tJson* jcld = json_parse((char*)buf.buf, 1);
     free_Buffer(&buf);
+    if (!_json_parsed_ok(jcld)) return NULL;                    // 確保失敗等でパースが途中で終わった
 
     jcld = _json_insert_parsed_tree(json, jcld);    // 繋がなかった一時ツリーは解放される
     if (jcld==NULL) return NULL;
@@ -1476,6 +1597,50 @@ void  json_append_array_real_val(tJson* json, float val)
 
     free_Buffer(&val_buf);
     return;
+}
+
+
+/**
+int  json_snprint_real(char* buf, int len, double val, int prec)
+
+実数 val を JSON の数値の文字列にして buf に格納する．書式は snprint_real() と同じ ("%.*g"，小数点は '.')．@n
+JSON は NaN と無限大を表せないので，有限でない値はエラーにする．
+
+@retval 0以上             文字列の長さ．
+@retval JBXL_ARGS_ERROR   buf が NULL，len か prec が範囲外，又は val が有限でない．
+@retval JBXL_ERROR        書式化に失敗した，又は buf が小さい．
+*/
+int  json_snprint_real(char* buf, int len, double val, int prec)
+{
+    return snprint_real(buf, len, val, prec);
+}
+
+
+/**
+tJson*  json_append_array_real_val_prec(tJson* json, double val, int prec)
+
+配列 [] の要素として 実数 val を有効桁数 prec で追加する（json_snprint_real() を参照）．@n
+json_append_array_real_val() は "%f" (小数点以下 6桁) で出力するので，小さな値や float の精度が必要な値には，この関数を使う．
+
+@param  json  配列のノード ("key":[] 又は []).
+@param  val   追加する値．有限であること．
+@param  prec  有効桁数 (1〜17)．float の値は 9，double の値は 17 で元の値に戻せる．
+
+@return 追加したノード．
+@retval NULL  json が配列でない，val が有限でない，prec が範囲外，又はメモリを確保できない．json は変更しない．
+*/
+tJson*  json_append_array_real_val_prec(tJson* json, double val, int prec)
+{
+    if (json==NULL) return NULL;
+    if (json->ldat.id==JSON_BRACKET_NODE) {
+        json = json->next;
+        if (json==NULL) return NULL;
+    }
+    if (json->ldat.id!=JSON_ARRAY_NODE) return NULL;
+
+    char num[LEN_REAL*2];
+    if (json_snprint_real(num, (int)sizeof(num), val, prec)<0) return NULL;
+    return add_tTree_node_bystr(json, JSON_ARRAY_VALUE_NODE, JSON_VALUE_REAL, "ARRAY_VALUE", num, NULL, 0);
 }
 
 

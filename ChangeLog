@@ -6,6 +6,76 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v2.0.0
+	Lib/tools.c, tools.h
+		snprint_real() を追加する．実数を有効桁数 prec (1〜17) の "%.*g" の文字列にし，小数点はロケール (LC_NUMERIC) に依らず '.' にする．
+		有限でない値，不正な引数は JBXL_ARGS_ERROR，バッファが足りない場合は JBXL_ERROR（buf は空文字列）．
+		strtod_c()，strtof_c()，atof_c() を追加する．小数点を常に '.' として解釈する strtod()，strtof()，atof()．glibc では
+		strtod_l()/strtof_l()，その他の POSIX ではスレッド毎のロケール (uselocale()) を一時的に "C" にし，Windows では
+		_strtod_l()/_strtof_l() を使うので，プロセス全体のロケールを変更せず，他のスレッドに影響しない (JBXL_NO_STRTOD_L を定義すると
+		glibc でも uselocale() を使う)．"C" ロケールのオブジェクトは最初に一度だけ作って共有する (比較交換で登録．失敗した場合は
+		次の呼出しで再び作る)．"C" ロケールを用意できない場合は，現在のロケールで変換せずに失敗にする (strtod_c()/strtof_c() は 0 を
+		返し *endptr=str，errno を設定．atof_c() は NaN．atof_c() は数値でない文字列では atof() と同じ 0 を返すので，失敗の判定には
+		str_to_double_finite() 等を使う)．
+		str_to_double_finite() は strtod_c() を使う（小数点が LC_NUMERIC に依存していた）．str_to_float_finite() を追加する (float の
+		範囲を超える値も失敗)．2027/01/01
+	Lib/txml.c, tlist.c，xLib/bvh_tool.c, http_tool.c，gLib/gio.c，C++Lib/BREPLib/STL.cpp
+		ファイルの数値 (XML，設定ファイル，BVH，HTTP のバージョン，DICOM，ASCII STL) の読み込みに atof_c()，strtod_c()，strtof_c() を使う．
+		小数点が ',' のロケールで "0.25" が 0 になる等の誤りを直す．
+		失敗を検出できる読み込みの関数を追加する．get_xml_double_content_checked()，get_xml_float_content_checked() とその _bystr 版，
+		get_double_param_tList_checked()，get_float_param_tList_checked() (戻り値 1: 成功，0: 要素やキーが無い (値は変更しない)，-1: 読み取りの
+		失敗．数値でない，有限でない，変換の失敗，検索の作業領域や検索パターンの確保の失敗を含む．確保の失敗では 0 を返さない)．
+		tList の checked 関数は値を複製せずにノードから読む (キーがあって値が NULL の場合は -1)．従来の関数は変更しない．
+		bvh_parse_data() 等は OFFSET や MOTION の値が数値でない，有限でない場合に失敗 (NULL) にする (以前は 0 として読んでいた)．
+		get_http_version_num() は変換の失敗を 0.0 (不明) にする (NaN を返さない)．dicom_header() は変換できない画素の大きさを 0.0 にする．
+		txml の _bystr 関数は，検索パターンのパースが途中で終わった場合 (確保失敗) に途中までのパターンで検索しない (以前は別のノードを
+		返して，set_xml_* 等がそのノードを変更する場合があった)．make_xml_attr_bystr() 等は連結に失敗すると空の Buffer を返す (途中まで
+		の属性を返さない)．add_xml_content_area() は内容のノードを追加できない場合に FALSE を返す．
+		find_match_xml_endlist()，get_xml_node_list() 等は，リストのノードを確保できない場合に NULL を返す (以前は NULL を参照していた．
+		途中までのリストは返さない)．版: txml v1.1，gio v3.2．2027/01/01
+	Lib/tjson.c, tjson.h
+		json_snprint_real()（snprint_real() と同じ）と json_append_array_real_val_prec()（有効桁数を指定して実数を配列に追加する．
+		有限でない値，確保失敗は NULL で配列を変更しない）を追加する．json_append_array_real_val() は変更しない．
+		json_insert_parse_strict() を追加する．完全にパースできた場合 (state が JBXL_JSON_PARSED) だけ繋げ，それ以外は NULL を返す．
+		json_inverse_parse()，json_inverse_parse_opt() は，連結 (再確保) に失敗した場合に空の Buffer を返す (以前は失敗を調べずに，
+		値の欠けた JSON を返していた)．バッファの初期の大きさの int の溢れも避ける．json_set_uint_val_checked() を追加する (値を確保
+		できない場合は FALSE で，値を変更しない)．
+		json_append_array_key()，json_append_obj_key() は，キーの文字列の確保失敗，パースの途中の失敗を NULL にする（以前は
+		確保失敗を無視して，空のキー等の別のノードを追加して返していた）．版 v1.3.0．2027/01/01
+	C++Lib/MeshLib/GLTFDataTool.cpp, GLTFDataTool.h
+		accessor の min/max，マテリアルの係数，ノードの matrix，translation/rotation/scale を float の値を元に戻せる有効桁数 9
+		(JBXL_GLTF_FLOAT_PREC) で書く（"%f" の丸めで min/max が実際の値と一致せず，正則な行列が NODE_MATRIX_NON_TRS になっていた）．
+		小数点はロケールに依らず '.'．出力の失敗（書式，確保失敗）は data_error にする．
+		成分に分解できない行列（スケールが 0 の軸，又は極小のスケールを含む）で TRS で表せるものは translation/rotation/scale で出力する．
+		全ての成分が 0 の列をスケール 0 とし (絶対的な閾値は使わない．1e-30 等の極小の 0 でないスケールも保つ)，0 でない列は長さを
+		縮尺して計算し，単位方向で直交を確認する (直交しない 0 でない列は，どれだけ小さくても TRS で表せないとする)．
+		0 の列は右手系の正規直交基底を補う．回転は単位四元数．float の値で行列を再構成し，列ごとの相対誤差で確認する (float で 0 や
+		非正規化数になって保てないスケールはエラー)．TRS で表せない行列，有限でない行列，エラー状態の行列は従来どおり data_error で
+		出力しない．affine が無いノードに空の "matrix" を書かない．
+		JSON の確保失敗 (初期化，ノード，プリミティブ，テクスチャのパス，buffers) を data_error にする (以前は initGLTF() で NULL を
+		参照する場合があり，不完全な JSON を出力していた)．
+		JSON に書く名前 (シーン，ノード，マテリアル，ジョイント) と URI (テクスチャ，バイナリ，テクスチャのディレクトリ) をエスケープし
+		(以前は '"' や '\' を含む名前で壊れた JSON になった)，JSON の挿入は全て完全にパースできた場合だけ成功にする．
+		バイナリデータ (頂点，添字，逆バインド行列) とファイルのパスの確保，連結の失敗，データの長さの不一致を data_error にする
+		(以前は短いバイナリや誤った名前で出力していた)．GLB の byteLength の設定の失敗も data_error にする．
+		GLB に埋め込むテクスチャは，JSON の uri (エスケープした表現) ではなく，登録した実際のファイル名で探す．版 v1.4.0．2027/01/01
+	C++Lib/MeshLib/ColladaTool.cpp, ColladaTool.h，OBJDataTool.cpp，C++Lib/BREPLib/STL.cpp
+		DAE の数値，OBJ の v/vt/vn とマテリアルの値，ASCII STL の法線と頂点を有効桁数 9 (snprint_real()) で書く（DAE と OBJ は "%f"
+		(小数点以下 6桁)，STL は "%g" (有効桁数 6) で精度が失われていた）．小数点はロケールに依らず '.'．FBX とバイナリ STL は変更しない．
+		DAE の絶対値が 1000 以上の値 (double) は，以前の "%f" より絶対精度が悪くならないように小数点以下 6桁を含む桁数にする (最大 17桁)．
+		OBJ/MTL の数値の書式化の失敗は出力の失敗にする (ファイルを確定しない．以前は "nan" を書いて成功にしていた)．
+		DAE の ID，名前，属性の文字列の確保と連結の失敗，内容のノードの追加の失敗，検索パターンのパースの失敗を xml_error にする
+		(以前は空の ID や空の配列，行列の無い DAE を出力していた)．版: OBJDataTool v1.3.0．2027/01/01
+	C++Lib/MeshLib/ContourBaseData.h
+		FillZeroGridNormals() を追加する．格子状の頂点の零ベクトルの法線を，格子で隣接する (8近傍) 頂点の法線の方向の和で補う．
+		零でない法線は変更しない．近傍の向きが打ち消し合う場合は補わずに数を返す．前の段階で補った頂点の隣接だけを調べるので，
+		時間は格子の頂点数に比例する．有限でない法線は補いに使わず，数を返す (引数 invalid)．引数の不正，確保失敗は -1．
+		T は浮動小数点型に限る (static_assert)．2027/01/01
+	C++Lib/MeshLib/MeshFacetNode.cpp, MeshFacetNode.h，GLTFDataTool.cpp，ColladaTool.cpp，OBJDataTool.cpp
+		FillZeroNormals() を追加する．零ベクトルの法線を，その頂点を含む最初の退化していない三角形の面の法線にし，それも無い頂点は
+		(0,0,1) にする（FBXData の出力と同じ規則．辺は別々に 2 のべき乗で縮尺して計算し，座標の差が溢れる場合も計算する）．
+		補った法線の n は 1.0 にし，c と d は変更しない．範囲外の添字，有限でない頂点の三角形は使わない．glTF と DAE は元の座標で（PLANAR の UV は元の法線で
+		計算した後），OBJ は従来の補完の代わりに変換後の座標で使う．glTF の零法線（ACCESSOR_VECTOR3_NON_UNIT）が無くなる．
+		OBJ の補完で三角形が無い頂点は (0,0,0) のままだったが (0,0,1) にする．2027/01/01
 	C++Lib/MathLib/AffineTrans.h
 		operator * は入力の最新の行列（getLatestMatrix() を追加．成分の方が新しい場合，スケール無しの行列の場合，行列が無い場合は
 		成分から作る）の積にする．入力（浅いコピー）に computeMatrix() を呼ばないので，元のオブジェクトの行列を上書きせず，

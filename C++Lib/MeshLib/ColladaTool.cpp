@@ -85,6 +85,7 @@ void  ColladaXML::initCollada(double meter, int axis, const char* ver)
     Buffer buf;
     if (ver!=NULL) buf = make_Buffer_str(ver);
     else           buf = make_Buffer_str(COLLADA_STR_VER);
+    checkBuf(buf);
 
     // COLLADA
     this->xml_tag     = init_xml_doc();
@@ -259,11 +260,16 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
     if (geometry_id==NULL || shelldata==NULL || skin_joint==NULL) return NULL;
 
     Buffer geometry_name = dup_Buffer(shelldata->alt_name);
+    if (shelldata->alt_name.buf!=NULL) checkBuf(geometry_name);     // 確保の失敗 (別の名前で出力しない)
     if (geometry_name.buf==NULL) geometry_name = make_Buffer_str(geometry_id+1);
+    checkBuf(geometry_name);
     Buffer randomstr = make_Buffer_randomstr(8);
+    checkBuf(randomstr);
 
     Buffer controller_id = make_Buffer_str("#AVATAR_");
-    cat_Buffer(&randomstr, &controller_id);
+
+    checkBuf(controller_id);
+    checkCat(cat_Buffer(&randomstr, &controller_id));
 
     tXML* controller_tag = checkXml(add_xml_node(library_controllers_tag, "controller"));
     checkXml(add_xml_attr_str(controller_tag, "id", _tochar(controller_id.buf + 1)));
@@ -292,9 +298,11 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
 
     // source JOINT
     Buffer joint_id = make_Buffer_str("#SOURCE_JOINT_");
-    cat_Buffer(&randomstr, &joint_id);
+    checkBuf(joint_id);
+    checkCat(cat_Buffer(&randomstr, &joint_id));
     Buffer joint_name_id = make_Buffer_str("#SOURCE_JOINT_ARRAY_");
-    cat_Buffer(&randomstr, &joint_name_id);
+    checkBuf(joint_name_id);
+    checkCat(cat_Buffer(&randomstr, &joint_name_id));
 
     tXML* joint_tag = checkXml(add_xml_node(skin_tag, "source"));
     checkXml(add_xml_attr_str(joint_tag, "id", _tochar(joint_id.buf + 1)));
@@ -312,9 +320,11 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
 
     // source INVERSE_BIND_MATRIX
     Buffer invbind_id = make_Buffer_str("#SOURCE_INVBIND_");
-    cat_Buffer(&randomstr, &invbind_id);
+    checkBuf(invbind_id);
+    checkCat(cat_Buffer(&randomstr, &invbind_id));
     Buffer invbind_float_id = make_Buffer_str("#SOURCE_INVBIND_ARRAY_");
-    cat_Buffer(&randomstr, &invbind_float_id);
+    checkBuf(invbind_float_id);
+    checkCat(cat_Buffer(&randomstr, &invbind_float_id));
 
     tXML* invbind_tag = checkXml(add_xml_node(skin_tag, "source"));
     checkXml(add_xml_attr_str(invbind_tag, "id", _tochar(invbind_id.buf + 1)));
@@ -422,19 +432,23 @@ char*  ColladaXML::addGeometry(MeshObjectData* shelldata)
 
     // ID String
     Buffer randomstr = make_Buffer_randomstr(8);
+    checkBuf(randomstr);
     Buffer geometry_id = make_Buffer_str("#GEOMETRY_");
-    cat_Buffer(&randomstr, &geometry_id);
+    checkBuf(geometry_id);
+    checkCat(cat_Buffer(&randomstr, &geometry_id));
 
     //Buffer geometry_name = dup_Buffer(shelldata->data_name);
     Buffer geometry_name = dup_Buffer(shelldata->alt_name);
+    if (shelldata->alt_name.buf!=NULL) checkBuf(geometry_name);     // 確保の失敗 (別の名前で出力しない)
     if (geometry_name.buf!=NULL) {
-        cat_s2Buffer("_", &geometry_name);
-        cat_Buffer(&randomstr, &geometry_name);
+        checkCat(cat_s2Buffer("_", &geometry_name));
+        checkCat(cat_Buffer(&randomstr, &geometry_name));
     }
     else {
         geometry_name = make_Buffer_str(geometry_id.buf + 1);
+        checkBuf(geometry_name);
     }
-    copy_Buffer(&geometry_name, &shelldata->alt_name);
+    checkCat(copy_Buffer(&geometry_name, &shelldata->alt_name));
 
     // library_geometries
     tXML* geomrtry_tag = checkXml(add_xml_node(library_geometries_tag, "geometry"));
@@ -468,10 +482,14 @@ char*  ColladaXML::addVertexSource(tXML* tag, MeshObjectData* shelldata)
     if (tag==NULL || shelldata==NULL) return NULL;
 
     Buffer randomstr = make_Buffer_randomstr(8);
+
+    checkBuf(randomstr);
     Buffer source_id = make_Buffer_str("#SOURCE_POS_");
+    checkBuf(source_id);
     Buffer source_array_id = make_Buffer_str("#SOURCE_POS_ARRAY_");
-    cat_Buffer(&randomstr, &source_id);
-    cat_Buffer(&randomstr, &source_array_id);
+    checkBuf(source_array_id);
+    checkCat(cat_Buffer(&randomstr, &source_id));
+    checkCat(cat_Buffer(&randomstr, &source_array_id));
 
     int vnum = shelldata->ttl_vertex;
     tXML* source_tag = checkXml(add_xml_node(tag, "source"));
@@ -480,7 +498,7 @@ char*  ColladaXML::addVertexSource(tXML* tag, MeshObjectData* shelldata)
     checkXml(add_xml_attr_str(source_array_tag, "id", _tochar(source_array_id.buf + 1)));
     checkXml(add_xml_attr_int(source_array_tag, "count", vnum*3));                            // 3 -> X, Y, Z の次元数
     //
-    if (add_xml_content_area(source_array_tag, shelldata->ttl_vertex*10)) {
+    if (contentArea(source_array_tag, shelldata->ttl_vertex*10)) {
         MeshFacetNode* facet = shelldata->facet;
         while (facet!=NULL) {
             Vector<double>* vect = facet->vertex_value;
@@ -506,10 +524,14 @@ char*  ColladaXML::addNormalSource(tXML* tag, MeshObjectData* shelldata)
     if (tag==NULL || shelldata==NULL) return NULL;
 
     Buffer randomstr = make_Buffer_randomstr(8);
+
+    checkBuf(randomstr);
     Buffer source_id = make_Buffer_str("#SOURCE_NORMAL_");
+    checkBuf(source_id);
     Buffer source_array_id = make_Buffer_str("#SOURCE_NORMAL_ARRAY_");
-    cat_Buffer(&randomstr, &source_id);
-    cat_Buffer(&randomstr, &source_array_id);
+    checkBuf(source_array_id);
+    checkCat(cat_Buffer(&randomstr, &source_id));
+    checkCat(cat_Buffer(&randomstr, &source_array_id));
 
     int vnum = shelldata->ttl_vertex;
     tXML* source_tag = checkXml(add_xml_node(tag, "source"));
@@ -518,15 +540,29 @@ char*  ColladaXML::addNormalSource(tXML* tag, MeshObjectData* shelldata)
     checkXml(add_xml_attr_str(source_array_tag, "id", _tochar(source_array_id.buf + 1)));
     checkXml(add_xml_attr_int(source_array_tag, "count", vnum*3));                            // 3 -> X, Y, Z の次元数
     //
-    if (add_xml_content_area(source_array_tag, shelldata->ttl_vertex*10)) {
+    if (contentArea(source_array_tag, shelldata->ttl_vertex*10)) {
         MeshFacetNode* facet = shelldata->facet;
         while (facet!=NULL) {
-            Vector<double>* vect = facet->normal_value;
-            for (int i=0; i<facet->num_vertex; i++) {
+            // 零ベクトルの法線を補う (OBJ, FBX と同じ規則)．PLANAR の UV は元の法線で計算するので，複製を補う
+            Vector<double>* vect = NULL;
+            if (facet->normal_value!=NULL && facet->num_vertex>0) vect = newArray<Vector<double> >(facet->num_vertex);
+            if (vect!=NULL) {
+                for (int i=0; i<facet->num_vertex; i++) vect[i] = facet->normal_value[i];
+                if (FillZeroNormals(facet->vertex_value, vect, facet->num_vertex, facet->data_index, facet->num_index)<0) {
+                    deleteArrayNull(vect);
+                }
+            }
+            if (vect==NULL && facet->normal_value!=NULL && facet->num_vertex>0) {
+                PRINT_MESG("ColladaXML::addNormalSource: ERROR: failed to fill zero normals.\n");
+                xml_error = true;
+                break;
+            }
+            for (int i=0; i<facet->num_vertex && vect!=NULL; i++) {
                 checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].x)));
                 checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].y)));
                 checkXml(append_xml_content_node(source_array_tag, numToStr(vect[i].z)));
             }
+            deleteArrayNull(vect);
             facet = facet->next;
         }
     }
@@ -545,10 +581,14 @@ char*  ColladaXML::addTexcrdSource(tXML* tag, MeshObjectData* shelldata)
     if (tag==NULL || shelldata==NULL) return NULL;
 
     Buffer randomstr = make_Buffer_randomstr(8);
+
+    checkBuf(randomstr);
     Buffer source_id = make_Buffer_str("#SOURCE_MAP_");
+    checkBuf(source_id);
     Buffer source_array_id = make_Buffer_str("#SOURCE_MAP_ARRAY_");
-    cat_Buffer(&randomstr, &source_id);
-    cat_Buffer(&randomstr, &source_array_id);
+    checkBuf(source_array_id);
+    checkCat(cat_Buffer(&randomstr, &source_id));
+    checkCat(cat_Buffer(&randomstr, &source_array_id));
 
     int vnum = shelldata->ttl_vertex;
     tXML* source_tag = checkXml(add_xml_node(tag, "source"));
@@ -557,7 +597,7 @@ char*  ColladaXML::addTexcrdSource(tXML* tag, MeshObjectData* shelldata)
     checkXml(add_xml_attr_str(source_array_tag, "id", _tochar(source_array_id.buf + 1)));
     checkXml(add_xml_attr_int(source_array_tag, "count", vnum*2));                            // 2 -> S,T (U, V) の次元数
     //
-    if (add_xml_content_area(source_array_tag, shelldata->ttl_texcrd*10)) {
+    if (contentArea(source_array_tag, shelldata->ttl_texcrd*10)) {
         MeshFacetNode* facet = shelldata->facet;
         while (facet!=NULL) {
             UVMap<double>* uvmap = newArray<UVMap<double> >(facet->num_texcrd);
@@ -602,10 +642,14 @@ char*  ColladaXML::addWeightSource(tXML* tag, MeshObjectData* shelldata, Vector<
     if (tag==NULL || shelldata==NULL || weight_index==NULL) return NULL;
 
     Buffer randomstr = make_Buffer_randomstr(8);
+
+    checkBuf(randomstr);
     Buffer source_id = make_Buffer_str("#SOURCE_WEIGHT_");
+    checkBuf(source_id);
     Buffer source_array_id = make_Buffer_str("#SOURCE_WEIGHT_ARRAY_");
-    cat_Buffer(&randomstr, &source_id);
-    cat_Buffer(&randomstr, &source_array_id);
+    checkBuf(source_array_id);
+    checkCat(cat_Buffer(&randomstr, &source_id));
+    checkCat(cat_Buffer(&randomstr, &source_array_id));
 
     tXML* source_tag = checkXml(add_xml_node(tag, "source"));
     checkXml(add_xml_attr_str(source_tag, "id", _tochar(source_id.buf + 1)));
@@ -614,7 +658,7 @@ char*  ColladaXML::addWeightSource(tXML* tag, MeshObjectData* shelldata, Vector<
     //
     int count = 0;
     int vnum  = 0;
-    if (add_xml_content_area(source_array_tag, shelldata->ttl_vertex*10)) {          // 1データ 10桁の領域．予め確保した方が早い．
+    if (contentArea(source_array_tag, shelldata->ttl_vertex*10)) {          // 1データ 10桁の領域．予め確保した方が早い．
         MeshFacetNode* facet = shelldata->facet;
         while (facet!=NULL) {
             ArrayParam<int>* weight = facet->weight_value;
@@ -672,8 +716,11 @@ char*  ColladaXML::addVerticesPos(tXML* tag, const char* position_id)
     if (tag==NULL || position_id==NULL) return NULL;
 
     Buffer randomstr = make_Buffer_randomstr(8);
+
+    checkBuf(randomstr);
     Buffer vertex_id = make_Buffer_str("#VERTEX_");
-    cat_Buffer(&randomstr, &vertex_id);
+    checkBuf(vertex_id);
+    checkCat(cat_Buffer(&randomstr, &vertex_id));
 
     // Vertices
     tXML* vertices_tag = checkXml(add_xml_node(tag, "vertices"));
@@ -807,14 +854,14 @@ void   ColladaXML::addPolylists(tXML* mesh_tag, MeshObjectData* shelldata, const
         }
     
         tXML* vcount_tag = checkXml(add_xml_node(polylist_tag, "vcount"));
-        if (add_xml_content_area(vcount_tag, facet->num_polygon*10)) {          // 1データ 10桁の領域．予め確保した方が早い．
+        if (contentArea(vcount_tag, facet->num_polygon*10)) {          // 1データ 10桁の領域．予め確保した方が早い．
             for (int i=0; i<facet->num_polygon; i++) {
                 checkXml(append_xml_content_node(vcount_tag, itostr(shelldata->num_vcount)));
             }
         }
 
         tXML* p_data_tag = checkXml(add_xml_node(polylist_tag, "p"));
-        if (add_xml_content_area(p_data_tag, shelldata->num_vcount*10)) {        // 1データ 10桁の領域．予め確保した方が早い．
+        if (contentArea(p_data_tag, shelldata->num_vcount*10)) {        // 1データ 10桁の領域．予め確保した方が早い．
             for (int i=0; i<facet->num_polygon; i++) {
                 int n = i*shelldata->num_vcount;
                 for (int j=0; j<shelldata->num_vcount; j++) {
@@ -836,8 +883,9 @@ char*  ColladaXML::addImage(const char* fn)
     if (fn==NULL) return NULL;
 
     Buffer file_name = make_Buffer_str(fn);
-    canonical_filename_Buffer(&file_name, TRUE);
+    if (checkBuf(file_name)) canonical_filename_Buffer(&file_name, TRUE);
     Buffer file_id = replace_sBuffer_str(file_name, ".", "_");
+    checkBuf(file_id);
 
     bool exist_same_image = existSameID(library_images_tag, "<library_images><image>", _tochar(file_id.buf));
     if (!exist_same_image) {
@@ -861,8 +909,10 @@ char*  ColladaXML::addMaterial(const char* material_id)
     if (material_id==NULL) return NULL;
 
     Buffer material_url = make_Buffer_str("#");
-    cat_s2Buffer(material_id, &material_url);
-    cat_s2Buffer("_URL", &material_url);
+
+    checkBuf(material_url);
+    checkCat(cat_s2Buffer(material_id, &material_url));
+    checkCat(cat_s2Buffer("_URL", &material_url));
 
     tXML* material_tag = checkXml(add_xml_node(library_materials_tag, "material"));
     checkXml(add_xml_attr_str(material_tag, "id", material_id));
@@ -880,14 +930,17 @@ tXML*  ColladaXML::addEffect(const char* material_url, const char* file_id, Mate
     Buffer fid = make_Buffer_str(file_id);
     Buffer srf = make_Buffer_str(file_id);
     Buffer smp = make_Buffer_str(file_id);
+    checkBuf(fid); checkBuf(srf); checkBuf(smp);
 
     Buffer randomstr = make_Buffer_randomstr(5);
-    cat_s2Buffer("-", &srf);
-    cat_s2Buffer("-", &smp);
-    cat_s2Buffer(randomstr.buf, &srf);
-    cat_s2Buffer(randomstr.buf, &smp);
-    cat_s2Buffer("-surface", &srf);
-    cat_s2Buffer("-sampler", &smp);
+
+    checkBuf(randomstr);
+    checkCat(cat_s2Buffer("-", &srf));
+    checkCat(cat_s2Buffer("-", &smp));
+    checkCat(cat_s2Buffer(randomstr.buf, &srf));
+    checkCat(cat_s2Buffer(randomstr.buf, &smp));
+    checkCat(cat_s2Buffer("-surface", &srf));
+    checkCat(cat_s2Buffer("-sampler", &smp));
     free_Buffer(&randomstr);
 
     tXML* effect_tag = checkXml(add_xml_node(library_effects_tag, "effect"));
@@ -995,14 +1048,17 @@ void  ColladaXML::addExtraBumpmap(tXML* profile_tag, const char* bump_id)
     Buffer fid = make_Buffer_str(bump_id);
     Buffer srf = make_Buffer_str(bump_id);
     Buffer smp = make_Buffer_str(bump_id);
+    checkBuf(fid); checkBuf(srf); checkBuf(smp);
 
     Buffer randomstr = make_Buffer_randomstr(5);
-    cat_s2Buffer("-", &srf);
-    cat_s2Buffer("-", &smp);
-    cat_s2Buffer(randomstr.buf, &srf);
-    cat_s2Buffer(randomstr.buf, &smp);
-    cat_s2Buffer("-surface", &srf);
-    cat_s2Buffer("-sampler", &smp);
+
+    checkBuf(randomstr);
+    checkCat(cat_s2Buffer("-", &srf));
+    checkCat(cat_s2Buffer("-", &smp));
+    checkCat(cat_s2Buffer(randomstr.buf, &srf));
+    checkCat(cat_s2Buffer(randomstr.buf, &smp));
+    checkCat(cat_s2Buffer("-surface", &srf));
+    checkCat(cat_s2Buffer("-sampler", &smp));
     free_Buffer(&randomstr);
 
     tXML* newparam_tag = checkXml(insert_xml_node(profile_tag, "newparam"));
@@ -1179,11 +1235,15 @@ void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObj
 
     //Buffer geometry_name = dup_Buffer(shelldata->data_name);
     Buffer geometry_name = dup_Buffer(shelldata->alt_name);
+    if (shelldata->alt_name.buf!=NULL) checkBuf(geometry_name);     // 確保の失敗 (別の名前で出力しない)
     if (geometry_name.buf==NULL) geometry_name = make_Buffer_str(geometry_id + 1);
+    checkBuf(geometry_name);
     //
     Buffer randomstr = make_Buffer_randomstr(8);
+    checkBuf(randomstr);
     Buffer node_id = make_Buffer_str("#NODE_");
-    cat_Buffer(&randomstr, &node_id);
+    checkBuf(node_id);
+    checkCat(cat_Buffer(&randomstr, &node_id));
 
     tXML* node_tag = checkXml(add_xml_node(this->visual_scene_tag, "node"));
     checkXml(add_xml_attr_str(node_tag, "id",   _tochar(node_id.buf + 1)));
@@ -1277,13 +1337,16 @@ bool  ColladaXML::existSameID(tXML* top, const char* tag, const char* id)
     if (top==NULL || tag==NULL || id==NULL) return ret;
 
     tXML* xml = xml_parse((char*)tag);
-    if (xml==NULL) return ret;
+    if (xml==NULL) {            // 確保の失敗．同じ ID を重複して追加しないように xml_error にする
+        xml_error = true;
+        return ret;
+    }
     // 検索結果のリスト．altp は top の中のノードを借用しているだけなので，リストのノードだけを解放する．
     tList* lst = get_xml_node_list(top, xml);
 
     Buffer cmpid = make_Buffer_str("\"");
-    cat_s2Buffer(id, &cmpid);
-    cat_s2Buffer("\"", &cmpid);
+    checkCat(cat_s2Buffer(id, &cmpid));
+    checkCat(cat_s2Buffer("\"", &cmpid));
 
     if (cmpid.buf!=NULL) {
         tList* lp = lst;        // 走査用．lst はリストの先頭として解放に使う
@@ -1403,17 +1466,28 @@ bool  ColladaXML::output_dae(FILE* fp, int mode)
 /**
 char*  ColladaXML::numToStr(double v)
 
-出力する数値を dtostr() と同じ書式 ("%f") の文字列にする．DAE の float_array 等は xs:double なので，有限の値はそのまま書ける．
+出力する数値を有効桁数 JBXL_COLLADA_REAL_PREC (9桁) 以上の文字列 (snprint_real() の "%.*g"．小数点はロケールに依らず '.') にする．
+DAE の float_array 等は xs:double なので，指数表記も書ける．9桁は float の値を一意に表せる桁数 (頂点等の float を元にした値は
+float に戻せる．読み込む側 (Unity 等) は通常 float で使う)．値は double (行列の積等) のまま丸める．
+絶対値が 1000 以上の値は，以前の "%f" (小数点以下 6桁) より絶対精度が悪くならないように，小数点以下 6桁を含む桁数にする (最大 17桁)．
+（以前は dtostr() の "%f" (小数点以下 6桁) だったので，小さな値の精度が失われ，ロケールによっては小数点が ',' になっていた）
 有限でない値 (NaN，Inf) は DAE に書けないので，xml_error を立てて (最初の1回だけ表示する) DAE を出力しない．
-値を 0 や単位行列等に置き換えて出力することはしない．戻り値は dtostr() の内部の領域 (free しない)．
+値を 0 や単位行列等に置き換えて出力することはしない．戻り値は内部の静的な領域 (free しない．次の呼出しで上書きされる)．
 */
 char*  ColladaXML::numToStr(double v)
 {
-    if (!std::isfinite(v)) {
+    static char num[LEN_REAL*2];
+    int prec = JBXL_COLLADA_REAL_PREC;
+    if (std::isfinite(v) && fabs(v)>=1000.0) {          // 整数部の桁数 + 小数点以下 6桁
+        int e = (int)floor(log10(fabs(v)));
+        prec = Min(Max(e + 7, JBXL_COLLADA_REAL_PREC), 17);
+    }
+    if (!std::isfinite(v) || snprint_real(num, LEN_REAL*2, v, prec)<0) {
         if (!this->xml_error) PRINT_MESG("ColladaXML: ERROR: value is not finite. the DAE is not output.\n");
         this->xml_error = true;
+        return dtostr(v);
     }
-    return dtostr(v);
+    return num;
 }
 
 
@@ -1442,7 +1516,16 @@ void  ColladaXML::setJointLocationMatrix(void)
 {
     if (!this->has_joints) return;
 
-    tXML* avatar_tag = get_xml_node_str(collada_tag, "<library_visual_scenes><visual_scene><node><matrix>");
+    // 検索パターンのパースの失敗 (確保の失敗) は，見つからない場合と区別して xml_error にする (行列の無い DAE を出力しない)
+    tXML* pattern = xml_parse((char*)"<library_visual_scenes><visual_scene><node><matrix>");
+    if (pattern==NULL || pattern->state<0) {
+        if (pattern!=NULL) del_all_xml(&pattern);
+        PRINT_MESG("ColladaXML::setJointLocationMatrix: ERROR: no more memory.\n");
+        xml_error = true;
+        return;
+    }
+    tXML* avatar_tag = get_xml_node(collada_tag, pattern);
+    del_all_xml(&pattern);
     if (avatar_tag!=NULL) {
         if (no_offset) affineSkeleton.setShift(affineSkeleton.getShift() - affineTrans->getShift());
         affineSkeleton.computeMatrix();

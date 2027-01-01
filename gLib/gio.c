@@ -1,8 +1,8 @@
 ﻿/**
 @brief    グラフィック用ファイル入出力関数
 @file     gio.c
-@version  3.1
-@date     2007/06/27
+@version  3.2
+@date     2027/01/01
 @author   Fumi.Iseki (C)
 */
 
@@ -1077,7 +1077,7 @@ DICOM型式のファイルからヘッダを読みだす．
 @param[out]  xsize  Xサイズが格納される．
 @param[out]  ysize  Yサイズが格納される．
 @param[out]  depth  デプス(bit)が格納される．
-@param[out]  rzxy   Z軸の歪が格納される．0.0 なら不明．
+@param[out]  rzxy   Z軸の歪が格納される．0.0 なら不明（値が無い，又は数値でない（有限でない，ロケールに依存しない変換ができない場合を含む））．
 
 DICOM はリトルエンディアンとして解釈する (ホストのバイト順に依存しない)．
 値の長さがヘッダの範囲を越える要素は無視する．
@@ -1172,7 +1172,7 @@ int  dicom_header(FILE* fp, int fsize, int* dsize, int* xsize, int* ysize, int* 
                     j++;
                 }
                 if (!strcmp(rx, ry)) {
-                    rz = atof(rx);
+                    if (!str_to_double_finite(rx, &rz)) rz = 0.0;     // 数値でない場合は不明 (0.0)．NaN にしない
                 } 
             }
         }

@@ -16,6 +16,8 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <math.h>
+#include <float.h>
+#include <locale.h>
 
 #ifdef WIN32
     #include <bcrypt.h>
@@ -1649,6 +1651,51 @@ char*  ftostr_ts(float n)
     memset(str, 0, LDATA);
     snprintf(str, LDATA-1, "%f", n);
     return str;
+}
+
+
+/**
+int  snprint_real(char* buf, int len, double val, int prec)
+
+実数 val を "%.*g" (prec は有効桁数) の書式で文字列にして buf に格納する．指数表記になる場合もある．@n
+小数点はロケール (LC_NUMERIC) に依らず '.' にする（JSON，XML (xs:double)，OBJ，STL 等のファイルの数値の小数点は '.'）．@n
+float の値を文字列から同じ float に戻す（往復変換する）には 9桁，double の値では 17桁が必要．
+
+@param[out] buf   文字列を格納するバッファ．エラーの場合は空文字列になる (len>0 の場合)．
+@param      len   buf の大きさ．LEN_REAL 以上あれば十分．
+@param      val   変換する値．
+@param      prec  有効桁数 (1〜17)．
+
+@retval 0以上             文字列の長さ．
+@retval JBXL_ARGS_ERROR   buf が NULL，len か prec が範囲外，又は val が有限でない (NaN と無限大はファイルの数値として書けない)．
+@retval JBXL_ERROR        書式化に失敗した，又は buf が小さい．
+*/
+int  snprint_real(char* buf, int len, double val, int prec)
+{
+    if (buf==NULL || len<=0) return JBXL_ARGS_ERROR;
+    buf[0] = '\0';
+    if (prec<1 || prec>17 || !isfinite(val)) return JBXL_ARGS_ERROR;
+
+    char num[LEN_REAL*2];
+    int  n = snprintf(num, sizeof(num), "%.*g", prec, val);
+    if (n<0 || n>=(int)sizeof(num)) return JBXL_ERROR;
+
+    // 数字，符号，指数 (e) 以外の文字の並びはロケールの小数点なので '.' にする（小数点は高々 1つ）
+    int  cnt = 0, dp = 0;
+    for (int i=0; i<n; i++) {
+        char c = num[i];
+        int  numc = (c>='0' && c<='9') || c=='-' || c=='+' || c=='e' || c=='E';
+        if (!numc) {
+            if (dp) { buf[0] = '\0'; return JBXL_ERROR;}
+            dp = 1;
+            c  = '.';
+            while (i+1<n && !((num[i+1]>='0' && num[i+1]<='9') || num[i+1]=='-' || num[i+1]=='+' || num[i+1]=='e' || num[i+1]=='E')) i++;
+        }
+        if (cnt>=len-1) { buf[0] = '\0'; return JBXL_ERROR;}
+        buf[cnt++] = c;
+    }
+    buf[cnt] = '\0';
+    return cnt;
 }
 
 
@@ -4280,16 +4327,212 @@ int  str_to_int32_strict(const char* str, int* val)
 }
 
 
+/*
+"C" ロケール (LC_NUMERIC) のオブジェクト．strtod_c()，strtof_c() で共有し，最初に必要になった時に一度だけ作る．
+作成は比較交換 (POSIX は __atomic_compare_exchange_n()，Windows は InterlockedCompareExchangePointer()) で登録し，
+他のスレッドが先に登録した場合は自分の作ったものを解放する．読み取りも取得 (acquire) の順序で行う．
+作成に失敗した場合は登録せず，次の呼出しで再び作成を試みる．登録したオブジェクトはプロセスの終了まで解放しない
+（他のスレッドが使用中の可能性があるため）．
+
+変換の方法
+- Windows: _strtod_l()，_strtof_l() に "C" ロケールのオブジェクトを指定する．
+- glibc: strtod_l()，strtof_l() に "C" ロケールのオブジェクトを指定する（スレッドのロケールを切り替えない）．
+- その他の POSIX: uselocale() でスレッドのロケールを一時的に "C" にして strtod()，strtof() を呼び，元のロケール
+  (LC_GLOBAL_LOCALE を含む．uselocale() が返した値) に戻す．JBXL_NO_STRTOD_L を定義すると glibc でもこの方法になる（試験用）．
+"C" ロケールのオブジェクトを作れない，又はスレッドのロケールを切り替えられない場合は，現在のロケールでの変換（小数点が '.' の
+ロケールを含む）に戻らず，変換しない（ロケールが '.' でも，"C" と全ての解釈が同じとは限らないため）．
+*/
+#ifdef WIN32
+static _locale_t volatile _c_numeric_locale = NULL;
+
+static _locale_t  _get_c_numeric_locale(void)
+{
+    _locale_t loc = (_locale_t)InterlockedCompareExchangePointer((PVOID volatile*)&_c_numeric_locale, NULL, NULL);   // 取得 (読み取り)
+    if (loc!=NULL) return loc;
+    loc = _create_locale(LC_NUMERIC, "C");
+    if (loc==NULL) return NULL;
+    _locale_t old = (_locale_t)InterlockedCompareExchangePointer((PVOID volatile*)&_c_numeric_locale, (PVOID)loc, NULL);
+    if (old!=NULL) {            // 他のスレッドが先に登録した
+        _free_locale(loc);
+        loc = old;
+    }
+    return loc;
+}
+
+#else
+#if defined(__GLIBC__) && !defined(JBXL_NO_STRTOD_L)
+    #define  JBXL_USE_STRTOD_L
+    #ifndef __USE_GNU           // C で _GNU_SOURCE が無い場合は stdlib.h で宣言されない (glibc は常に提供する)
+        #ifdef __cplusplus
+        extern "C" {
+        #endif
+        double  strtod_l(const char* __restrict str, char** __restrict endptr, locale_t loc);
+        float   strtof_l(const char* __restrict str, char** __restrict endptr, locale_t loc);
+        #ifdef __cplusplus
+        }
+        #endif
+    #endif
+#endif
+
+static locale_t _c_numeric_locale = (locale_t)0;
+
+static locale_t  _get_c_numeric_locale(void)
+{
+    locale_t loc = __atomic_load_n(&_c_numeric_locale, __ATOMIC_ACQUIRE);
+    if (loc!=(locale_t)0) return loc;
+    loc = newlocale(LC_NUMERIC_MASK, "C", (locale_t)0);
+    if (loc==(locale_t)0) return (locale_t)0;
+    locale_t expected = (locale_t)0;
+    if (!__atomic_compare_exchange_n(&_c_numeric_locale, &expected, loc, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        freelocale(loc);        // 他のスレッドが先に登録した
+        loc = expected;
+    }
+    return loc;
+}
+#endif
+
+
+// 変換しない場合の戻り値の設定 (*endptr=str，errno は原因．不明な場合は ENOMEM)
+static void  _strto_c_fail(const char* str, char** endptr, int err, int save, int* fail)
+{
+    if (endptr!=NULL) *endptr = (char*)str;
+    *fail = TRUE;
+    errno = (err!=0 && err!=save) ? err : ENOMEM;
+}
+
+
+// fail: ロケールに依存しない変換ができなかった場合 TRUE (数値でない文字列は FALSE．strtod() と同じく endptr==str)
+static double  _strtod_c_impl(const char* str, char** endptr, int* fail)
+{
+    *fail = FALSE;
+    int save = errno;
+#ifdef WIN32
+    _locale_t loc = _get_c_numeric_locale();
+    if (loc!=NULL) return _strtod_l(str, endptr, loc);
+    _strto_c_fail(str, endptr, errno, save, fail);
+    return 0.0;
+#else
+    locale_t loc = _get_c_numeric_locale();
+    if (loc!=(locale_t)0) {
+        errno = save;
+#ifdef JBXL_USE_STRTOD_L
+        return strtod_l(str, endptr, loc);
+#else
+        locale_t old = uselocale(loc);
+        if (old!=(locale_t)0) {
+            errno = save;
+            double v = strtod(str, endptr);
+            int err = errno;
+            uselocale(old);         // 元のロケール (LC_GLOBAL_LOCALE を含む) に戻す．old は有効なので失敗しない
+            errno = err;
+            return v;
+        }
+#endif
+    }
+    _strto_c_fail(str, endptr, errno, save, fail);
+    return 0.0;
+#endif
+}
+
+
+/**
+double  strtod_c(const char* str, char** endptr)
+
+strtod() と同じだが，小数点は常に '.' として解釈する（ロケール (LC_NUMERIC) に依存しない）．@n
+XML，JSON，LLSD，OBJ，STL 等のファイルの数値（小数点は '.'）を読む場合に使う．@n
+プロセス全体のロケール (setlocale()) は変更せず，他のスレッドにも影響しない．Windows では "C" ロケールのオブジェクトを指定して
+_strtod_l() を，glibc では strtod_l() を呼ぶ．その他の POSIX ではスレッド毎のロケール (uselocale()) を一時的に "C" にして
+strtod() を呼び，元のスレッドのロケールに戻す．@n
+"C" ロケールのオブジェクトを作れない，又はスレッドのロケールを切り替えられない場合は，他のロケールで変換を続けず（現在の
+ロケールの小数点が '.' の場合も），変換しない（0.0 を返し，*endptr に str を返し，errno に原因（ENOMEM 等．不明な場合は
+ENOMEM）を設定する）．数値でない文字列と区別する必要がある場合は str_to_double_finite() 等を使う．@n
+それ以外の errno の扱いは strtod() と同じ（成功時は errno を変更しない．ERANGE 等は strtod() のとおり）．
+
+@param  str     変換する文字列．
+@param[out] endptr  変換を終えた位置．NULL なら返さない．
+@return 変換した値．
+*/
+double  strtod_c(const char* str, char** endptr)
+{
+    int fail;
+    return _strtod_c_impl(str, endptr, &fail);
+}
+
+
+static float  _strtof_c_impl(const char* str, char** endptr, int* fail)
+{
+    *fail = FALSE;
+    int save = errno;
+#ifdef WIN32
+    _locale_t loc = _get_c_numeric_locale();
+    if (loc!=NULL) return _strtof_l(str, endptr, loc);
+    _strto_c_fail(str, endptr, errno, save, fail);
+    return 0.0f;
+#else
+    locale_t loc = _get_c_numeric_locale();
+    if (loc!=(locale_t)0) {
+        errno = save;
+#ifdef JBXL_USE_STRTOD_L
+        return strtof_l(str, endptr, loc);
+#else
+        locale_t old = uselocale(loc);
+        if (old!=(locale_t)0) {
+            errno = save;
+            float v = strtof(str, endptr);
+            int err = errno;
+            uselocale(old);
+            errno = err;
+            return v;
+        }
+#endif
+    }
+    _strto_c_fail(str, endptr, errno, save, fail);
+    return 0.0f;
+#endif
+}
+
+
+/**
+float  strtof_c(const char* str, char** endptr)
+
+strtof() と同じだが，小数点は常に '.' として解釈する（strtod_c() を参照．変換できない場合も同じ）．
+*/
+float  strtof_c(const char* str, char** endptr)
+{
+    int fail;
+    return _strtof_c_impl(str, endptr, &fail);
+}
+
+
+/**
+double  atof_c(const char* str)
+
+atof() と同じだが，小数点は常に '.' として解釈する（strtod_c() を参照）．str が NULL なら 0.0．@n
+数値でない文字列は atof() と同じく 0.0．ロケールに依存しない変換ができない場合（strtod_c() が変換しなかった原因が
+ロケールの用意の失敗の場合）は，正常な値と区別できるように NaN を返す（errno は strtod_c() のとおり）．@n
+NaN は失敗を正常な値と区別するためのもので，失敗の判定には使わないこと．変換の失敗（数値でない，有限でない，ロケールを
+用意できない）を判定する必要がある場合は str_to_double_finite()，str_to_float_finite() を使う．
+*/
+double  atof_c(const char* str)
+{
+    if (str==NULL) return 0.0;
+    int fail;
+    double v = _strtod_c_impl(str, NULL, &fail);
+    if (fail) return NAN;           // ロケールに依存しない変換ができなかった
+    return v;
+}
+
+
 /**
 int  str_to_double_finite(const char* str, double* val)
 
 文字列を有限の double に変換する．前後の空白（' '，'\\t'，'\\r'，'\\n'）を除いた文字列全体が数値でなければならない．
-変換は strtod() で行う（小数点は LC_NUMERIC に依存する）．NaN，Inf，範囲外（オーバーフロー）はエラー．
+変換は strtod_c() で行う（小数点は常に '.'．以前は strtod() で LC_NUMERIC に依存していた）．NaN，Inf，範囲外（オーバーフロー）はエラー．
 
 @param  str  文字列．
 @param[out] val  変換した値．失敗時は変更しない．
 @retval TRUE   成功．
-@retval FALSE  空，数値でない文字を含む，非有限，NULL．
+@retval FALSE  空，数値でない文字を含む，非有限，ロケールに依存しない変換ができない（strtod_c() を参照），NULL．
 */
 int  str_to_double_finite(const char* str, double* val)
 {
@@ -4304,11 +4547,34 @@ int  str_to_double_finite(const char* str, double* val)
     s[n] = '\0';
 
     char* end = NULL;
-    double v = strtod(s, &end);
+    double v = strtod_c(s, &end);       // ロケールに依存しない変換ができない場合は end==s (失敗)
     int ok = !(end==s || *end!='\0' || !isfinite(v));
     free(s);
     if (!ok) return FALSE;
     *val = v;
+    return TRUE;
+}
+
+
+/**
+int  str_to_float_finite(const char* str, float* val)
+
+文字列を有限の float に変換する．前後の空白（' '，'\\t'，'\\r'，'\\n'）を除いた文字列全体が数値でなければならない．
+str_to_double_finite() で double に変換してから float にする（float の範囲外 (|値| > FLT_MAX) はエラー．
+float で 0 や非正規化数になる極小の値はエラーにしない）．
+
+@param  str  文字列．
+@param[out] val  変換した値．失敗時は変更しない．
+@retval TRUE   成功．
+@retval FALSE  空，数値でない文字を含む，非有限，float の範囲外，ロケールに依存しない変換ができない，NULL．
+*/
+int  str_to_float_finite(const char* str, float* val)
+{
+    if (val==NULL) return FALSE;
+    double v = 0.0;
+    if (!str_to_double_finite(str, &v)) return FALSE;
+    if (v>(double)FLT_MAX || v<-(double)FLT_MAX) return FALSE;
+    *val = (float)v;
     return TRUE;
 }
 

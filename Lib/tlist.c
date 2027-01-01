@@ -2187,7 +2187,7 @@ double  get_double_param_tList(tList* lt, const char* key, double dflt)
 
     buf = buffer_key_tList(lt, key, 1);
     if (buf.buf!=NULL) {
-        double ret = atof((char*)buf.buf);
+        double ret = atof_c((char*)buf.buf);
         free_Buffer(&buf);
         return ret;
     }
@@ -2212,11 +2212,60 @@ float  get_float_param_tList(tList* lt, const char* key, float dflt)
 
     buf = buffer_key_tList(lt, key, 1);
     if (buf.buf!=NULL) {
-        float ret = (float)atof((char*)buf.buf);
+        float ret = (float)atof_c((char*)buf.buf);
         free_Buffer(&buf);
         return ret;
     }
     return dflt;
+}
+
+
+/**
+int  get_double_param_tList_checked(tList* lt, const char* key, double* val)
+
+get_double_param_tList() と同じくリストから key に対応するデータ部を double型実数として読み出す．変換の失敗を戻り値で返す．@n
+get_double_param_tList() は，数値でないデータを 0.0，ロケールに依存しない変換ができない場合を NaN にして返すので，
+失敗を区別する必要がある場合はこちらを使う．データは前後の空白を除いた全体が有限の数値でなければならない（str_to_double_finite()）．
+
+@param  lt    ファイルから read_index_tList_file() を使用して読み込んだリスト．
+@param  key   検索キー
+@param[out] val  読み出した値．戻り値が 1 以外の場合は変更しない（呼出し側で既定値を設定しておく）．
+@retval  1  成功．
+@retval  0  key がリストに存在しない（lt が NULL を含む）．確保の失敗では 0 を返さない．
+@retval -1  読み取りの失敗．key はあるがデータが無い（NULL），数値でない（空を含む），有限でない，又はロケールに依存しない
+            変換ができない（変換の作業領域の確保の失敗を含む）．val 又は key が NULL．
+
+key の検索は buffer_key_tList(lt, key, 1) と同じ（大文字小文字を無視した完全一致の最初のノード）．
+データは複製せずにノードから直接読む（以前は buffer_key_tList() の複製の確保の失敗を key が無いとして 0 を返していた）．
+*/
+int  get_double_param_tList_checked(tList* lt, const char* key, double* val)
+{
+    if (val==NULL || key==NULL) return -1;
+    tList* pp = strncasecmp_tList(lt, key, 0, 1);       // 完全一致 (buffer_key_tList() と同じ)
+    if (pp==NULL) return 0;
+    if (pp->ldat.val.buf==NULL) return -1;
+    double v = 0.0;
+    if (!str_to_double_finite((char*)pp->ldat.val.buf, &v)) return -1;
+    *val = v;
+    return 1;
+}
+
+
+/**
+int  get_float_param_tList_checked(tList* lt, const char* key, float* val)
+
+get_double_param_tList_checked() の float 版．float の範囲外 (|値| > FLT_MAX) も -1．
+*/
+int  get_float_param_tList_checked(tList* lt, const char* key, float* val)
+{
+    if (val==NULL || key==NULL) return -1;
+    tList* pp = strncasecmp_tList(lt, key, 0, 1);       // 完全一致 (buffer_key_tList() と同じ)
+    if (pp==NULL) return 0;
+    if (pp->ldat.val.buf==NULL) return -1;
+    float v = 0.0f;
+    if (!str_to_float_finite((char*)pp->ldat.val.buf, &v)) return -1;
+    *val = v;
+    return 1;
 }
 
 

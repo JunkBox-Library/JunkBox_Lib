@@ -24,6 +24,8 @@ namespace jbxl {
 #define  COLLADA_Y_UP           1
 #define  COLLADA_Z_UP           2
 
+#define  JBXL_COLLADA_REAL_PREC  9      ///< DAE に書く実数の有効桁数（float の値を元に戻せる桁数）
+
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
 // ColladaXML.  XML for Collada Data
@@ -94,6 +96,12 @@ public:
 private:
     /// XML 構築関数の戻り値を確認する．NULL（失敗）なら xml_error を立てる．
     tXML*   checkXml(tXML* xml) { if (xml==NULL) xml_error = true; return xml;}
+    /// 文字列の Buffer の作成の結果を確認する．失敗（buf==NULL）なら xml_error を立てる（ID 等が欠けた DAE を出力しない）．
+    bool    checkBuf(const Buffer& buf) { if (buf.buf==NULL) xml_error = true; return buf.buf!=NULL;}
+    /// 文字列の連結 (cat_Buffer()，cat_s2Buffer() 等) の戻り値を確認する．負（失敗）なら xml_error を立てる．
+    int     checkCat(int ret) { if (ret<0) xml_error = true; return ret;}
+    /// コンテントの領域を追加する (add_xml_content_area())．len が正で追加できなかった場合は xml_error を立てる．
+    bool    contentArea(tXML* xml, int len) { if (add_xml_content_area(xml, len)) return true; if (len>0) xml_error = true; return false;}
     /// 出力する数値を文字列にする (dtostr() と同じ書式)．有限でない値は xml_error を立てる (DAE を出力しない)．
     char*   numToStr(double v);
 

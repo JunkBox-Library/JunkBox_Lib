@@ -9,6 +9,7 @@
 #include  <new>
 #include  <cfloat>
 #include  <cmath>
+#include  <algorithm>
 
 
 using namespace jbxl;
@@ -550,6 +551,113 @@ MeshFacetNode*  jbxl::AddMeshFacetNode(MeshFacetNode* list, MeshFacetNode* node)
     list->next = node;
 
     return node;
+}
+
+
+/// 法線が零ベクトルか (FillZeroNormals())
+static inline bool  _zero_normal(const Vector<double>& n)
+{
+    return n.x==0.0 && n.y==0.0 && n.z==0.0;
+}
+
+
+/// 頂点の座標が全て有限か (FillZeroNormals())
+static inline bool  _finite_vertex(const Vector<double>& v)
+{
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+
+/**
+辺 b - a の単位方向ベクトルを u に求める (FillZeroNormals())．a, b は有限の座標．
+- 差がオーバーフローする場合（正負の極大座標）は，両方を 1/2 にしてから差を取る．
+- 差を最大の成分が [0.5, 1) になるように 2 のべき乗で縮尺してから長さを計算する（極小・極大の辺でも 2乗が
+  アンダーフロー・オーバーフローしない．縮尺は辺ごとに独立に行うので，辺の長さが極端に違っても短い辺は消えない）．
+
+@return 長さが 0 の辺は false
+*/
+static bool  _edge_direction(const Vector<double>& a, const Vector<double>& b, double u[3])
+{
+    double d[3] = {b.x - a.x, b.y - a.y, b.z - a.z};
+    if (!std::isfinite(d[0]) || !std::isfinite(d[1]) || !std::isfinite(d[2])) {
+        // 1/2 倍は非正規化数でなければ正確．オーバーフローする成分の大きさに比べて，非正規化数の丸めは無視できる．
+        d[0] = b.x*0.5 - a.x*0.5;
+        d[1] = b.y*0.5 - a.y*0.5;
+        d[2] = b.z*0.5 - a.z*0.5;
+    }
+    double mx = std::max(std::max(fabs(d[0]), fabs(d[1])), fabs(d[2]));
+    if (!std::isfinite(mx) || mx<=0.0) return false;
+    int ex = 0;
+    frexp(mx, &ex);
+    for (int k=0; k<3; k++) d[k] = ldexp(d[k], -ex);
+    double ln = sqrt(d[0]*d[0] + d[1]*d[1] + d[2]*d[2]);    // [0.5, sqrt(3))
+    for (int k=0; k<3; k++) u[k] = d[k]/ln;
+    return true;
+}
+
+
+/**
+int  jbxl::FillZeroNormals(const Vector<double>* vertex, Vector<double>* normal, int num_vertex, const int* index, int num_index)
+
+零ベクトルの法線を補う．OBJData, FBXData の出力の処理と同じ規則を，変換前の座標で行う．
+- 零ベクトルの法線の頂点は，その頂点を含む（index の順で）最初の退化していない三角形の面の法線（単位ベクトル）にする．
+- そのような三角形が無い頂点（面積 0 の三角形だけに使われる頂点等）は (0,0,1) にする．
+- 補った法線の n（ノルムのキャッシュ）は 1.0 にする．c, d は変更しない．
+- 零でない法線（長さが 1 でないもの，有限でないものを含む）は n, c, d も含めて変更しない（有限でない値の検査は呼出し側で行う）．
+
+三角形の扱い
+- index は 3頂点の三角形の並び．num_index が 3 の倍数でない場合，末尾の余り（1 又は 2個）は使わない．
+- 範囲外（負又は num_vertex 以上）の index を含む三角形，有限でない座標の頂点を含む三角形は使わない（エラーにはしない）．
+- 退化の判定は OBJData, FBXData と同じく |e1 x e2| <= Zero_Eps*|e1|*|e2|．ただし，辺 e1, e2 をそれぞれ単位ベクトルにしてから
+  |u1 x u2| <= Zero_Eps で判定する（数学的に同じ．辺の長さの桁が極端に違う場合や極大・極小の座標でも，
+  オーバーフロー・アンダーフローで判定が変わらない）．面の法線は u1 x u2 を正規化したもの（e1 x e2 と同じ向き）．
+
+@param  vertex      頂点の座標．要素数は num_vertex．index が NULL の場合は使わない（NULL でもよい）．
+@param  normal      法線．要素数は num_vertex．零ベクトルの要素が変更される．
+@param  num_vertex  頂点数（0 以上）
+@param  index       三角形のインデックス．要素数は num_index．NULL の場合は全て (0,0,1) で補う．
+@param  num_index   index の要素数（0 以上）
+@return 補った頂点の数．引数が不正な場合（normal が NULL，num_vertex が負，index が NULL でないのに vertex が NULL
+        又は num_index が負）は -1（何も変更しない）
+*/
+int  jbxl::FillZeroNormals(const Vector<double>* vertex, Vector<double>* normal, int num_vertex, const int* index, int num_index)
+{
+    if (normal==NULL || num_vertex<0) return -1;
+    if (index!=NULL && (vertex==NULL || num_index<0)) return -1;
+
+    int num = 0;
+    for (int i=0; i<num_vertex; i++) {
+        if (_zero_normal(normal[i])) num++;
+    }
+    if (num==0) return 0;
+
+    // 補った法線は単位ベクトルなので，零ベクトルのままの頂点だけが未処理（作業領域は使わない）
+    if (index!=NULL) {
+        size_t nidx = (size_t)num_index;    // 非負を検査済み．i+2 は size_t でオーバーフローしない
+        for (size_t i=0; i+2<nidx; i+=3) {
+            int v[3] = {index[i], index[i+1], index[i+2]};
+            if (v[0]<0 || v[1]<0 || v[2]<0 || v[0]>=num_vertex || v[1]>=num_vertex || v[2]>=num_vertex) continue;
+            if (!_zero_normal(normal[v[0]]) && !_zero_normal(normal[v[1]]) && !_zero_normal(normal[v[2]])) continue;
+            if (!_finite_vertex(vertex[v[0]]) || !_finite_vertex(vertex[v[1]]) || !_finite_vertex(vertex[v[2]])) continue;
+            double u1[3], u2[3];
+            if (!_edge_direction(vertex[v[0]], vertex[v[1]], u1)) continue;     // 長さ 0 の辺
+            if (!_edge_direction(vertex[v[0]], vertex[v[2]], u2)) continue;
+            double fn[3] = {u1[1]*u2[2] - u1[2]*u2[1], u1[2]*u2[0] - u1[0]*u2[2], u1[0]*u2[1] - u1[1]*u2[0]};
+            double ln = sqrt(fn[0]*fn[0] + fn[1]*fn[1] + fn[2]*fn[2]);       // <= 1 (有限)
+            if (!(ln>Zero_Eps) || ln<=0.0) continue;                           // 退化した三角形
+            for (int k=0; k<3; k++) fn[k] /= ln;
+            for (int k=0; k<3; k++) {
+                if (!_zero_normal(normal[v[k]])) continue;
+                normal[v[k]].x = fn[0]; normal[v[k]].y = fn[1]; normal[v[k]].z = fn[2];
+                normal[v[k]].n = 1.0;
+            }
+        }
+    }
+    for (int i=0; i<num_vertex; i++) {
+        if (_zero_normal(normal[i])) { normal[i].x = 0.0; normal[i].y = 0.0; normal[i].z = 1.0; normal[i].n = 1.0;}
+    }
+
+    return num;
 }
 
 

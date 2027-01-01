@@ -4,7 +4,7 @@
 /**
   glTF/glb ファイル用ツール
 
-  JBXL glTF/glb Tool Library (C) 2026 v1.3.0 by Fumi.Iseki and Austin Tate
+  JBXL glTF/glb Tool Library (C) 2027 v1.4.0 by Fumi.Iseki and Austin Tate
 */
 
 #include  "tools++.h"
@@ -53,6 +53,11 @@ namespace jbxl {
 #define  JBXL_GLTF_ACCESSORS_S    "{\"bufferView\":%d,\"byteOffset\":%u,\"componentType\":%d,\"count\":%d,\"type\":\"%s\",\"max\":[%d],\"min\":[%d]}"
 #define  JBXL_GLTF_ACCESSORS_V2   "{\"bufferView\":%d,\"byteOffset\":%u,\"componentType\":%d,\"count\":%d,\"type\":\"%s\",\"max\":[%f,%f],\"min\":[%f,%f]}"
 #define  JBXL_GLTF_ACCESSORS_V3   "{\"bufferView\":%d,\"byteOffset\":%u,\"componentType\":%d,\"count\":%d,\"type\":\"%s\",\"max\":[%f,%f,%f],\"min\":[%f,%f,%f]}"
+// min/max を文字列 (json_snprint_real() で作る．float の値を有効桁数 JBXL_GLTF_FLOAT_PREC で表し，小数点は '.') で埋め込む版．
+// %f (小数点以下 6桁) では float の値に戻らない (Validator の ACCESSOR_MIN_MISMATCH 等になる) ので，出力にはこちらを使う．
+#define  JBXL_GLTF_ACCESSORS_V2_STR "{\"bufferView\":%d,\"byteOffset\":%u,\"componentType\":%d,\"count\":%d,\"type\":\"%s\",\"max\":[%s,%s],\"min\":[%s,%s]}"
+#define  JBXL_GLTF_ACCESSORS_V3_STR "{\"bufferView\":%d,\"byteOffset\":%u,\"componentType\":%d,\"count\":%d,\"type\":\"%s\",\"max\":[%s,%s,%s],\"min\":[%s,%s,%s]}"
+#define  JBXL_GLTF_FLOAT_PREC     9     ///< JSON に float の値を書く有効桁数．IEEE 754 binary32 の値は 9桁で元の値に戻せる
 
 #define  JBXL_GLTF_NODES_ROOT     "{\"name\":\"Root\"}"
 #define  JBXL_GLTF_NODES_ARMATURE "{\"name\":\"Armature\"}"
@@ -80,6 +85,12 @@ namespace jbxl {
 
 #define  JBXL_GLTF_MTLS_CUTOFF    "{\"alphaCutoff\":%f}"
 #define  JBXL_GLTF_MTLS_EMISSIVE  "{\"emissiveFactor\":[%f,%f,%f]}"
+// マテリアルの係数を文字列 (json_snprint_real() で作る) で埋め込む版．%f はロケール (LC_NUMERIC) によって小数点が ',' になる
+#define  JBXL_GLTF_MTLS_BCOLORF_STR   "{\"baseColorFactor\":[%s,%s,%s,%s]}"
+#define  JBXL_GLTF_MTLS_METALF_STR    "{\"metallicFactor\":%s}"
+#define  JBXL_GLTF_MTLS_ROUGHF_STR    "{\"roughnessFactor\":%s}"
+#define  JBXL_GLTF_MTLS_CUTOFF_STR    "{\"alphaCutoff\":%s}"
+#define  JBXL_GLTF_MTLS_EMISSIVE_STR  "{\"emissiveFactor\":[%s,%s,%s]}"
 #define  JBXL_GLTF_MTLS_EMISSIVE_TEX  "{\"emissiveTexture\":{\"index\":%d,\"texCoord\":0}}"
 #define  JBXL_GLTF_MTLS_UNLIT     "{\"extensions\":{\"KHR_materials_unlit\":{}}}"
 #define  JBXL_GLTF_EXT_UNLIT      "KHR_materials_unlit"
@@ -374,6 +385,7 @@ public:
     void    convertJson_TexturePath(char* tex_dirn);
 
     gltfFacetMinMax getFacetMinMax(MeshFacetNode* facet);
+    bool    addAccessorPositionMinMax(int view, unsigned int offset, int count, gltfFacetMinMax& mm);
 
     // GLB
     uDWord  convertJson_gltf2glb(glbTextureInfo* tex_info);

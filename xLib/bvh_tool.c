@@ -456,7 +456,7 @@ BVHData*  bvh_parse_data(FILE* fp)
     if (bvh==NULL) return NULL;
     bvh->state = JBXL_ERROR;
 
-    bvh->hierarchy = bvh_parse_hierarchy(NULL, fp);    
+    bvh->hierarchy = bvh_parse_hierarchy(NULL, fp);    // OFFSET の値が不正な場合も NULL
     if (bvh->hierarchy==NULL) {
         del_BVHData(&bvh);
         return NULL;
@@ -497,7 +497,7 @@ BVHData*  bvh_parse_data(FILE* fp)
         time->next->ldat.key.buf!=NULL && !strcasecmp(BVH_STR_TIME, (char*)time->ldat.key.buf)) {
         char* value = (char*)time->next->ldat.key.buf;
         char* end;
-        double seconds = strtod(value, &end);
+        double seconds = strtod_c(value, &end);
         if (value!=end && *end=='\0' && isfinite(seconds) && seconds>=0.0) {
             rate = seconds==0.0 ? 30.0 : 1.0/seconds;
             bvh->frame_time = seconds;
@@ -540,8 +540,8 @@ void  bvh_parse_motion(BVHData* bvh, FILE* fp)
         while (index<channels && token!=NULL && token->ldat.key.buf!=NULL) {
             char* value = (char*)token->ldat.key.buf;
             char* end;
-            double sample = strtod(value, &end);
-            if (end==value || *end!='\0') break;
+            double sample = strtod_c(value, &end);     // ロケールに依存しない変換ができない場合は end==value
+            if (end==value || *end!='\0' || !isfinite(sample)) break;
             frame[index++] = sample;
             token = token->next;
         }
@@ -558,8 +558,39 @@ void  bvh_parse_motion(BVHData* bvh, FILE* fp)
 }
 
 
-//
+// OFFSET の値 (トークン) を変換する．トークンが無い場合は 0.0 のまま（従来どおり）．数値でない等の場合は *err=TRUE
+static void  _bvh_offset_value(tList* lt, double* val, int* err)
+{
+    if (lt==NULL || lt->ldat.key.buf==NULL) return;
+    if (!str_to_double_finite((char*)lt->ldat.key.buf, val)) *err = TRUE;
+}
+
+
+static tTree*  _bvh_parse_hierarchy(tTree* tree, FILE* fp, int* err);
+
+
+/**
 tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
+
+BVH の HIERARCHY の部分を読んで木構造にする．tree が NULL の場合は新しい木を作る．
+
+@return 木のトップ．OFFSET の値が数値でない，有限でない，又はロケールに依存しない変換ができない場合は NULL
+        （tree が NULL の場合は作った木を削除する．tree を指定した場合は，追加したノードは tree に残る）．
+*/
+tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
+{
+    int err = FALSE;
+    tTree* top = _bvh_parse_hierarchy(tree, fp, &err);
+    if (err) {
+        if (tree==NULL) del_tTree(&top);
+        return NULL;
+    }
+    return top;
+}
+
+
+//
+static tTree*  _bvh_parse_hierarchy(tTree* tree, FILE* fp, int* err)
 {
     int    endf = FALSE;
     tTree* next = NULL;
@@ -614,15 +645,11 @@ tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
                 //
                 vector offset = {0.0, 0.0, 0.0, 0.0};
                 tList* lt = list->next;
-                if (lt!=NULL) {
-                    if (lt->ldat.key.buf!=NULL) offset.x = atof((char*)lt->ldat.key.buf);
-                    lt = lt->next;
-                }
-                if (lt!=NULL) {
-                    if (lt->ldat.key.buf!=NULL) offset.y = atof((char*)lt->ldat.key.buf);
-                    lt = lt->next;
-                }
-                if (lt!=NULL && lt->ldat.key.buf!=NULL) offset.z = atof((char*)lt->ldat.key.buf);
+                _bvh_offset_value(lt, &offset.x, err);     // 数値でない値は 0.0 にせず，エラーにする
+                if (lt!=NULL) lt = lt->next;
+                _bvh_offset_value(lt, &offset.y, err);
+                if (lt!=NULL) lt = lt->next;
+                _bvh_offset_value(lt, &offset.z, err);
 
                 if (tree->ldat.ptr==NULL) tree->ldat.ptr = malloc(sizeof(offset));
                 if (tree->ldat.ptr!=NULL) {
@@ -692,7 +719,7 @@ tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
             //
             else if (!strcmp(cmp, "{")) {
                 if (next!=NULL) {
-                    bvh_parse_hierarchy(next, fp);
+                    _bvh_parse_hierarchy(next, fp, err);
                     if (endf) {
                         del_tList(&list);
                         return tree;

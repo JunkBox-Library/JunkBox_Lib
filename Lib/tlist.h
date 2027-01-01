@@ -230,6 +230,8 @@ char*   get_str_param_tList(tList* lt, const char* key, const char* dflt);  ///<
 int     get_int_param_tList(tList* lt, const char* key, int dflt);          ///< keyに対応する値を 整数として読み出す．キーがない場合は，デフォルト値 dflt を返す．．
 double  get_double_param_tList(tList* lt, const char* key, double dflt);    ///< keyに対応する値を double型実数として読み出す．キーがない場合は，デフォルト値 dflt を返す．
 float   get_float_param_tList (tList* lt, const char* key, float dflt);     ///< keyに対応する値を float型実数として読み出す．キーがない場合は，デフォルト値 dflt を返す．
+int     get_double_param_tList_checked(tList* lt, const char* key, double* val);  ///< keyに対応する値を double型実数として読み出す．1: 成功，0: キーが無い，-1: 読み取りの失敗（確保の失敗を含む．val は成功時だけ設定）
+int     get_float_param_tList_checked (tList* lt, const char* key, float* val);   ///< get_double_param_tList_checked() の float 版
 int     get_bool_param_tList  (tList* lt, const char* key, int dflt);       ///< keyに対応する値を 論理値（実際は整数）として読み出す．キーがない場合は，デフォルト値 dflt を返す．
 
 #define get_strparam_tList(l, k, d)    get_str_param_tList((l), (k), (d))   ///< get_str_param_tList()

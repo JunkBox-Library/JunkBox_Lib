@@ -4,9 +4,9 @@
 /** 
 @brief   Tiny XML ライブラリヘッダ 
 @file    txml.h
-@version 1.0
+@version 1.1
 @author  Fumi.Iseki (C)
-@date    2009/02/10
+@date    2027/01/01
 
 @par タイトル
 Tiny XML txml.h v1.0 @n
@@ -249,6 +249,10 @@ float   get_xml_float_content(tXML* pp, tXML* pt);                          ///<
 float   get_xml_float_content_bystr(tXML* pp, const char* str);             ///< get_xml_float_content(tXML* pp, tXML* pt) の _bystr バージョン．
 double  get_xml_double_content(tXML* pp, tXML* pt);                         ///< get_xml_content() を使用し，XML コンテンツの内容を double型で返す．
 double  get_xml_double_content_bystr(tXML* pp, const char* str);            ///< get_xml_double_content(tXML* pp, tXML* pt) の _bystr バージョン．
+int     get_xml_double_content_checked(tXML* pp, tXML* pt, double* val);             ///< コンテンツを double型に変換する．1: 成功，0: コンテンツが無い，-1: 読み取りの失敗（確保の失敗を含む．val は成功時だけ設定）
+int     get_xml_float_content_checked(tXML* pp, tXML* pt, float* val);               ///< get_xml_double_content_checked() の float 版
+int     get_xml_double_content_bystr_checked(tXML* pp, const char* str, double* val); ///< get_xml_double_content_checked() の _bystr バージョン
+int     get_xml_float_content_bystr_checked(tXML* pp, const char* str, float* val);   ///< get_xml_float_content_checked() の _bystr バージョン
 char*   get_xml_char_content(tXML* pp, tXML* pt);                           ///< get_xml_content() を使用し，XML コンテンツの内容を char*型で返す．free() してはいけない．
 char*   get_xml_char_content_bystr(tXML* pp, const char* str);              ///< get_xml_char_content(tXML* pp, tXML* pt) の _bystr バージョン．free() してはいけない．
 

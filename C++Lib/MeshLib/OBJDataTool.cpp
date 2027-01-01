@@ -198,13 +198,6 @@ static bool  _obj_normal_trans(AffineTrans<double>* affine, const Vector<double>
 }
 
 
-/// 法線が有効か（_obj_normal_trans() の後は，無効な法線は (0,0,0)，有効な法線は長さ 1．頂点毎の作業領域を確保しないで判定する）
-static inline bool  _obj_has_normal(const Vector<double>& vn)
-{
-    return vn.x!=0.0 || vn.y!=0.0 || vn.z!=0.0;
-}
-
-
 /**
 Vector<double>  OBJData::execAffineTrans(void)
 
@@ -214,7 +207,7 @@ no_offset が trueの場合，データの中心を原点に戻し，実際の�
 
 - 法線は _obj_normal_trans() で変換する（平行移動は適用しない）．
   鏡映 (det(S)<0) の場合は三角形の頂点の順番を逆にする（glTF の読み込み側と同じく，面の表を法線の側にする）．
-- 有効な法線が無い頂点は，その頂点を含む最初の退化していない三角形の面の法線にする．それも無い場合は (0,0,0) のまま．
+- 有効な法線が無い頂点は，その頂点を含む最初の退化していない三角形の面の法線にする．それも無い場合は (0,0,1)（FBX と同じ）．
 
 @retval データのオフセット．
 */
@@ -256,25 +249,9 @@ Vector<double>  OBJData::execAffineTrans(void)
             if (mirror && facet->data_index!=NULL) {
                 for (int i=0; i+2<facet->num_index; i+=3) { int t = facet->data_index[i+1]; facet->data_index[i+1] = facet->data_index[i+2]; facet->data_index[i+2] = t;}
             }
-            // 有効な法線が無い頂点は面の法線にする
-            if (facet->data_index!=NULL) {
-                for (int i=0; i+2<facet->num_index; i+=3) {
-                    int v[3] = {facet->data_index[i], facet->data_index[i+1], facet->data_index[i+2]};
-                    if (v[0]<0 || v[1]<0 || v[2]<0 || v[0]>=facet->num_vertex || v[1]>=facet->num_vertex || v[2]>=facet->num_vertex) continue;
-                    if (_obj_has_normal(facet->vn[v[0]]) && _obj_has_normal(facet->vn[v[1]]) && _obj_has_normal(facet->vn[v[2]])) continue;
-                    Vector<double> e1 = facet->vv[v[1]] - facet->vv[v[0]];
-                    Vector<double> e2 = facet->vv[v[2]] - facet->vv[v[0]];
-                    Vector<double> fn = e1^e2;
-                    double l1 = sqrt(e1.x*e1.x + e1.y*e1.y + e1.z*e1.z);
-                    double l2 = sqrt(e2.x*e2.x + e2.y*e2.y + e2.z*e2.z);
-                    double ln = sqrt(fn.x*fn.x + fn.y*fn.y + fn.z*fn.z);
-                    if (!std::isfinite(ln) || !(ln>Zero_Eps*l1*l2) || ln<=0.0) continue;    // 退化した三角形
-                    fn = fn/ln;
-                    for (int k=0; k<3; k++) {
-                        if (_obj_has_normal(facet->vn[v[k]])) continue;
-                        facet->vn[v[k]] = fn;
-                    }
-                }
+            // 有効な法線が無い頂点は面の法線にする．それも無い場合は (0,0,1)（FillZeroNormals()．FBX と同じ規則）
+            if (facet->vn!=NULL) {
+                FillZeroNormals(facet->vv, facet->vn, facet->num_vertex, facet->data_index, facet->num_index);
             }
             facet = facet->next;
         }
@@ -303,6 +280,19 @@ static bool  _obj_commit_files(std::list<SafeOutputFile>& files)
 static bool  _obj_float(double v)
 {
     return std::isfinite(v) && fabs(v)<=(double)FLT_MAX;
+}
+
+
+// float に変換した値 v を，有効桁数 9 (元の float に戻せる) の文字列 (snprint_real()．小数点はロケールに依らず '.') にして buf に書く．
+// buf の大きさは LEN_REAL*2 以上．v は _obj_float() で確認済みであること (有限で float の範囲内．この場合は通常失敗しない)．
+// 失敗した場合は ok を false にする (buf は "nan"．呼出し側は ok を確認して，その出力を失敗にする (ファイルを確定しない))
+static const char*  _obj_real(char* buf, double v, bool& ok)
+{
+    if (snprint_real(buf, LEN_REAL*2, (double)(float)v, 9)<0) {
+        strcpy(buf, "nan");
+        ok = false;
+    }
+    return buf;
 }
 
 
@@ -484,12 +474,20 @@ bool  OBJData::prepare_mtl(std::list<SafeOutputFile>& files, char* fname, char* 
                         }
                     }
                     if (!ok) break;
-                    fprintf(fp, "Ka %f %f %f\n", (float)node->ka.x, (float)node->ka.y, (float)node->ka.z);
-                    fprintf(fp, "Kd %f %f %f\n", (float)node->kd.x, (float)node->kd.y, (float)node->kd.z);
-                    fprintf(fp, "Ks %f %f %f\n", (float)node->ks.x, (float)node->ks.y, (float)node->ks.z);
+                    // マテリアルの値は従来どおり float の値を出力する．書式は _obj_real() (小数点はロケールに依らず '.')
+                    char n1[LEN_REAL*2], n2[LEN_REAL*2], n3[LEN_REAL*2];
+                    bool nok = true;
+                    fprintf(fp, "Ka %s %s %s\n", _obj_real(n1, node->ka.x, nok), _obj_real(n2, node->ka.y, nok), _obj_real(n3, node->ka.z, nok));
+                    fprintf(fp, "Kd %s %s %s\n", _obj_real(n1, node->kd.x, nok), _obj_real(n2, node->kd.y, nok), _obj_real(n3, node->kd.z, nok));
+                    fprintf(fp, "Ks %s %s %s\n", _obj_real(n1, node->ks.x, nok), _obj_real(n2, node->ks.y, nok), _obj_real(n3, node->ks.z, nok));
 
-                    fprintf(fp, "d %f\n",  (float)node->dd);
-                    fprintf(fp, "Ni %f\n", (float)node->ni);
+                    fprintf(fp, "d %s\n",  _obj_real(n1, node->dd, nok));
+                    fprintf(fp, "Ni %s\n", _obj_real(n1, node->ni, nok));
+                    if (!nok) {     // 数値の書式化に失敗した (ファイルを確定しない)
+                        PRINT_MESG("OBJData::output_mtl: ERROR: failed to format a material value. (%s)\n", (char*)mtl_path.buf);
+                        ok = false;
+                        break;
+                    }
 
                     fprintf(fp, "illum %d\n", node->illum);
                 }
@@ -610,30 +608,39 @@ bool  OBJData::prepare_obj(std::list<SafeOutputFile>& files, char* fname, char* 
             fprintf(fp, "#\n# FACET\n");
             fprintf(fp, "mtllib %s\n", (char*)mtl_path.buf);            // ファイル名
 
+            // 値は従来どおり float に変換した値．書式は _obj_real() (有効桁数 9 で元の float に戻せる．小数点はロケールに依らず '.')．
+            // 以前は "%f" (小数点以下 6桁) だったので，小さな値の精度が失われていた
+            char n1[LEN_REAL*2], n2[LEN_REAL*2], n3[LEN_REAL*2];
+            bool nok = true;
             for (int i=0; i<facet->num_vertex; i++) {
                 Vector<float> vv = Vector<float>((float)facet->vv[i].x, (float)facet->vv[i].y, (float)facet->vv[i].z);
                 if (this->engine == JBXL_3D_ENGINE_UNITY) {
-                    fprintf(fp, "v %f %f %f\n", vv.x, vv.z, -vv.y);                     // for Unity
+                    fprintf(fp, "v %s %s %s\n", _obj_real(n1, vv.x, nok), _obj_real(n2, vv.z, nok), _obj_real(n3, -vv.y, nok));                   // for Unity
                 }
                 else if (this->engine == JBXL_3D_ENGINE_UE) {
-                    fprintf(fp, "v %f %f %f\n", vv.x*100.f, vv.y*100.f, vv.z*100.f);    // for UE
+                    fprintf(fp, "v %s %s %s\n", _obj_real(n1, vv.x*100.f, nok), _obj_real(n2, vv.y*100.f, nok), _obj_real(n3, vv.z*100.f, nok));  // for UE
                 }
                 else {
-                    fprintf(fp, "v %f %f %f\n", vv.x, vv.y, vv.z);
+                    fprintf(fp, "v %s %s %s\n", _obj_real(n1, vv.x, nok), _obj_real(n2, vv.y, nok), _obj_real(n3, vv.z, nok));
                 }
             }
             for (int i=0; i<facet->num_vertex; i++) {
                 UVMap<float> vt = UVMap<float>((float)facet->vt[i].u, (float)facet->vt[i].v);
-                fprintf(fp, "vt %f %f\n", vt.u, vt.v);
+                fprintf(fp, "vt %s %s\n", _obj_real(n1, vt.u, nok), _obj_real(n2, vt.v, nok));
             }
             for (int i=0; i<facet->num_vertex; i++) {
                 Vector<float> vn = Vector<float>((float)facet->vn[i].x, (float)facet->vn[i].y, (float)facet->vn[i].z);
                 if (this->engine == JBXL_3D_ENGINE_UNITY) {
-                    fprintf(fp, "vn %f %f %f\n", vn.x, vn.z, -vn.y);                    // for Unity
+                    fprintf(fp, "vn %s %s %s\n", _obj_real(n1, vn.x, nok), _obj_real(n2, vn.z, nok), _obj_real(n3, -vn.y, nok));                  // for Unity
                 }
                 else {
-                    fprintf(fp, "vn %f %f %f\n", vn.x, vn.y, vn.z);                     // for UE or others
+                    fprintf(fp, "vn %s %s %s\n", _obj_real(n1, vn.x, nok), _obj_real(n2, vn.y, nok), _obj_real(n3, vn.z, nok));                   // for UE or others
                 }
+            }
+            if (!nok) {     // 数値の書式化に失敗した (ファイルを確定しない)
+                PRINT_MESG("OBJData::output_obj: ERROR: failed to format a value. (%s)\n", out->get_path());
+                ok = false;
+                break;
             }
             //
             if (facet->material.buf!=NULL) fprintf(fp, "usemtl %s\n", facet->material.buf+1);  // マテリアル名

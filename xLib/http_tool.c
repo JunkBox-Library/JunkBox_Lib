@@ -1763,7 +1763,8 @@ float  get_http_version_num(tList* pl)
 HTTPメッセージの一行目から HTTPのバージョン番号を得る．
 レスポンスの場合は 1番目，リクエストの場合は 3番目の項目 (HTTP/x.y) を見る．
 
-@return バージョン番号．項目が無い場合，または HTTP/ で始まらない場合は 0.0
+@return バージョン番号．項目が無い場合，HTTP/ で始まらない場合，又はバージョン番号が数値でない（有限でない，ロケールに依存しない
+        変換ができない場合を含む）場合は 0.0（不明）．NaN は返さない（呼出し側の <=1.0 等の比較で誤らないように）．
 */
 float  get_http_version_num(tList* pl)
 {
@@ -1774,7 +1775,7 @@ float  get_http_version_num(tList* pl)
         if (!strncasecmp((const char*)dat.buf, "HTTP/", 5)) {
             Buffer num = cawk_Buffer(dat, ' ', 1);
             if (num.buf!=NULL) {
-                ver = (float)atof((char*)&num.buf[5]);
+                if (!str_to_float_finite((char*)&num.buf[5], &ver)) ver = 0.0;
                 free_Buffer(&num);
             }
         }
@@ -1783,7 +1784,7 @@ float  get_http_version_num(tList* pl)
             if (buf.buf!=NULL && !strncasecmp((const char*)buf.buf, "HTTP/", 5)) {
                 Buffer num = cawk_Buffer(buf, ' ', 1);
                 if (num.buf!=NULL) {
-                    ver = (float)atof((char*)&num.buf[5]);
+                    if (!str_to_float_finite((char*)&num.buf[5], &ver)) ver = 0.0;
                     free_Buffer(&num);
                 }
             }
