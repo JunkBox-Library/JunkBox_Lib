@@ -46,6 +46,7 @@ void  jbxl::init_CmnHead(CmnHead* hd)
         hd->kind  = HEADER_NONE;
         hd->xsize = hd->ysize = hd->zsize = 0;
         hd->depth = hd->bsize = hd->lsize = 0;
+        hd->option = 0;
     }
 } 
 

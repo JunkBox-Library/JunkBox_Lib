@@ -19,6 +19,7 @@
 #include "Rotation.h"
 #include "AffineTrans.h"
 #include "buffer.h"
+#include "jbxl_state.h"
 
 
 namespace  jbxl {
@@ -246,7 +247,7 @@ T は浮動小数点型 (float，double 等) に限る．
 計算量：各段階で調べるのは，前の段階で補った頂点に隣接する零ベクトルの頂点だけ (最初の段階は零でない頂点に隣接する頂点) で，
 同じ段階で重複して調べない．頂点を調べ直すのは隣接する頂点が補われた時だけで，隣接する頂点は高々 8個，各頂点は一度しか補われないので，
 各頂点を調べる回数は高々 9回 (1回の調べは高々 8個の隣接)．したがって時間は格子の頂点数に比例する．作業領域は頂点数に比例し，
-最初に全て確保する (確保の失敗は -1 で，法線は変更しない)．
+最初に全て確保する (確保の失敗は JBXL_MALLOC_ERROR で，法線は変更しない)．
 
 有限でない成分を持つ法線は，零でない法線として変更せず，隣接する頂点の補いにも使わない (数を *invalid に返す)．
 
@@ -257,16 +258,17 @@ T は浮動小数点型 (float，double 等) に限る．
 @param[out] invalid  有限でない成分を持つ法線の数．NULL なら返さない．
 
 @retval 0以上  補えなかった頂点の数 (隣接する頂点の法線が全て零，又は単位方向の和が打ち消し合う場合．格子全体が 1点に縮退している等)．
-@retval -1     引数が不正 (xs，ys が 0以下，offset が負，頂点数が int の範囲を超える，配列の範囲外)，又は作業領域の確保に失敗．法線は変更しない．
+@retval JBXL_ARGS_ERROR    引数が不正 (xs，ys が 0以下，offset が負，頂点数が int の範囲を超える，配列の範囲外)．法線は変更しない．
+@retval JBXL_MALLOC_ERROR  作業領域の確保に失敗．法線は変更しない．
 */
 template <typename T> int  FillZeroGridNormals(std::vector<Vector<T> >& normals, int xs, int ys, int offset=0, int* invalid=NULL)
 {
     static_assert(std::is_floating_point<T>::value, "FillZeroGridNormals: T must be a floating point type");
 
     if (invalid!=NULL) *invalid = 0;
-    if (xs<=0 || ys<=0 || offset<0 || (long long)xs*(long long)ys>(long long)INT_MAX) return -1;
+    if (xs<=0 || ys<=0 || offset<0 || (long long)xs*(long long)ys>(long long)INT_MAX) return JBXL_ARGS_ERROR;
     size_t num = (size_t)xs*(size_t)ys;
-    if ((size_t)offset>normals.size() || num>normals.size()-(size_t)offset) return -1;
+    if ((size_t)offset>normals.size() || num>normals.size()-(size_t)offset) return JBXL_ARGS_ERROR;
     const size_t base = (size_t)offset;
 
     enum { GN_VALID = 0, GN_ZERO = 1, GN_INVALID = 2 };
@@ -281,7 +283,7 @@ template <typename T> int  FillZeroGridNormals(std::vector<Vector<T> >& normals,
         fill.reserve(num); fill_dir.reserve(num);
     }
     catch (...) {
-        return -1;
+        return JBXL_MALLOC_ERROR;
     }
 
     int nzero = 0, ninvalid = 0;

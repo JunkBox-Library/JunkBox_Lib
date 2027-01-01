@@ -187,9 +187,8 @@ bsaltには改行コード(@\nまたは @\r@\n)で区切られた2個のsaltが�
 @param  pass   ハッシュ値化するパスワード
 @param  bsalt  改行コード(@\nまたは @\r@\n)で区切られた2個の salt．
 
-@return 2度ハッシュ値化された文字列．要 free
-
-@bug bsaltに 2個のslatが入っていなかったときの動作は? -> 不明
+@return 2度ハッシュ値化された文字列（salt の部分は含まない）．要 free
+@retval NULL  引数が NULL，bsalt に 2個の salt が入っていない（1個だけ，空），salt が不正（crypt() の失敗），対応していない種類のハッシュ値，メモリ不足
 */
 char*   x2crypt(char* pass, char* bsalt)
 {

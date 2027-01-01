@@ -2545,7 +2545,7 @@ int  ssl_recv_lines_Buffer(int sock, SSL* ssl, Buffer* mesg, int tm)
 SSL経由でメッセージを受信する．複数行分（\nで終わることが保証される）のデータを
 取り出さすことのできる簡易バッファ機能付き．ここからさらに一行分のデータを取り出すには，get_line() などを使用する．
 
-ネットワークより直接一行づつ取り出すには，tcp_recv_mstream_Buffer() を使うほうが良い．
+ネットワークより直接一行づつ取り出すには，ssl_recv_mstream_Buffer() を使うほうが良い．
 
 @param  sock    ソケット記述子
 @param  ssl     SSL用ストリーム
@@ -2558,8 +2558,11 @@ SSL経由でメッセージを受信する．複数行分（\nで終わること
 @retval JBXL_SSL_RECV_ERROR    受信エラー．
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウト．
 
-@bug 受信データが必ずLFで終わることが保障されている場合にしか使用できない．つまり汎用的には「使えない」
-@see tcp_recv_mstream_Buffer() 
+@attention
+LF で終わるデータを受信するまで戻らない．LF で終わらないデータの場合は，続きを tm 秒待ち，タイムアウトか切断になると，
+それまでに受信したデータは捨てられる（mesg は解放される）．1回の受信の途中に LF があっても，最後が LF でなければ続きを待つ．
+受信する長さの上限は無い．相手が必ず LF で終わるデータを送る場合だけに使用し，それ以外では ssl_recv_mstream_Buffer() を使うこと．
+@see ssl_recv_mstream_Buffer()
 */
 int  ssl_recv_lines_Buffer(int sock, SSL* ssl, Buffer* mesg, int tm)
 {
@@ -3166,7 +3169,7 @@ int  ssl_tcp_recv_lines_Buffer(int sock, SSL* ssl, Buffer* mesg, int tm)
 SSL or TCP経由でメッセージを受信する．複数行分（\nで終わることが保証される）のデータを
 取り出さすことのできる簡易バッファ機能付き．ここからさらに一行分のデータを取り出すには，
 get_line() などを使用する．@n
-また，ネットワークより直接一行づつ取り出すには，tcp_recv_mstream_Buffer() を使うほうが良い．
+また，ネットワークより直接一行づつ取り出すには，ssl_tcp_recv_mstream_Buffer() を使うほうが良い．
 
 @param  sock    ソケット記述子
 @param  ssl     SSL用ストリーム
@@ -3179,8 +3182,11 @@ get_line() などを使用する．@n
 @retval JBXL_ARGS_ERROR        buf がNULL
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウト．
 
-@bug 受信データが必ずLFで終わることが保障されている場合にしか使用できない．つまり汎用的には「使えない」
-@see tcp_recv_mstream_Buffer()
+@attention
+LF で終わるデータを受信するまで戻らない．LF で終わらないデータの場合は，続きを tm 秒待ち，タイムアウトか切断になると，
+それまでに受信したデータは捨てられる（mesg は解放される）．1回の受信の途中に LF があっても，最後が LF でなければ続きを待つ．
+受信する長さの上限は無い．相手が必ず LF で終わるデータを送る場合だけに使用し，それ以外では ssl_tcp_recv_mstream_Buffer() を使うこと．
+@see ssl_tcp_recv_mstream_Buffer()
 */
 int  ssl_tcp_recv_lines_Buffer(int sock, SSL* ssl, Buffer* mesg, int tm)
 {

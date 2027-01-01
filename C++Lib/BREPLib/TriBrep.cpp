@@ -1373,8 +1373,8 @@ STLData中の法線ベクトルは無視して再計算する．@n
 @param  fno     Facet(STLデータ)の数
 @param  check   データの不正検査を行うか？
 
-@retval -1  ソリッドがNULL，stldataがNULL またはソリッドの Octreeが NULL
-@retval -3  操作がキャンセルされた．
+@retval JBXL_ARGS_ERROR  ソリッドがNULL，stldataがNULL またはソリッドの Octreeが NULL
+@retval JBXL_CANCEL      操作がキャンセルされた．
 */
 DllExport int  jbxl::CreateTriSolidFromSTL(BREP_SOLID* solid, STLData* stldata, int fno, bool check)
 {
@@ -1384,8 +1384,8 @@ DllExport int  jbxl::CreateTriSolidFromSTL(BREP_SOLID* solid, STLData* stldata, 
     CVCounter* counter = NULL;
     Vector<double> v[4];
 
-    if (solid==NULL || stldata==NULL) return -1;
-    if (solid->octree==NULL) return -1; 
+    if (solid==NULL || stldata==NULL) return JBXL_ARGS_ERROR;
+    if (solid->octree==NULL) return JBXL_ARGS_ERROR;
 
     solid->contours.clear();
 
@@ -1436,7 +1436,7 @@ DllExport int  jbxl::CreateTriSolidFromSTL(BREP_SOLID* solid, STLData* stldata, 
             counter->StepIt();
             if (counter->isCanceled()) {
                 deleteNull(facet);
-                return -3;
+                return JBXL_CANCEL;
             }
         }
     }
@@ -1464,8 +1464,8 @@ Vector<double>から BREP_SOLIDを生成する．BREP_SOLIDに使用された有
 @param  dupli true: 頂点の重複登録を許可する．false: 重複登録を許可しない．
 @param  check データの不正検査を行うか？
 
-@retval -1  ソリッドがNULL，stldataがNULL またはソリッドの Octreeが NULL
-@retval -3  操作がキャンセルされた．
+@retval JBXL_ARGS_ERROR  ソリッドがNULL，stldataがNULL またはソリッドの Octreeが NULL
+@retval JBXL_CANCEL      操作がキャンセルされた．
 */
 DllExport int  jbxl::CreateTriSolidFromVector(BREP_SOLID* solid, int vno, Vector<double>* vect, Vector<double>* nrml, UVMap<double>* uvmp, ArrayParam<int>* wght, bool dupli, bool check)
 {
@@ -1475,8 +1475,8 @@ DllExport int  jbxl::CreateTriSolidFromVector(BREP_SOLID* solid, int vno, Vector
     CVCounter* counter = NULL;
     int fno = vno/3;
 
-    if (solid==NULL || vect==NULL) return -1;
-    if (solid->octree==NULL) return -1; 
+    if (solid==NULL || vect==NULL) return JBXL_ARGS_ERROR;
+    if (solid->octree==NULL) return JBXL_ARGS_ERROR;
 
     solid->contours.clear();
 
@@ -1529,7 +1529,7 @@ DllExport int  jbxl::CreateTriSolidFromVector(BREP_SOLID* solid, int vno, Vector
             counter->StepIt();
             if (counter->isCanceled()) {
                 deleteNull(facet);
-                return -3;
+                return JBXL_CANCEL;
             }
         }
     }
@@ -1603,11 +1603,11 @@ BREP_SOLIDに使用された有効なファセットの数を返す．
 @param  solid    ソリッドデータへのポインタ
 @param  check    データのエラーチェックを行うか? 行う場合，不正データは削除される．
 @param  counter  仮想カウンタ．
-@retval -1  ソリッドがNULL
+@retval JBXL_ARGS_ERROR  ソリッドがNULL
 */
 DllExport int  jbxl::CloseTriSolid(BREP_SOLID* solid, bool check, CVCounter* counter)
 {
-    if (solid==NULL) return -1;
+    if (solid==NULL) return JBXL_ARGS_ERROR;
 
     // deletableになっているContourがあるかもしれないので，CreateContoursList()で作り直し．     
     CreateContoursList(solid);

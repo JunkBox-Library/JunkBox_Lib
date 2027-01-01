@@ -17,6 +17,7 @@ MSGraph は画素データ，大きさ，最大値・最小値，画素の間隔
 #include "Vector.h"
 
 #include <limits.h>
+#include <limits>
 #include <float.h>
 
 
@@ -666,13 +667,41 @@ public:
 //template <typename T>  MSGraph<T>  copyCmnHead2MSGraph(CmnHead hd,     unsigned int mode=CH2MG_NORMAL);
 //template <typename T>  CmnHead     copyMSGraph2CmnHead(MSGraph<T> mgr, unsigned int mode=MG2CH_NORMAL);
 
+/// 2つの画素値の差 a-b を求める（内部用，a>=b）．整数型では，型の範囲を超える差も正しく計算する
+template <typename T>  double  _pixelDifference(T a, T b)
+{
+    if (std::numeric_limits<T>::is_integer) return (double)((unsigned long long)a - (unsigned long long)b);
+    double diff = (double)(a - b);
+    if (diff<=(std::numeric_limits<double>::max)()) return diff;
+    return (double)a - (double)b;       // float の範囲を超えた場合は，double で計算し直す
+}
+
+
+/// 16bit を超える整数型の画素を，CmnHead の並び（ビッグエンディアン）にする（内部用）．count は画素の数．他の型と，ホストがビッグエンディアンの場合は何もしない
+template <typename T>  void  _setBigEndianPixels(uByte* data, size_t count)
+{
+    if (sizeof(T)<=2 || !std::numeric_limits<T>::is_integer || !is_little_endian()) return;
+    for (size_t i=0; i<count; i++) {
+        uByte* px = data + i*sizeof(T);
+        for (size_t j=0; j<sizeof(T)/2; j++) {
+            uByte tmp = px[j];
+            px[j] = px[sizeof(T)-1-j];
+            px[sizeof(T)-1-j] = tmp;
+        }
+    }
+}
+
+
 /**
 <code>template &lt;typename T&gt;  MSGraph&lt;T&gt; copyCmnHead2MSGraph(CmnHead hd, unsigned int mode=CH2MG_NORMAL, bool cnt=false)</code>
 
 CmnHead から MSGraph<T>のデータを作り出す．@n
 MSGraph<T>.gp のメモリ領域は別に作られる．グローバルカウンタが使用可能．
 
-@param  hd    共通ヘッダ
+hd の画素は，16bit の場合はホストのバイト順，それ以外の複数バイトの場合はビッグエンディアンの符号無し整数とみなす（C 言語用の gio.h の関数と同じ）．
+16bit を超える画素は，上位 15bit を画素値にする．RAS_DATA の 24bit (BGR) と 32bit (XBGR) は，3色の平均を画素値にする．
+
+@param  hd    共通ヘッダ．depth は 1～32
 @param  mode  @b CH2MG_NORMAL (0) ノーマルコピー（デフォルト）@n
               @b CH2MG_NORZXY (1)  Z軸の歪を処理しない．
 @param  cnt   カウンタを使用するか（デフォルト：使用しない false）
@@ -694,11 +723,11 @@ template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int m
         return vp;
     }
 
-    if (hd.grptr==NULL || hd.xsize<=0 || hd.ysize<=0 || hd.zsize<=0 || hd.depth<=0) {
+    if (hd.grptr==NULL || hd.xsize<=0 || hd.ysize<=0 || hd.zsize<=0 || hd.depth<=0 || hd.depth>32) {
         vp.state = JBXL_GRAPH_HEADER_ERROR;
         return vp;
     }
-    size_t bytes_per_pixel = hd.depth==16 ? 2 : 1;
+    size_t bytes_per_pixel = (hd.depth+7)/8;
     size_t pixel_limit = Min((size_t)INT_MAX, SIZE_MAX/sizeof(T));
     pixel_limit = Min(pixel_limit, hd.lsize/bytes_per_pixel);
     if ((size_t)hd.zsize>pixel_limit/(size_t)hd.xsize/(size_t)hd.ysize) {
@@ -752,7 +781,7 @@ template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int m
         }
     }
 
-    else if (hd.depth<16){ // ==8
+    else if (hd.depth<=8){
         //int uint = (unsigned char)hd.grptr[0];
         vp.max = vp.min = (T)((unsigned char)hd.grptr[0]);
         for (int k=0; k<vp.zs; k++) {
@@ -776,12 +805,24 @@ template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int m
     }
 
     else {
-        vp.max = vp.min = (T)((uByte)hd.grptr[0]>>(hd.depth-15));
+        // SUN RASTER の 24/32bit (BGR/XBGR) は 3色の平均．それ以外はビッグエンディアンの値で，16bit を超える場合は上位 15bit
+        bool color = kind==RAS_DATA && (hd.depth==24 || hd.depth==32);
         for (int k=0; k<vp.zs; k++) {
             ks = k*ln;
             for (int j=0; j<vp.xs*vp.ys; j++) {
                 js = j + ks;
-                vp.gp[js] = (T)((uByte)hd.grptr[js]>>(hd.depth-15));
+                const uByte* px = hd.grptr + (size_t)js*bytes_per_pixel;
+                if (color) {
+                    if (hd.depth==32) px++;
+                    vp.gp[js] = (T)((px[0] + px[1] + px[2])/3);
+                }
+                else {
+                    unsigned int value = 0;
+                    for (size_t n=0; n<bytes_per_pixel; n++) value = (value<<8) | px[n];
+                    if (hd.depth>16) value >>= hd.depth - 15;
+                    vp.gp[js] = (T)value;
+                }
+                if (js==0) vp.max = vp.min = vp.gp[0];
                 vp.max = Max(vp.max, vp.gp[js]);
                 vp.min = Min(vp.min, vp.gp[js]);
             }
@@ -834,13 +875,16 @@ template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int m
 MSGraph<T> から CmnHeadのデータを作り出す．
 
 CmnHead.grptr のメモリ領域は別に作られる．vpに関しては vp.max, vp.minが設定される．@n
+T が 16bit を超える整数型の場合，grptr の画素はビッグエンディアンになる．@n
 グローバルカウンタが使用可能．
 
 @param  vp   コピー元のグラフィックデータ
 @param  mode @b MG2CH_NORMAL   (0)  ノーマルコピー（デフォルト）@n
-             @b MG2CH_NORZXY   (1)  Z軸の歪を処理しない．@n
-             @b MG2CH_CONTRAST (2)  コントラスト調整 @n
-             @b MG2CH_OCTET    (4)  8bitへ変換 @n
+             @b MG2CH_NOPARM   (1)  Z軸の歪，base，rbound をヘッダに設定しない．@n
+             @b MG2CH_CONTRAST (2)  コントラスト調整．MG2CH_OCTET と一緒に指定した場合だけ有効 @n
+             @b MG2CH_OCTET    (4)  8bitへ変換．コントラスト調整か，0～255 以外の値がある場合は，最小値～最大値を 0～255 にする（全て同じ値なら 0）．
+                                    浮動小数点型で，無限大や非数のために計算できない画素は 0 になる @n
+             ビットの組合せで指定する．MG2CH_OCTET が無い場合は，画素をそのままコピーする．@n
 @param  cnt  カウンタを使用するか（デフォルト：使用しない false）
 
 @return 共通ヘッダ．エラーの場合は @b kind が @b HEADER_NONE になり，@b xsizeに値が設定される．
@@ -871,8 +915,14 @@ template <typename T>  CmnHead  copyMSGraph2CmnHead(MSGraph<T>& vp, unsigned int
 
     if (checkBit(mode, MG2CH_OCTET)) hd.depth = 8;
     else                             hd.depth = sizeof(T)*8;
-    hd.lsize = hd.xsize*hd.ysize*hd.zsize*(hd.depth/8);
+    hd.lsize = cmn_image_data_size(&hd);
     hd.bsize = sizeof(CTHead);
+
+    if (!isValidMSGraphSize(vp.xs, vp.ys, vp.zs, sizeof(T)) || hd.lsize==0) {     // 大きさが不正，または lsize で表現できない
+        hd.xsize = JBXL_GRAPH_HEADER_ERROR;
+        hd.kind  = HEADER_NONE;
+        return hd;
+    }
 
     hd.grptr = (uByte*)malloc(hd.lsize*sizeof(uByte));
     if (hd.grptr==NULL) {
@@ -925,24 +975,27 @@ template <typename T>  CmnHead  copyMSGraph2CmnHead(MSGraph<T>& vp, unsigned int
     vp.max = max;
     vp.min = min;
 
-    // ノーマルコピー
-    if (mode==MG2CH_NORMAL) {
+    // そのままコピー
+    if (!checkBit(mode, MG2CH_OCTET)) {
         memcpy(hd.grptr, vp.gp, hd.lsize);
+        _setBigEndianPixels<T>(hd.grptr, (size_t)ln*vp.zs);
     }
 
     // 8bitへ変換
-    else if (checkBit(mode, MG2CH_OCTET)) {
+    else {
         // 255以下はコントラスト調整しない
+        double range = _pixelDifference<T>(max, min);
         if (!checkBit(mode, MG2CH_CONTRAST) && vp.max<=255 && vp.min>=0) {
-            max = 255;
-            min = 0;
+            range = 255.0;
+            min   = (T)0;
         }
 
         for (k=0; k<hd.zsize; k++) {
             ks = k*ln;
             for (j=0; j<hd.xsize*hd.ysize; j++) {
                 js = j + ks;
-                hd.grptr[js] = (uByte)(((vp.gp[js]-min)/(double)(max-min))*255.);
+                double val = (_pixelDifference<T>(vp.gp[js], min)/range)*255.;
+                if (val>0.0 && val<=255.0) hd.grptr[js] = (uByte)val;       // 全て同じ値の場合や，計算できない場合は 0 のまま
             }
             
             // カウンタ

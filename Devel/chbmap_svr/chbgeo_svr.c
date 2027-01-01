@@ -11,6 +11,10 @@
 
 #include "chbgeo_svr.h"
 
+#include <ctype.h>
+#include <limits.h>
+#include <math.h>
+
 
 int     Vofd            = 0;
 int     Wofd            = 0;
@@ -28,6 +32,31 @@ pid_t   RootPID         = 0;
 char*   Hosts_Allow_File = "/usr/local/etc/chb_svr/hosts.allow";
 
 
+
+
+/// 要求の中の数値を読む．数値でない，後ろに余分な文字がある，有限の値でない場合は FALSE
+static int  get_request_value(Buffer buf, double* value)
+{
+    char* str = (char*)buf.buf;
+    char* end = NULL;
+    if (str==NULL) return FALSE;
+
+    *value = strtod(str, &end);
+    if (end==str || !isfinite(*value)) return FALSE;
+    while (isspace((unsigned char)*end)) end++;         // 行末の改行など
+    return *end=='\0';
+}
+
+
+/// 要求の中の整数を読む．小数点以下は切り捨てる．int で表現できない場合も FALSE
+static int  get_request_int(Buffer buf, int* value)
+{
+    double val;
+    if (!get_request_value(buf, &val)) return FALSE;
+    if (val>=(double)INT_MAX+1.0 || val<=(double)INT_MIN-1.0) return FALSE;
+    *value = (int)val;
+    return TRUE;
+}
 
 
 int main(int argc, char** argv)
@@ -163,6 +192,13 @@ int main(int argc, char** argv)
         exit(1);
     }
 
+    MSGraph* img = (MSGraph*)((*ptr_ifd)->ex_value);
+    if (img==NULL || img->gp==NULL || img->depth!=32) {
+        print_message("ERROR: no image data, or not supported TIFF format.\n");
+        free_TIFF_ifd_dem(ptr_ifd);
+        exit(1);
+    }
+
     /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
     // メインループ
     //
@@ -200,16 +236,21 @@ int main(int argc, char** argv)
         Buffer* rcv = cawk_Buffer_dim(buf, ' ');
         if (rcv!=NULL && rcv->state>=5) {
             if (!strcasecmp("GET", rcv[0].buf)) {
-                double lon  = atof(rcv[1].buf);
-                double lat  = atof(rcv[2].buf);
-                int   ysize = atoi(rcv[3].buf);
-                int   xsize = atoi(rcv[4].buf);
+                double lon = 0.0, lat = 0.0;
+                int   ysize = 0, xsize = 0;
+                FSGraph alt;
+                memset(&alt, 0, sizeof(FSGraph));
 
-                DEBUG_MODE print_message("CHB_SVR: (lon, lat) = (%f, %f), (width, height) = (%d, %d)\n", lon, lat, xsize, ysize);
-                FSGraph alt = get_terrain_altitude(*ptr_ifd, lon, lat, xsize, ysize);
-                if (alt.state==0) {
-                    unsigned long  len = alt.xs*alt.ys*4;
-                    tcp_send(Wofd, (char*)alt.gp, len);
+                if (get_request_value(rcv[1], &lon) && get_request_value(rcv[2], &lat) &&
+                    get_request_int(rcv[3], &ysize) && get_request_int(rcv[4], &xsize)) {
+                    DEBUG_MODE print_message("CHB_SVR: (lon, lat) = (%f, %f), (width, height) = (%d, %d)\n", lon, lat, xsize, ysize);
+                    alt = get_terrain_altitude(*ptr_ifd, lon, lat, xsize, ysize);
+                }
+                float* data = make_altitude_data(alt);      // 要求が不正な場合は NULL
+                if (data!=NULL) {
+                    int len = alt.xs*alt.ys*(int)sizeof(float);      // make_altitude_data() が範囲を検査している
+                    tcp_send(Wofd, (char*)data, len);
+                    free(data);
                 }
                 else {
                     tcp_send_mesgln(Wofd, "ERROR");
@@ -224,7 +265,7 @@ int main(int argc, char** argv)
             tcp_send_mesgln(Wofd, "ERROR");
         }
 
-        free_Buffer(rcv);
+        del_Buffer_dim(&rcv);
 
 
         freeNull(ClIPaddr);
@@ -245,6 +286,32 @@ int main(int argc, char** argv)
 
 
 
+/// 標高の配列 alt を，送信用の 32bit 実数の配列にする（ホストのバイト順）．要 free()．alt にデータが無い場合，大きさ（バイト）が int を超える場合，メモリ不足の場合は NULL
+float*  make_altitude_data(FSGraph alt)
+{
+    if (alt.state!=JBXL_NORMAL || alt.gp==NULL || alt.xs<=0 || alt.ys<=0) return NULL;
+    if (alt.xs>INT_MAX/(int)sizeof(float)/alt.ys) return NULL;
+
+    int i, sz = alt.xs*alt.ys;
+    float* data = (float*)malloc(sz*sizeof(float));
+    if (data==NULL) return NULL;
+    for (i=0; i<sz; i++) data[i] = (float)alt.gp[i];
+
+    return data;
+}
+
+
+
+/**
+標高データから，要求された範囲を切り出す．
+
+@param  ifd    標高データの IFD．画素は 32bit 実数
+@param  lon    左上の経度
+@param  lat    左上の緯度
+@param  xsize  幅（画素）．1 ～ 標高データの幅
+@param  ysize  高さ（画素）．1 ～ 標高データの高さ
+@return 標高の配列．要 free_FSGraph()．成功すれば state は JBXL_NORMAL．範囲が不正な場合と失敗した場合は負数で，gp は NULL
+*/
 FSGraph get_terrain_altitude(TIFF_ifd* ifd, double lon, double lat, int xsize, int ysize)
 {
     TIFF_ifd* ptr = NULL;
@@ -253,6 +320,7 @@ FSGraph get_terrain_altitude(TIFF_ifd* ifd, double lon, double lat, int xsize, i
 
     memset(&alt, 0, sizeof(FSGraph));
     alt.state = -1;
+    if (mp==NULL || mp->gp==NULL) return alt;
 
     ptr= find_tiff_ifd(ifd, TIFF_TAG_WIDTH);
     int width = get_tiff_uint_field(ptr, 0);
@@ -260,39 +328,47 @@ FSGraph get_terrain_altitude(TIFF_ifd* ifd, double lon, double lat, int xsize, i
     ptr = find_tiff_ifd(ifd, TIFF_TAG_HEIGHT);
     int height = get_tiff_uint_field(ptr, 0);
 
+    if (width>mp->xs || height>mp->ys) return alt;      // 画像のデータと合わない
+
     ptr= find_tiff_ifd(ifd, TIFF_TAG_GEO_PXL_SCALE);
+    if (ptr==NULL) return alt;
     double dlon = get_tiff_double_field(ptr, 0);
     double dlat = get_tiff_double_field(ptr, 1);
 
     ptr = find_tiff_ifd(ifd, TIFF_TAG_GEO_TIEPOINT);
+    if (ptr==NULL) return alt;
     double mpxo = get_tiff_double_field(ptr, 0);
     double mpyo = get_tiff_double_field(ptr, 1);
     double lono = get_tiff_double_field(ptr, 3);
     double lato = get_tiff_double_field(ptr, 4);
 
-    int mpxs = (int)( (lon - lono)/dlon + mpxo);
-    int mpys = (int)(-(lat - lato)/dlat + mpyo);
-    int mpxe = mpxs + xsize - 1;
-    int mpye = mpys + ysize - 1;
+    if (xsize<=0 || ysize<=0 || xsize>width || ysize>height) return alt;
 
-    if (mpxs>=0 && mpxe<width && mpys>=0 && mpye<height) {
+    double px =  (lon - lono)/dlon + mpxo;
+    double py = -(lat - lato)/dlat + mpyo;
+    if (!(px>-1.0 && px<width && py>-1.0 && py<height)) return alt;     // int に変換できない値と NaN を除く
+
+    int mpxs = (int)px;
+    int mpys = (int)py;
+
+    if (mpxs>=0 && mpxs<=width-xsize && mpys>=0 && mpys<=height-ysize) {
 
         alt = make_FSGraph(xsize, ysize, 1);
+        if (alt.gp==NULL) return alt;
 
-        int ps = xsize*ysize;
         int i, j;
         for (j=0; j<ysize; j++) {
             int jj = j*xsize;
-            int yy = (mpys+j)*mp->xs;
+            size_t yy = (size_t)(mpys+j)*mp->xs;
             for (i=0; i<xsize; i++) {
                 int ii = jj + i;
-                int xx = yy + mpxs + i;
-                if (TIFF_Swap_Flag) {
-                    alt.gp[ii]  = swapl(((float*)mp->gp)[xx]);
-                }
-                else {
-                    alt.gp[ii]  = ((float*)mp->gp)[xx];
-                }
+                size_t xx = yy + mpxs + i;
+                unsigned int bits;          // 画素はファイルのバイト順のまま
+                float value;
+                memcpy(&bits, mp->gp + xx*sizeof(float), sizeof(bits));
+                if (TIFF_Swap_Flag) bits = (unsigned int)swapl(bits);
+                memcpy(&value, &bits, sizeof(value));
+                alt.gp[ii] = value;
             }
         }
     }

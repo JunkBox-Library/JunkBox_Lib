@@ -22,15 +22,16 @@ openX  disp_image(WSGraph gd, int lc, int hc, int cflg)
 @param  gd    表示するグラフィックデータ．
 @param  lc    コントラスト調整．これより小さい輝度値は表示しない．0より小さい（-1以下の）場合は自動調整する．
 @param  hc    コントラスト調整．これより大きい輝度値は表示しない．0以下の場合は自動調整する．
-@param  cflg  表示モード  @b MONOC: グレースケール表示．@b COLOR: カラー表示 (未サポート)
+@param  cflg  表示モード  @b MONOC: グレースケール表示．@b COLOR: 輝度値に色を割り当てる疑似カラー表示 (未完成)
 
-@return 表示したウィンドウの識別子．
+@return 表示したウィンドウの識別子．失敗した場合は id が -1．
 
 @attention
-正しく表示されない場合は，openX.h の COLOR_DEPTH を変更する．
+正しく表示されない場合は，openX.h の COLOR_DEPTH を変更する．ディスプレイのカラーデプスが 16bit 未満の場合は表示できない（id が -1 になる）．
 
-@bug カラーデプスが8bitでは正しく表示されない．
-     表示モードの COLORは完全にサポートされていないので表示がおかしくなる．
+@bug
+表示モードの COLOR（輝度値に 125色を割り当てる疑似カラー表示）は，24bit と 32bit のディスプレイでは正しい色にならない．
+画素の色の値の下位 1バイト（普通は青の成分）を全ての成分に書き込むので，5段階の灰色になり，明暗も逆になる．MONOC には影響しない．
 */
 openX  disp_image(WSGraph gd, int lc, int hc, int cflg) 
 {

@@ -10,6 +10,60 @@ working now ..... v2.0.0
 		Doxygen を整備する (プログラムの動作は変更しない)．Doxygen 1.19 に合わせて廃止された設定を除き，条件付きコンパイルのマクロ名を
 		直す (SSL，JPEG，PNG，OpenJPEG 等の関数が文書に載っていなかった)．mainpage.dox (機能とファイルの索引) と
 		doxygen_check.conf (説明の不足の確認用) を追加する．関数の説明を追加し，別の関数に付いていた説明の位置や，引数名の誤りを直す．2027/01/01
+	C++Lib/GraphLib/Gdata.h, Gio.h, Gio.cpp
+		8, 24, 32bit の画像の読み書きを gLib/gio.c に合わせる．writeCmnHeadData() が 16bit 以外の画素のバイトも入れ替えて壊していた
+		(大きさが奇数の場合は領域外に書いていた)．CT(MOON) 形式の書込みで，8bit の画素の場合に領域外に書いていた．8bit の値は，256倍
+		せずに保存する．copyCmnHead2MSGraph() が 24, 32bit の画素を全て 0 にしていた．ビッグエンディアンの値の上位 15bit を
+		画素値にする (SUN RASTER は 3色の平均)．depth が 32 を超える場合は JBXL_GRAPH_HEADER_ERROR．int 型などの MSGraph は，
+		ビッグエンディアンで保存する．16bit の画像の結果は変わらない．2027/01/02
+	C++Lib/GraphLib/Gio.cpp
+		writeCmnHeadFile(), writeCmnHeadData() で，hd->bsize が CTHead の大きさ (64) を超える場合にスタックを壊す誤りと，hd, hd->buf,
+		hd->grptr が NULL の場合に異常終了する誤りを直す．bsize が 64 でない場合や buf が無い場合も，正しい大きさのファイルになる．
+		USERSET_DATA で，正しく保存しても JBXL_GRAPH_WRFILE_ERROR を返す誤りを直す．CT(MOON) 形式のヘッダの予備の欄を 0 にする
+		(不定値を書いていた)．CT(MOON) 形式で複数の面を保存しようとした場合は，エラーにする (2面目以降が 0 で埋まり，読めない
+		ファイルになっていた)．大きさ，画素深度，lsize を，ファイルを作る前に検査する．書き込みの失敗を検出する．
+		writeCmnHeadFile() は，RAS_DATA と JPEG，サポートしていないヘッダ種別の場合も，先に検査する (空のファイルを作っていた)．2027/01/02
+	C++Lib/GraphLib/Gio.h
+		writeGraphicFile() の tnum の既定値を 0 から -1 に変える．負数の場合は vp.zs-1 とみなすので，省略すると最後の面まで保存する
+		(以前は fnum の 1面だけを保存していた)．複数の面を持つ画像の 1面だけを保存する場合は，fnum と tnum に同じ値を指定すること．
+		writeGraphicFile() で，RAS_DATA と，幅が約 6画素を超える JPEG_RGB_DATA を保存できない誤りを直す．共通ヘッダの option の欄を 0 に
+		する (不定値を書いていた)．画像が無い場合や，大きさが不正な場合はエラーを返す．float などと 64bit の型を，MOON_DATA と
+		RAS_DATA で保存しようとした場合はエラーにする．2027/01/02
+	C++Lib/GraphLib/Gdata.h
+		copyMSGraph2CmnHead() で，mode に MG2CH_OCTET を含まない場合 (MG2CH_NOPARM や MG2CH_CONTRAST だけの場合) に，画素が全て 0 に
+		なる誤りを直す．MG2CH_OCTET で，32bit 整数などの値の範囲が広い場合に，桁あふれして正しく変換できない誤りを直す．2027/01/02
+	xLib/isnet_server.c
+		command_KEYEX() の SPKI の受信を，1行 8192バイト (LF を含む) まで，全体で 20秒までに制限する．認証の前に，相手が LF を送らずに
+		送り続けると，メモリが増え続けていた．受信できなかった場合は，返答を送らずにソケットの送受信を止めて，負の値を返す (以前は
+		ERR 163 を返答して 163 を返していた)．制限を超えるクライアントは接続できない．2027/01/02
+	C++Lib/BREPLib/STL.cpp, TriBrep.cpp, C++Lib/MeshLib/MeshFacetNode.cpp, ContourBaseData.h
+		エラーの戻り値を，-1, -3 から JBXL_* (jbxl_state.h) に統一する．戻り値を -1 や -3 と直接比べているプログラムは変更が必要
+		writeSTLFileA(), writeSTLFileB():  -1 -> JBXL_ARGS_ERROR, JBXL_FILE_OPEN_ERROR, JBXL_FILE_WRITE_ERROR, JBXL_ERROR (値が不正，面が多すぎる)
+		CreateTriSolidFromSTL(), CreateTriSolidFromVector():  -1 -> JBXL_ARGS_ERROR,  -3 -> JBXL_CANCEL．CloseTriSolid():  -1 -> JBXL_ARGS_ERROR
+		FillZeroNormals():  -1 -> JBXL_ARGS_ERROR．FillZeroGridNormals():  -1 -> JBXL_ARGS_ERROR, JBXL_MALLOC_ERROR
+		FindEmptyWeightSources(), FillEmptyWeights():  -1 -> JBXL_MALLOC_ERROR, JBXL_NODATA (頂点の領域が無い), JBXL_ERROR (座標が不正など)
+		CopyEmptyWeights():  -1 -> JBXL_MALLOC_ERROR．2027/01/02
+	C++Lib/GraphLib/Gio.h, Gio.cpp, gLib/gio.c
+		writeRasFile() で，ファイルを作る前に検査する (不正な画像の場合に，既にあるファイルを空にしていた)．checkWriteRasData() を追加する (内部用)．
+		writeRasData(), write_ras_file_obit() で，obit が INT_MIN の場合の桁あふれを無くす．2027/01/02
+	C++Lib/GraphLib/Gdata.cpp
+		init_CmnHead() で option を 0 にする (ファイルの予備の欄に不定値が書かれることがあった)．2027/01/02
+	C++Lib/GraphLib/Graph.h
+		count_around_MSGraph()，dgree_circle_MSGraph() が，画像の縁に接するオブジェクトの外周を小さく数えていた誤りを直す．
+		縁に接していないオブジェクトの結果は変わらない．作業領域を確保できない場合は，dgree_circle_MSGraph()，
+		object_feature_MSGraph() も全て -1.0 を返す．2027/01/02
+	Lib/tools.c
+		seek_ringBuffer() で，空いている部分より前に戻そうとした場合は FALSE を返す (バッファの状態が壊れていた)．
+		ref_ringBuffer() で，pos が負の場合と，datasz 以上の場合は NULL を返す (以前は pos==datasz の場合に，データの無い位置への
+		ポインタを返していた)．put_ringBuffer() で，大きさの検査が桁あふれして領域外に書く誤りを直す．2027/01/02
+	gLib/png_tool.c
+		PNGImage2WSGraph()，PNGImage2BSGraph() で，画像が無い，成分の数や大きさが不正な場合は state にエラーを入れて返す．2027/01/02
+	Devel/chbmap_svr/chbmap_svr.c, chbgeo_svr.c, chbgeo_svr.h
+		要求された大きさと位置を検査する (巨大な大きさの要求で異常終了していた)．chbgeo_svr が常に ERROR を返していた誤りと，標高を
+		32bit 実数でなく double のまま送る誤り，ビッグエンディアンの TIFF の変換の誤りを直す．要求の数値が正しくない場合 (数値でない，
+		余分な文字がある，無限大など) と，TIFF に必要なタグや画像が無い場合はエラーにする．要求を分けた配列の解放漏れを直す．2027/01/02
+	Doxygen の Bug List
+		解消した項目と，仕様上の制限だった項目を整理する．2027/01/02
 	C++Lib/GraphLib/Graph.h
 		rotate_MSGraph(vp, th, mode) が sin(th) の代わりに cos(th) を使っていて，正しく回転しない誤りを直す．
 		回転後の大きさの計算の int の溢れを避ける．画像が無い場合は JBXL_GRAPH_IVDARG_ERROR，大き過ぎる場合は

@@ -26,13 +26,12 @@ SUN RASTER形式のグラフィックファイルを読み込む．
 
 8, 16, 24, 32bit の非圧縮形式 (RT_OLD, RT_STANDARD, RT_FORMAT_RGB) のみ読み込む．
 行末の詰め物とカラーマップは読み飛ばす．16bit 画素はホストのバイト順にする．
+24bit (BGR) と 32bit (XBGR) の画素は 1バイトの成分の並びなので，ファイルの並びのまま格納する（バイト順の変換は不要）．
 
 @return 読み込んだグラフィックデータの共通ヘッダ．エラー場合 kindメンバは HEADER_NONEとなる．
 @retval JBXL_GRAPH_HEADER_ERROR @b xsize 不正なヘッダ，または未対応の形式．
 @retval JBXL_GRAPH_MEMORY_ERROR @b xsize メモリエラー．
 @retval JBXL_FILE_READ_ERROR    @b xsize 読み込みエラー（ファイルが短い）．
-
-@bug 24ビット以上のエンディアン処理は未実装
 */
 CmnHead  jbxl::readRasData(FILE* fp)
 {
@@ -130,6 +129,60 @@ CmnHead  jbxl::readRasData(FILE* fp)
 
 
 /**
+int  jbxl::checkWriteRasData(const CmnHead* hd, int obit, int* depth, int* ras_type)
+
+SUN RASTER 形式で保存するデータを検査して，出力の画素深度とラスタ型を決める．ファイルを作る前の検査用（内部用）．
+
+@param       hd        保存するデータ．変更しない
+@param       obit      writeRasData() の obit
+@param[out]  depth     出力の画素深度．NULL なら返さない
+@param[out]  ras_type  出力のラスタ型．NULL なら返さない
+@return 0．エラーの場合は JBXL_GRAPH_NODATA_ERROR，JBXL_GRAPH_IVDARG_ERROR
+*/
+int  jbxl::checkWriteRasData(const CmnHead* hd, int obit, int* depth, int* ras_type)
+{
+    int  dummy_depth, dummy_type;
+    if (depth==NULL)    depth    = &dummy_depth;
+    if (ras_type==NULL) ras_type = &dummy_type;
+
+    if (hd==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (hd->grptr==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (hd->xsize<=0 || hd->ysize<=0 || hd->xsize>INT_MAX/hd->ysize) return JBXL_GRAPH_IVDARG_ERROR;
+    int count = hd->xsize*hd->ysize;
+
+    bool convert = hd->depth==16 && (hd->kind&0x00ff)!=RAS_DATA;     // CT -> RAS
+    if (convert) *depth = (obit==8 || obit==-8) ? 8 : 24;
+    else {
+        *depth = hd->depth;
+        if (*depth!=8 && *depth!=16 && *depth!=24 && *depth!=32) return JBXL_GRAPH_IVDARG_ERROR;
+    }
+    // 元データ（先頭のスライス）が lsize に収まっていること
+    int src_bytes = hd->depth/8;
+    if (count>INT_MAX/src_bytes || hd->lsize<(unsigned int)(count*src_bytes)) return JBXL_GRAPH_IVDARG_ERROR;
+
+    // ラスタ型 (画素の並び) は元のヘッダから引き継ぐ．
+    *ras_type = RT_STANDARD;
+    if (!convert && (hd->kind&0x00ff)==RAS_DATA && hd->buf!=NULL && hd->bsize>=sizeof(RasHead)) {
+        RasHead org;
+        memcpy(&org, hd->buf, sizeof(RasHead));
+        if (org.ras_type!=RT_OLD && org.ras_type!=RT_STANDARD && org.ras_type!=RT_FORMAT_RGB) {
+            return JBXL_GRAPH_IVDARG_ERROR;
+        }
+        if (org.ras_type==RT_FORMAT_RGB && (*depth==24 || *depth==32)) *ras_type = RT_FORMAT_RGB;
+    }
+
+    // 1行は 16bit 境界に揃える．
+    int bytes = *depth/8;
+    if (hd->xsize>(INT_MAX-1)/bytes) return JBXL_GRAPH_IVDARG_ERROR;
+    int linebyte = hd->xsize*bytes;
+    linebyte += linebyte%2;
+    if (linebyte>(INT_MAX-(int)sizeof(RasHead))/hd->ysize) return JBXL_GRAPH_IVDARG_ERROR;
+
+    return 0;
+}
+
+
+/**
 int  jbxl::writeRasData(FILE* fp, CmnHead* hd, int obit)
 
 色々な画像データをSUN RASTER型式でファイルに保存する．
@@ -151,41 +204,20 @@ hd->lsize は xsize*ysize 画素分以上でなければならない．hd は変
 int  jbxl::writeRasData(FILE* fp, CmnHead* hd, int obit)
 {
     RasHead shd;
-    int  i, depth;
+    int  i, depth, ras_type;
 
     if (fp==NULL || hd==NULL) return JBXL_GRAPH_IVDARG_ERROR;
-    if (hd->grptr==NULL) return JBXL_GRAPH_NODATA_ERROR;
-    if (hd->xsize<=0 || hd->ysize<=0 || hd->xsize>INT_MAX/hd->ysize) return JBXL_GRAPH_IVDARG_ERROR;
-    int count = hd->xsize*hd->ysize;
+    int chk = checkWriteRasData(hd, obit, &depth, &ras_type);
+    if (chk<0) return chk;
 
-    obit = Xabs(obit);
+    int  count   = hd->xsize*hd->ysize;
     bool convert = hd->depth==16 && (hd->kind&0x00ff)!=RAS_DATA;     // CT -> RAS
-    if (convert) depth = obit==8 ? 8 : 24;
-    else {
-        depth = hd->depth;
-        if (depth!=8 && depth!=16 && depth!=24 && depth!=32) return JBXL_GRAPH_IVDARG_ERROR;
-    }
-    // 元データ（先頭のスライス）が lsize に収まっていること
-    int src_bytes = (hd->depth+7)/8;
-    if (src_bytes<=0 || count>INT_MAX/src_bytes || hd->lsize<(unsigned int)(count*src_bytes)) return JBXL_GRAPH_IVDARG_ERROR;
-
-    // ラスタ型 (画素の並び) は元のヘッダから引き継ぐ．
-    int ras_type = RT_STANDARD;
-    if (!convert && (hd->kind&0x00ff)==RAS_DATA && hd->buf!=NULL && hd->bsize>=(int)sizeof(RasHead)) {
-        RasHead org;
-        memcpy(&org, hd->buf, sizeof(RasHead));
-        if (org.ras_type!=RT_OLD && org.ras_type!=RT_STANDARD && org.ras_type!=RT_FORMAT_RGB) {
-            return JBXL_GRAPH_IVDARG_ERROR;
-        }
-        if (org.ras_type==RT_FORMAT_RGB && (depth==24 || depth==32)) ras_type = RT_FORMAT_RGB;
-    }
+    obit = (obit==8 || obit==-8) ? 8 : 24;       // INT_MIN の符号は変えられないので，絶対値は使わない
 
     // 1行は 16bit 境界に揃える．
-    int bytes = depth/8;
-    if (hd->xsize>(INT_MAX-1)/bytes) return JBXL_GRAPH_IVDARG_ERROR;
+    int bytes    = depth/8;
     int databyte = hd->xsize*bytes;
     int linebyte = databyte + databyte%2;
-    if (linebyte>(INT_MAX-(int)sizeof(RasHead))/hd->ysize) return JBXL_GRAPH_IVDARG_ERROR;
     int lsize = linebyte*hd->ysize;
 
     uByte* ptr = (uByte*)malloc(lsize);
@@ -627,11 +659,10 @@ DICOM形式のデータを読み込む．
 
 @param  fn  ファイル名
 @attention
-現在はまだ限定的な機能しか持たない．
+現在はまだ限定的な機能しか持たない．画素が 16bit（9～16bit を 2バイトに格納したもの）のファイルだけに対応する．
+それ以外のファイルはエラー（JBXL_GRAPH_HEADER_ERROR）になる．
 
 @return 読み込んだデータ．エラーの場合は gp が NULL で，xs と state にエラーコードが入る．
-
-@bug depth = 16bit 固定
 */
 MSGraph<sWord>   jbxl::readDicomFile(const char* fn)
 {
@@ -1004,7 +1035,8 @@ USERSET_DATAの場合は chd を指定する．また chdの kind にはオプ�
 @retval JBXL_GRAPH_MEMORY_ERROR  @b xsize メモリエラー．
 @retval JBXL_GRAPH_CANCEL  @b xsize キャンセル by ユーザ
 
-@bug Common形式の画素深度が 24,32bitの場合のエンディアン処理が未実装 
+画素のバイト順：16bit の画素はホストのバイト順に変換する．Common 形式のその他の複数バイトの画素は，ファイルの並び（ビッグエンディアン）のまま格納する．
+画素値は copyCmnHead2MSGraph() で得られる．
 */
 CmnHead  jbxl::readXHeadFile(const char* fn, CmnHead* chd, bool cnt)
 {
@@ -1257,7 +1289,9 @@ CmnHead  jbxl::readCmnHeadFile(const char* fn, CmnHead* chd, bool cnt=false)
 @retval JBXL_GRAPH_OPFILE_ERROR  @b xsize ファイルオープンエラー．
 @retval JBXL_GRAPH_MEMORY_ERROR  @b xsize メモリエラー．
 @retval JBXL_GRAPH_CANCEL  @b xsize キャンセル by ユーザ
-@bug Common形式の画素深度が 24,32bitの場合のエンディアン処理が未実装
+
+画素のバイト順：16bit の画素はホストのバイト順に変換する．Common 形式のその他の複数バイトの画素は，ファイルの並び（ビッグエンディアン）のまま格納する．
+画素値は copyCmnHead2MSGraph() で得られる．
 */
 CmnHead  jbxl::readCmnHeadFile(const char* fn, CmnHead* chd, bool cnt)
 {
@@ -1417,6 +1451,41 @@ CmnHead  jbxl::readCmnHeadFile(const char* fn, CmnHead* chd, bool cnt)
 
 
 /**
+共通形式と CT(MOON) 形式で保存するデータを検査して，出力する画素データの大きさ（バイト）を求める．
+CT(MOON) 形式の画素は常に 16bit で，1面だけを保存できる（読み込みも 1面だけ）．
+
+@param       hd     保存するデータ．NULL は不可．変更しない
+@param[out]  dsize  出力する画素データの大きさ．他の形式とサポートしていない種別の場合は 0
+@return 0．エラーの場合は JBXL_GRAPH_NODATA_ERROR，JBXL_GRAPH_IVDARG_ERROR
+*/
+static int checkWriteCmnHead(const CmnHead* hd, int* dsize)
+{
+    int  kind = hd->kind & 0x00ff;
+    bool moon = kind==MOON_DATA || kind==USERSET_DATA;
+
+    *dsize = 0;
+    if (!moon && kind!=CT_DATA && kind!=CT_3DM && kind!=CT_3D_VOL) return 0;
+    if (hd->grptr==NULL) return JBXL_GRAPH_NODATA_ERROR;
+
+    CmnHead size = *hd;
+    if (size.zsize<=0) size.zsize = 1;
+    if (size.depth<=0) size.depth = 16;
+    if (size.depth>64) return JBXL_GRAPH_IVDARG_ERROR;
+    if (moon && (size.depth>32 || size.zsize!=1 || size.xsize>SWORDMAX || size.ysize>SWORDMAX)) return JBXL_GRAPH_IVDARG_ERROR;
+
+    unsigned int need = cmn_image_data_size(&size);         // 元データの大きさ．桁あふれする場合は 0
+    if (need==0 || (hd->lsize!=0 && hd->lsize<need)) return JBXL_GRAPH_IVDARG_ERROR;
+
+    if (moon) size.depth = 16;
+    unsigned int out = cmn_image_data_size(&size);
+    if (out==0 || out>INT_MAX-sizeof(CmnHead_Entry)-sizeof(CTHead)) return JBXL_GRAPH_IVDARG_ERROR;     // 戻り値は int
+
+    *dsize = (int)out;
+    return 0;
+}
+
+
+/**
 int  jbxl::writeCmnHeadFile(const char* fn, CmnHead* hd, bool cnt)
 
 共通画像データをCTファイルとして保存する．
@@ -1432,26 +1501,57 @@ CT_DATA, CT_3DM, CT_3D_VOL 場合はそのまま共通形式 (ヘッダはその
 @b hd->kind, @b xsize, @b ysize, @b zsize, @b depth, @b grptr, (buf)　　　　( )は省略可.
 
 @param  fn   保存するファイル名．
-@param  hd   保存するデータを既述した共通ヘッダ．
+@param  hd   保存するデータを既述した共通ヘッダ．lsize が 0 の場合はエラーになる．zsize, depth, lsize の扱いは writeCmnHeadData() と同じ．
 @param  cnt  仮想カウンタを使用するか？
 
+データの検査で見つかるエラーの場合と，サポートしていないヘッダ種別の場合は，ファイルを作らない（既にあるファイルも変わらない）．書き込みの途中のエラーとキャンセルの場合は，不完全なファイルが残る．
+
 @retval >0   書き込んだサイズ．
-@retval JBXL_GRAPH_IVDARG_ERROR  引数不正．
+@retval 0    JPEG 形式での正常終了．
+@retval JBXL_GRAPH_IVDARG_ERROR  引数不正．画像の大きさ，画素深度，データ長が不正な場合を含む．
+@retval JBXL_GRAPH_NODATA_ERROR  hd->grptr が NULL．
+@retval JBXL_FILE_WRITE_ERROR    書き込みエラー．
 @retval JBXL_GRAPH_MEMORY_ERROR  メモリエラー．
 @retval JBXL_GRAPH_OPFILE_ERROR  ファイルオープンエラー．
-@retval JBXL_GRAPH_WRFILE_ERROR  書き込みファイルサイズ不一致
+@retval JBXL_GRAPH_WRFILE_ERROR  書き込みファイルサイズ不一致，またはサポートしていないヘッダ種別
 @retval JBXL_GRAPH_RDFILE_ERROR  書き込みファイルの再読み取り不可
-@retval JBXL_GRAPH_HEADER_ERROR  書き込みファイルのヘッダ異常
+@retval JBXL_GRAPH_HEADER_ERROR  書き込みファイルのヘッダ異常，または hd->kind が UN_KNOWN_DATA
+@retval JBXL_GRAPH_IVDCOLOR_ERROR  JPEG 形式で保存できない画像（面の数や画素深度が合わない，データが無いなど）
+@retval JBXL_GRAPH_CANCEL        キャンセル
 */
 int  jbxl::writeCmnHeadFile(const char* fn, CmnHead* hd, bool cnt)
 {
     CmnHead cmd;
     FILE* fp;
-    int  csize, psize;
-    int  kind = hd->kind & 0x0ff;
+    int  csize, dsize;
 
+    if (fn==NULL || hd==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    int  kind = hd->kind & 0x0ff;
     if (kind==UN_KNOWN_DATA) return JBXL_GRAPH_HEADER_ERROR;
-    if (hd==NULL || hd->lsize==0) return JBXL_GRAPH_IVDARG_ERROR;
+    if (hd->lsize==0) return JBXL_GRAPH_IVDARG_ERROR;
+
+    // ファイルを作る前に検査する
+#ifdef  ENABLE_JPEG
+    if (kind==JPEG_RGB_DATA   || kind==JPEG_MONO_DATA   || kind==JPEG_ARGB_DATA || kind==JPEG_RGBA_DATA ||
+        kind==JPEG16_RGB_DATA || kind==JPEG16_ARGB_DATA || kind==JPEG16_RGBA_DATA) {
+        JPEGImage jpg = CmnHead2JPEGImage(*hd);
+        csize = writeJPEGFile(fn, &jpg, 100);       // 変換に失敗した場合は，ファイルを作らずにエラーを返す
+        jpg.free();
+        return csize;
+    }
+#endif
+    if (kind==RAS_DATA) {
+        int ret = checkWriteRasData(hd, 8);
+        if (ret<0) return ret;
+    }
+    else {
+        int ret = checkWriteCmnHead(hd, &dsize);
+        if (ret<0) return ret;
+        if (dsize==0) {
+            PRINT_MESG("JBXL::writeCmnHeadFile: ERROR：サポートしていないヘッダタイプ %d\n", hd->kind);
+            return JBXL_GRAPH_WRFILE_ERROR;
+        }
+    }
 
     if ((fp=fopen(fn,"wb"))==NULL) {
         PRINT_MESG("JBXL::writeCmnHeadFile: ERROR：ファイルオープン失敗\n");
@@ -1461,45 +1561,37 @@ int  jbxl::writeCmnHeadFile(const char* fn, CmnHead* hd, bool cnt)
 
     // Write File
     csize = writeCmnHeadData(fp, hd, cnt);
-    fclose(fp);
-    if (csize<0) return (int)csize;
+    if (fclose(fp)!=0 && csize>=0) csize = JBXL_FILE_WRITE_ERROR;
+    if (csize<0) return csize;
     
     // SUN RASTER
     if (kind==RAS_DATA) return csize;
-
-    // JPEG
-    if (kind==JPEG_RGB_DATA   || kind==JPEG_MONO_DATA) return csize;
-    if (kind==JPEG_ARGB_DATA  || kind==JPEG_RGBA_DATA) return csize;
-    if (kind==JPEG16_RGB_DATA || kind==JPEG16_ARGB_DATA || kind==JPEG16_RGBA_DATA) return csize;
 
     // TIFF
     //if (kind==TIFF_DATA) return csize;
 
     // 書き込みチェック
     int fsz = (int)file_size(fn);
-    if (kind==MOON_DATA) psize = hd->bsize + hd->lsize;
-    else psize = sizeof(CmnHead_Entry) + hd->bsize + hd->lsize;
-
-    if (fsz!=psize) {
-        PRINT_MESG("JBXL::writeCmnHeadFile: ERROR：書き込みファイルのサイズが合わない %d != %d\n", psize, fsz);
+    if (fsz!=csize) {
+        PRINT_MESG("JBXL::writeCmnHeadFile: ERROR：書き込みファイルのサイズが合わない %d != %d\n", csize, fsz);
         return JBXL_GRAPH_WRFILE_ERROR;
     }
-    if (kind==MOON_DATA) return psize;
+    if (kind==MOON_DATA || kind==USERSET_DATA) return csize;        // CT(MOON) 形式には共通ヘッダが無い
 
     if ((fp=fopen(fn,"rb"))==NULL) {
         PRINT_MESG("JBXL::writeCmnHeadFile: ERROR：ファイル検査：再オープン失敗\n");
         return JBXL_GRAPH_RDFILE_ERROR;
     }
  
-    size_t ret = fread((sByte*)&cmd.entry, sizeof(CmnHead_Entry), 1, fp);
+    size_t num = fread((sByte*)&cmd.entry, sizeof(CmnHead_Entry), 1, fp);
     fclose(fp);
-    ntoh_st(&cmd.entry, 4);
-    if (ret==0) {
+    if (num!=1) {
         PRINT_MESG("JBXL::writeCmnHeadFile: ERROR：ファイルヘッダ検査：ヘッダ異常\n");
         return JBXL_FILE_READ_ERROR;
     }
+    ntoh_st(&cmd.entry, 4);
     if (cmd.xsize!=hd->xsize || cmd.ysize!=hd->ysize || cmd.zsize!=hd->zsize ||
-        cmd.bsize!=hd->bsize || cmd.lsize!=hd->lsize || cmd.depth!=hd->depth || cmd.kind!=hd->kind) {
+        cmd.bsize!=sizeof(CTHead) || cmd.lsize!=hd->lsize || cmd.depth!=hd->depth || cmd.kind!=hd->kind) {
         PRINT_MESG("JBXL::writeCmnHeadFile: ERROR：ファイルヘッダ検査：ヘッダ異常\n");
         return JBXL_GRAPH_HEADER_ERROR;
     }
@@ -1518,6 +1610,13 @@ RAS_DATA, JPEG_RGB_DATA, JPEG_MONO_DATA, TIFF_DATAの場合はそれぞれの形
 CT_DATA, CT_3DM, CT_3D_VOL 場合はそのまま共通形式(ヘッダ種別はそのまま)で保存する．@n
 カウンタサポートあり．
 
+16bit の画素はホストのバイト順，それ以外の複数バイトの画素はビッグエンディアンとみなす．共通形式では，画素をそのままの深度で保存する．
+CT(MOON)形式の画素は 16bit である．8bit の画素は値をそのまま 16bit にし，16bit を超える画素は上位 16bit を保存する．
+CT(MOON)形式で保存できるのは 1面だけで，xsize と ysize は 32767 以下，depth は 32 以下でなければならない．
+
+共通形式の CT のヘッダには，hd->buf の先頭の sizeof(CTHead) バイトまでを使用する．足りない部分は 0 にし，buf が無い場合は xsize と ysize だけを設定する．
+ファイル上の bsize は，常に sizeof(CTHead) になる．CT(MOON)形式の場合は，hd->buf を使用しない．
+
 サポートしているヘッダ種別は @n
 @b CT_DATA, @b USERSET_DATA, @b CT_3DM, @b CT_3D_VOL, @b RAS_DATA, @b MOON_DATA, @b JPEG_RGB_DATA, @b JPEG_MONO_DATA
 
@@ -1525,10 +1624,15 @@ CT_DATA, CT_3DM, CT_3D_VOL 場合はそのまま共通形式(ヘッダ種別は�
 @b hd->kind, @b xsize, @b ysize, @b zsize, @b depth, @b grptr, (buf)　　　　( )は省略可.
 
 @param  fp   保存するファイルの識別子．
-@param  hd   保存するデータを既述した共通ヘッダ．
+@param  hd   保存するデータを既述した共通ヘッダ．zsize と depth が 0 以下の場合は，1 と 16 に変更する．共通形式と CT(MOON) 形式では，lsize を画素のデータの
+             大きさに変更する．lsize は，その大きさ以上か，0（指定しない）でなければならない．
 @param  cnt  仮想カウンタを使用するか？
 
 @retval >0  書き込んだサイズ．
+@retval 0   JPEG 形式での正常終了，またはサポートしていないヘッダ種別
+@retval JBXL_GRAPH_IVDARG_ERROR  引数不正．画像の大きさ，画素深度，データ長が不正な場合を含む
+@retval JBXL_GRAPH_NODATA_ERROR  hd->grptr が NULL
+@retval JBXL_FILE_WRITE_ERROR    書き込みエラー
 @retval JBXL_GRAPH_HEADER_ERROR  ヘッダエラー
 @retval JBXL_GRAPH_MEMORY_ERROR  メモリエラー
 @retval JBXL_GRAPH_CANCEL  キャンセル
@@ -1539,10 +1643,11 @@ int  jbxl::writeCmnHeadData(FILE* fp, CmnHead* hd, bool cnt)
     CmnHead cmd;
     CVCounter* counter = NULL;
     sByte* ptr;
-    int i, j, k, l;
-    int csize, psize;
-    int kind = hd->kind & 0x00ff;
+    int i;
+    int csize, dsize;
 
+    if (fp==NULL || hd==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    int kind = hd->kind & 0x00ff;
     if (kind==UN_KNOWN_DATA) return JBXL_GRAPH_HEADER_ERROR;
 
     // SUN RASTER
@@ -1579,69 +1684,66 @@ int  jbxl::writeCmnHeadData(FILE* fp, CmnHead* hd, bool cnt)
 
     ////////////////////////////////////////////////////////////////////////
     // CT : ヘッダの準備
+    int ret = checkWriteCmnHead(hd, &dsize);        // dsize は書き込む画素データの大きさ
+    if (ret<0) return ret;
+    if (dsize==0) {
+        PRINT_MESG("JBXL::writeCmnHeadData: サポートしていないヘッダタイプ %d\n", hd->kind);
+        return 0;
+    }
+
     if (hd->zsize<=0) hd->zsize = 1;
     if (hd->depth<=0) hd->depth = 16;
+    hd->lsize = cmn_image_data_size(hd);
 
-    psize = hd->xsize*hd->ysize*((hd->depth+7)/8); 
-    hd->lsize = psize*hd->zsize;
-    ptr = (sByte*)malloc(hd->lsize);
+    bool moon = kind==MOON_DATA || kind==USERSET_DATA;
+    ptr = (sByte*)malloc(dsize);
     if (ptr==NULL) return JBXL_GRAPH_MEMORY_ERROR;
-    memset(ptr, 0, hd->lsize);
+    memset(ptr, 0, dsize);
+    memset(&chd, 0, sizeof(CTHead));
 
     // CTHead chd を作る．
-    if (kind==CT_DATA || kind==CT_3DM || kind==CT_3D_VOL) {
+    if (!moon) {
         DEBUG_MODE {
             PRINT_MESG("JBXL::writeCmnHeadData: CTデータ\n");
             PRINT_MESG("JBXL::writeCmnHeadData: ヘッダバッファ bsize = %d\n", hd->bsize);
             PRINT_MESG("JBXL::writeCmnHeadData: データサイズ   lsize = %d\n", hd->lsize);
             PRINT_MESG("JBXL::writeCmnHeadData: サイズ         %dx%dx%d %d\n", hd->xsize, hd->ysize, hd->zsize, hd->depth);
         }
-        memcpy(&chd, hd->buf, hd->bsize);
+        if (hd->buf!=NULL && hd->bsize>0) {
+            memcpy(&chd, hd->buf, Min(hd->bsize, (unsigned int)sizeof(CTHead)));
+        }
+        else {
+            chd.xsize = (sWord)Min(hd->xsize, SWORDMAX);
+            chd.ysize = (sWord)Min(hd->ysize, SWORDMAX);
+        }
         chd.anydata[2] += TempBase;
         hton_st(&chd, 2);
 
         memcpy(ptr, hd->grptr, hd->lsize);
     }
-    else if (kind==MOON_DATA || kind==USERSET_DATA) {   
-        chd.xsize   = htons((sWord)hd->xsize);
+    else {
+        chd.xsize   = htons((sWord)hd->xsize);      // 他の項目は 0
         chd.ysize   = htons((sWord)hd->ysize);
-        chd.ctmin   = 0;
-        chd.ctmax   = 0;
-        chd.cutup   = 0;
-        chd.cutdown = 0;
-        chd.cutleft = 0;
-        chd.cutright= 0;
 
-        k = l = 0;
-        if (hd->depth<16){   
-            for (i=0; i<hd->xsize*hd->ysize; i++) {
-                for (j=0; j<hd->depth/8; j++) ptr[k++] = 0x00;
-                for (j=hd->depth/8; j<2; j++) ptr[k++] = hd->grptr[l++];
-            }
-        }
-        else if (hd->depth==16) {
-            for (i=0; i<hd->xsize*hd->ysize; i++) {
-                for (j=0; j<2; j++) ptr[k++] = hd->grptr[l++];
-            }
+        if (hd->depth==16) {
+            memcpy(ptr, hd->grptr, dsize);
         }
         else {
+            int bytes = (hd->depth+7)/8;
             for (i=0; i<hd->xsize*hd->ysize; i++) {
-                for (j=0; j<2; j++) ptr[k++] = hd->grptr[l++];
-                l += (hd->depth)/8 - 2;
+                const uByte* px = hd->grptr + (size_t)i*bytes;
+                uWord value = bytes==1 ? px[0] : (uWord)((px[0]<<8) | px[1]);   // 16bit を超える場合は上位 16bit
+                memcpy(ptr+(size_t)i*2, &value, 2);
             }
         }
-    }
-    else {
-        PRINT_MESG("JBXL::writeCmnHeadData: サポートしていないヘッダタイプ %d\n", hd->kind);
-        free(ptr);
-        return 0;
     }
 
     ////////////////////////////////////////////////////////////////////////
     // データ書き込み
     csize = 0;
+    bool ok = true;
     // 共通ヘッダ書き込み
-    if (kind==CT_DATA || kind==CT_3DM || kind==CT_3D_VOL) {
+    if (!moon) {
         // カウンタ
         if (hd->zsize>=10 && cnt) {
             counter = GetUsableGlobalCounter();
@@ -1654,26 +1756,27 @@ int  jbxl::writeCmnHeadData(FILE* fp, CmnHead* hd, bool cnt)
 
         cmd = *hd;
         cmd.grptr = NULL;
+        cmd.bsize = sizeof(CTHead);
         hton_st(&cmd, 4);
         csize = sizeof(CmnHead_Entry);
-        fwrite(&cmd.entry, csize, 1, fp);
+        ok = fwrite(&cmd.entry, csize, 1, fp)==1;
     }
 
     // CTヘッダ書き込み
-    fwrite(&chd, sizeof(CTHead), 1, fp);
+    if (ok) ok = fwrite(&chd, sizeof(CTHead), 1, fp)==1;
     csize += sizeof(CTHead);
 
     // 本体データ書き込み
-    hton_ar((sWord*)ptr, hd->lsize);
+    if (moon || hd->depth==16) hton_ar((sWord*)ptr, dsize);     // それ以外の画素はファイルの並びのまま
 
     if (counter==NULL) {
-        fwrite(ptr, hd->lsize, 1, fp);
-        csize += hd->lsize;
+        if (ok) ok = fwrite(ptr, dsize, 1, fp)==1;
+        csize += dsize;
     }
     else {
-        for (i=0; i<hd->zsize; i++) {
-            fseek(fp, csize, 0);
-            fwrite(ptr+i*psize, psize, 1, fp);
+        int psize = dsize/hd->zsize;        // 出力する 1面の大きさ
+        for (i=0; i<hd->zsize && ok; i++) {
+            ok = fwrite(ptr+(size_t)i*psize, psize, 1, fp)==1;
             csize += psize;
             if (i%10==0) {
                 counter->StepIt();
@@ -1687,6 +1790,7 @@ int  jbxl::writeCmnHeadData(FILE* fp, CmnHead* hd, bool cnt)
 
     free(ptr);
     if (counter!=NULL) counter->PutFill();
+    if (!ok) return JBXL_FILE_WRITE_ERROR;
 
     return  csize;
 }

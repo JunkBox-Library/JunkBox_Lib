@@ -1167,7 +1167,7 @@ SHELL の中で重みを持たない（重みの合計が 0 の）頂点に，�
 @param  facet  SHELL の FACET のリスト
 @retval  0  正常．すべての頂点が重みを持つ．
 @retval  1  SHELL の中に重みを持つ頂点が無い．何もしない．
-@retval -1  作業領域を確保できない．エラーを表示する．facet の weight_value は一部だけ書き換えられている．
+@retval 負の値  エラー（jbxl::FillEmptyWeights() のエラー番号）．エラーを表示する．JBXL_MALLOC_ERROR の場合，facet の weight_value は一部だけ書き換えられている．
 */
 int  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
 {

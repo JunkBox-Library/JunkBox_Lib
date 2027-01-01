@@ -3960,12 +3960,12 @@ int  put_ringBuffer(ringBuffer* rb, unsigned char* pp, int sz)
 
     if (pp==NULL || sz<0) return JBXL_ARGS_ERROR;
     if (rb->buf==NULL) return JBXL_TOOLS_BUF_ERROR;
-    if (rb->datasz+sz>rb->bufsz) {
+    if (sz>rb->bufsz-rb->datasz) {          // datasz+sz は桁あふれすることがある
         rb->state = JBXL_ERROR;
         return JBXL_TOOLS_BUFSZ_ERROR;
     }
 
-    if (rb->epoint+sz<=rb->bufsz) {
+    if (sz<=rb->bufsz-rb->epoint) {
         memcpy(&(rb->buf[rb->epoint]), pp, sz);
         rb->epoint = rb->epoint + sz;
         if (rb->epoint==rb->bufsz) rb->epoint = 0;
@@ -3973,7 +3973,7 @@ int  put_ringBuffer(ringBuffer* rb, unsigned char* pp, int sz)
     else {
         memcpy(&(rb->buf[rb->epoint]), pp, rb->bufsz-rb->epoint);
         memcpy(rb->buf, &(pp[rb->bufsz-rb->epoint]), sz-(rb->bufsz-rb->epoint));
-        rb->epoint = rb->epoint + sz - rb->bufsz; 
+        rb->epoint = sz - (rb->bufsz - rb->epoint);
     }
 
     rb->datasz += sz;
@@ -4002,11 +4002,11 @@ unsigned char*  get_ringBuffer(ringBuffer* rb, int sz)
     if (rb->buf==NULL) return NULL;
     if (sz<0 || sz>rb->datasz) return NULL;
 
-    pp = (unsigned char*)malloc(sz+1);
+    pp = (unsigned char*)malloc((size_t)sz+1);
     if (pp==NULL)  return NULL;
-    memset(pp, 0, sz+1);
+    memset(pp, 0, (size_t)sz+1);
 
-    if (rb->spoint+sz<=rb->bufsz) {
+    if (sz<=rb->bufsz-rb->spoint) {
         memcpy(pp, &(rb->buf[rb->spoint]), sz);
         rb->spoint = rb->spoint + sz;
         if (rb->spoint==rb->bufsz) rb->spoint = 0;
@@ -4014,7 +4014,7 @@ unsigned char*  get_ringBuffer(ringBuffer* rb, int sz)
     else {
         memcpy(pp, &(rb->buf[rb->spoint]), rb->bufsz-rb->spoint);
         memcpy(&(pp[rb->bufsz-rb->spoint]), rb->buf, sz-(rb->bufsz-rb->spoint));
-        rb->spoint = rb->spoint + sz - rb->bufsz; 
+        rb->spoint = sz - (rb->bufsz - rb->spoint);
     }
 
     rb->datasz -= sz;
@@ -4025,27 +4025,28 @@ unsigned char*  get_ringBuffer(ringBuffer* rb, int sz)
 /**
 int  seek_ringBuffer(ringBuffer* rb, int sz)
 
-リングバッファ rb の読み取り開始ポインタ spoint を sz 移動させる．@n
+リングバッファ rb の読み取り開始ポインタ spoint を sz 移動させる．有効なデータの長さ datasz は sz だけ減る（戻した場合は増える）．
 
 @param    rb   リングバッファへのポインタ
-@param    sz   開始ポインタを移動させる量．負数（バック）も可．
+@param    sz   開始ポインタを移動させる量．負数（バック）も可．範囲は datasz-bufsz ～ datasz
 
 @return   TRUE  : 移動に成功．
-@return   FALSE : 移動に失敗．
+@return   FALSE : 移動に失敗（範囲外の移動を含む）．rb は変化しない．
 
-@bug バッファ長を超える移動はできない．移動させた先にデータが存在しているかは保障されない．
+@attention
+戻した場合に，その範囲に以前のデータが残っているかどうかは検査しない．読み出した分だけを，次のデータを格納する前に戻すこと．
 */
 int  seek_ringBuffer(ringBuffer* rb, int sz)
 {
     if (rb==NULL) return FALSE;
     if (rb->buf==NULL) return FALSE;
-    if (sz>rb->datasz) return FALSE;
+    if (sz>rb->datasz || sz<rb->datasz-rb->bufsz) return FALSE;     // 戻せるのは空いている部分まで
 
-    if  (rb->spoint+sz>=rb->bufsz) {
-        rb->spoint = rb->spoint + sz - rb->bufsz;
+    if  (sz>=rb->bufsz-rb->spoint) {        // spoint+sz は桁あふれすることがある
+        rb->spoint = sz - (rb->bufsz - rb->spoint);
     }
     else if (rb->spoint+sz<0) {
-        rb->spoint = rb->bufsz + rb->spoint + sz;
+        rb->spoint = rb->bufsz + (rb->spoint + sz);        // 負数を先に計算する（桁あふれしない）
     }
     else  {
         rb->spoint = rb->spoint + sz;
@@ -4062,23 +4063,19 @@ unsigned char*  ref_ringBuffer(ringBuffer* rb, int pos)
 リングバッファ rb の spoint + pos の位置にあるデータへの参照．@n
 
 @param  rb   リングバッファへのポインタ
-@param  pos  参照するデータの spoint からの位置．
+@param  pos  参照するデータの spoint からの位置．0 から数える．
 
-@retval 参照データへのポインタ．
+@return 参照データへのポインタ．pos が負の場合と，datasz 以上の場合（データが無い位置）は NULL．
 */
 unsigned char*  ref_ringBuffer(ringBuffer* rb, int pos)
 {
-    unsigned char* pp;
-
     if (rb==NULL) return NULL;
     if (rb->buf==NULL) return NULL;
-    if (pos>rb->datasz) return NULL;
+    if (pos<0 || pos>=rb->datasz) return NULL;
 
-    int sz = rb->spoint + pos;
-    pp = rb->buf + sz;
-    if (sz >= rb->bufsz) pp -= rb->bufsz;
-
-    return pp;
+    int rest = rb->bufsz - rb->spoint;          // spoint からバッファの終わりまで．spoint+pos は桁あふれすることがある
+    if (pos<rest) return rb->buf + rb->spoint + pos;
+    return rb->buf + (pos - rest);
 }    
 
 

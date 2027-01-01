@@ -680,8 +680,10 @@ TCP経由でメッセージを受信する．
 @retval  JBXL_NET_RECV_TIMEOUT  タイムアウト．
 @retval  JBXL_MALLOC_ERROR      メモリの確保または連結に失敗した．mesg は解放される．
 
-@bug 受信データが必ず LFで終わることが保障されている場合にしか使用できない．
-     つまり汎用的には「使えない」
+@attention
+LF で終わるデータを受信するまで戻らない．LF で終わらないデータの場合は，続きを tm 秒待ち，タイムアウトか切断になると，
+それまでに受信したデータは捨てられる（mesg は解放される）．1回の受信の途中に LF があっても，最後が LF でなければ続きを待つ．
+受信する長さの上限は無い．相手が必ず LF で終わるデータを送る場合だけに使用し，それ以外では tcp_recv_mstream_Buffer() を使うこと．
 */
 int  tcp_recv_lines_Buffer(int sock, Buffer* mesg, int tm)
 {

@@ -13,6 +13,10 @@ Shapefile を指定した場合は，ポリゴンの輪郭を地図画像に重�
 #include "chbmap_svr.h"
 #include "shape_file.h"
 
+#include <ctype.h>
+#include <limits.h>
+#include <math.h>
+
 
 int     Vofd            = 0;
 int     Wofd            = 0;
@@ -29,6 +33,31 @@ tList*  Allow_IPaddr    = NULL;
 char*   Hosts_Allow_File = "/usr/local/etc/chb_svr/hosts.allow";
 
 
+
+
+/// 要求の中の数値を読む．数値でない，後ろに余分な文字がある，有限の値でない場合は FALSE
+static int  get_request_value(Buffer buf, double* value)
+{
+    char* str = (char*)buf.buf;
+    char* end = NULL;
+    if (str==NULL) return FALSE;
+
+    *value = strtod(str, &end);
+    if (end==str || !isfinite(*value)) return FALSE;
+    while (isspace((unsigned char)*end)) end++;         // 行末の改行など
+    return *end=='\0';
+}
+
+
+/// 要求の中の整数を読む．小数点以下は切り捨てる．int で表現できない場合も FALSE
+static int  get_request_int(Buffer buf, int* value)
+{
+    double val;
+    if (!get_request_value(buf, &val)) return FALSE;
+    if (val>=(double)INT_MAX+1.0 || val<=(double)INT_MIN-1.0) return FALSE;
+    *value = (int)val;
+    return TRUE;
+}
 
 
 int main(int argc, char** argv)
@@ -132,6 +161,12 @@ int main(int argc, char** argv)
         data_type = 2;
         MSGraph* mp = (MSGraph*)((*ptr_ifd)->ex_value);
         BSGraph* vp = (BSGraph*)malloc(sizeof(BSGraph));
+        if (mp==NULL || mp->gp==NULL || mp->depth!=24 || vp==NULL) {        // 24: 3成分の合計
+            print_message("ERROR: no image data, or not supported TIFF format.\n");
+            freeNull(vp);
+            free_TIFF_ifd_dem(ptr_ifd);
+            exit(1);
+        }
         *vp = make_BSGraph(mp->xs, mp->ys, 3);
         
         if (vp->gp!=NULL) {
@@ -248,22 +283,24 @@ int main(int argc, char** argv)
         Buffer* rcv = cawk_Buffer_dim(buf, ' ');
         if (rcv!=NULL && rcv->state>=3) {
             if (!strcasecmp("GET", rcv[0].buf)) {
-                double lon = atof(rcv[1].buf);
-                double lat = atof(rcv[2].buf);
+                double lon = 0.0, lat = 0.0;
+                int ok = get_request_value(rcv[1], &lon) && get_request_value(rcv[2], &lat);
 
                 int xsz = 256;
                 int ysz = 256;
                 int cnt = FALSE;
 
                 if (rcv->state>=5) {
-                   xsz = atoi(rcv[3].buf);
-                   ysz = atoi(rcv[4].buf);
+                   ok = ok && get_request_int(rcv[3], &xsz) && get_request_int(rcv[4], &ysz);
                 }
                 if (rcv->state>=6) {
-                   cnt = atoi(rcv[5].buf);
+                   ok = ok && get_request_int(rcv[5], &cnt);
                 }
 
-                JPEGImage jpg = get_terrain_texture(*ptr_ifd, lon, lat, xsz, ysz, cnt);
+                JPEGImage jpg;
+                memset(&jpg, 0, sizeof(JPEGImage));
+                jpg.state = -1;
+                if (ok) jpg = get_terrain_texture(*ptr_ifd, lon, lat, xsz, ysz, cnt);
                 if (jpg.state==0) {
                     unsigned char  msg[21];
                     unsigned char* buf = NULL;
@@ -274,6 +311,9 @@ int main(int argc, char** argv)
                         snprintf(msg, 20, "%x", len);
                         tcp_send_mesgln(Wofd, msg);
                         tcp_send(Wofd, buf, len);
+                    }
+                    else {
+                        tcp_send_mesgln(Wofd, "ERROR");
                     }
                     freeNull(buf);
                 }
@@ -290,7 +330,7 @@ int main(int argc, char** argv)
             tcp_send_mesgln(Wofd, "ERROR");
         }
 
-        free_Buffer(rcv);
+        del_Buffer_dim(&rcv);
 
 
         freeNull(ClIPaddr);
@@ -311,6 +351,17 @@ int main(int argc, char** argv)
 
 
 
+/**
+地図画像から，要求された範囲を切り出す．
+
+@param  ifd     地図画像の IFD
+@param  lon     経度
+@param  lat     緯度
+@param  xsz     幅（画素）．1 ～ 地図画像の幅-1
+@param  ysz     高さ（画素）．1 ～ 地図画像の高さ-1
+@param  center  TRUE なら，(lon, lat) を範囲の中心にする．それ以外は左上にする
+@return JPEG 画像データ．幅と高さは，要求より 1画素ずつ大きい．範囲が不正な場合と失敗した場合は state が 0 でない
+*/
 JPEGImage get_terrain_texture(TIFF_ifd* ifd, double lon, double lat, int xsz, int ysz, int center)
 {
     TIFF_ifd* ptr = NULL;
@@ -319,6 +370,7 @@ JPEGImage get_terrain_texture(TIFF_ifd* ifd, double lon, double lat, int xsz, in
 
     memset(&jpg, 0, sizeof(JPEGImage));
     jpg.state = -1;
+    if (mp==NULL || mp->gp==NULL) return jpg;
 
     ptr= find_tiff_ifd(ifd, TIFF_TAG_WIDTH);
     int width = get_tiff_uint_field(ptr, 0);
@@ -326,34 +378,40 @@ JPEGImage get_terrain_texture(TIFF_ifd* ifd, double lon, double lat, int xsz, in
     ptr = find_tiff_ifd(ifd, TIFF_TAG_HEIGHT);
     int height = get_tiff_uint_field(ptr, 0);
 
+    if (width>mp->xs || height>mp->ys) return jpg;      // 画像のデータと合わない
+
     ptr= find_tiff_ifd(ifd, TIFF_TAG_GEO_PXL_SCALE);
+    if (ptr==NULL) return jpg;
     double dlon = get_tiff_double_field(ptr, 0);
     double dlat = get_tiff_double_field(ptr, 1);
 
     ptr = find_tiff_ifd(ifd, TIFF_TAG_GEO_TIEPOINT);
+    if (ptr==NULL) return jpg;
     double mpxo = get_tiff_double_field(ptr, 0);
     double mpyo = get_tiff_double_field(ptr, 1);
     double lons = get_tiff_double_field(ptr, 3);
     double lats = get_tiff_double_field(ptr, 4);
 
-    int mpxs, mpys, mpxe, mpye;
+    int mpxs, mpys;
 
+    if (xsz<=0 || ysz<=0 || xsz>=width || ysz>=height) return jpg;
+
+    double px =  (lon - lons)/dlon + mpxo;
+    double py = -(lat - lats)/dlat + mpyo;
     if (center==TRUE) {
-        mpxs = (int)( (lon - lons)/dlon + mpxo - xsz/2);
-        mpys = (int)(-(lat - lats)/dlat + mpyo - ysz/2);
+        px = px - xsz/2;
+        py = py - ysz/2;
     }
-    else {
-        mpxs = (int)( (lon - lons)/dlon + mpxo);
-        mpys = (int)(-(lat - lats)/dlat + mpyo);
-    }   
-    mpxe = mpxs + xsz;
-    mpye = mpys + ysz;
+    if (!(px>-1.0 && px<width && py>-1.0 && py<height)) return jpg;     // int に変換できない値と NaN を除く
+    mpxs = (int)px;
+    mpys = (int)py;
 
-    if (mpxs>=0 && mpxe<width && mpys>=0 && mpye<height) {
-        int xs = mpxe - mpxs + 1;
-        int ys = mpye - mpys + 1;
+    if (mpxs>=0 && mpxs<width-xsz && mpys>=0 && mpys<height-ysz) {
+        int xs = xsz + 1;
+        int ys = ysz + 1;
         if (xs>0 && ys>0) {
             BSGraph vp = make_BSGraph(xs, ys, 3);
+            if (vp.gp==NULL) return jpg;
             int ps = xs*ys, ls = mp->xs*mp->ys;
             int i, j;
             for (j=0; j<ys; j++) {

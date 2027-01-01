@@ -86,6 +86,7 @@ CTHead の cthd.anydata[0]に画素間隔，cthd.anydata[1]に画像間隔が 1/
 CmnHead readUserSetData(FILE* fp, CmnHead* ch, bool cnt=false); ///< read_user_data() for C  // ユーザ指定(ch)のデータ形式でファイルを読み込む
 CmnHead readRasData(FILE* fp);                                  ///< read_ras_data()  for C  // SUN RASTER形式のファイルを読み込む 
 int     writeRasData(FILE* fp, CmnHead* ch, int obit=8);        ///< write_ras_data() for C
+int     checkWriteRasData(const CmnHead* hd, int obit=8, int* depth=NULL, int* ras_type=NULL);      ///< SUN RASTER で保存するデータの検査（内部用）
 
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -173,7 +174,7 @@ int        dicomHeader()            dicom_header()   for C
 </li>
 </ul>
 
-@bug Common 形式の画素深度が 24,32bitの場合のエンディアン処理が未実装
+16bit を超える画素は，ファイル上ではビッグエンディアンの符号無し整数で，上位 15bit が画素値になる（SUN RASTER の 24, 32bit は 3色の平均）．
 */
 template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* chd=NULL, bool cnt=false)
 {
@@ -441,20 +442,25 @@ template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, i
 
 
 /**
-<code>template &lt;typename T&gt;  int  writeGraphicFile(const char *fname, MSGraph&lt;T&gt; vp, int kind=0, int mlt=FALSE, int fnum=0, int tnum=0, bool cnt=false)</code>
+<code>template &lt;typename T&gt;  int  writeGraphicFile(const char *fname, MSGraph&lt;T&gt; vp, int kind=0, int mlt=FALSE, int fnum=0, int tnum=-1, bool cnt=false)</code>
 
 グラフィックデータvpをファイルとして書き出す．
 
 kind でファイルの種別を指定可能．ただし kind==0 の場合は
 <ul>
-<li>vp.zs<=1 なら CT_DATAとして保存される．</li>
-<li>vp.zs >1 なら CT_3DM として保存される．</li>
+<li>保存する面が 1つなら CT_DATAとして保存される．</li>
+<li>保存する面が 2つ以上なら CT_3DM として保存される．</li>
 </ul>
 
 サポートするデータ形式 @n
 @b CT_DATA, @b CT_3DM, @b MOON_DATA, @b RAS_DATA, @b JPEG_RGB_DATA, @b JPEG_MONO_DATA
 
 RZxy!=1.0 ならヘッダにその情報が埋め込まれる．@n
+@b MOON_DATA と @b RAS_DATA は，ファイルに面の数を書けないので，1つのファイルには 1面だけを保存できる．保存する面（fnum～tnum）が 2つ以上の場合，
+RAS_DATA は fnum の面だけを保存し，MOON_DATA（と USERSET_DATA）は JBXL_GRAPH_IVDARG_ERROR になる．@n
+vp.zs>1 の画像を MOON_DATA で保存する場合は，mlt を TRUE にして 1面ずつ別のファイルにするか，fnum と tnum に同じ値を指定して 1面だけを選ぶこと．@n
+@b JPEG_RGB_DATA では，成分ごとの全ての面を保存する範囲に含めること．@n
+T が 16bit を超える整数型の場合，画素はビッグエンディアンで保存する．@n
 fnum, tnum を指定するとグラフィックデータの一部を保存できる．
 
 @param  fname  保存する際のファイル名．
@@ -462,25 +468,44 @@ fnum, tnum を指定するとグラフィックデータの一部を保存でき
 @param  kind   データ形式 + 属性ビット
 @param  mlt    3Dデータとして保存しない
 @param  fnum   保存するデータの始まりの Z座標．デフォルトは 0
-@param  tnum   保存するデータの終わりの Z座標．デフォルトは vp.zs-1
+@param  tnum   保存するデータの終わりの Z座標．fnum より小さい場合は fnum とみなす．デフォルトは vp.zs-1 @n
+               （定義では -1 だが，関数の中で負数の場合は vp.zs-1 に置き換わる）
 @param  cnt    カウンタ（プログレスバー）を表示するか？
 
+@attention
+整数型以外（float など）と 64bit の型は，読み込みに対応していない．共通形式では画素の値をそのまま保存するが，readGraphicFile() では正しく読めない．
+MOON_DATA と RAS_DATA の場合は JBXL_GRAPH_IVDARG_ERROR になる．
+
 @retval 1以上  正常終了．
+@retval 0      JPEG 形式での正常終了．
+@retval JBXL_GRAPH_IVDARG_ERROR  引数不正．画像の大きさ，または保存する形式で扱えない型の場合を含む．
+@retval JBXL_GRAPH_NODATA_ERROR  vp.gp が NULL．
+@retval JBXL_FILE_WRITE_ERROR    書き込みエラー．
 @retval JBXL_GRAPH_OPFILE_ERROR  ファイルオープンエラー．
 @retval JBXL_GRAPH_MEMORY_ERROR  メモリエラー．
 @retval JBXL_GRAPH_WRFILE_ERROR  書き込みファイルサイズ不一致
 @retval JBXL_GRAPH_RDFILE_ERROR  書き込みファイルの再読み取り不可
 @retval JBXL_GRAPH_HEADER_ERROR  書き込みファイルのヘッダ異常
-@retval JBXL_GRAPH_CANCEL  キャンセル
+@retval JBXL_GRAPH_CANCEL        キャンセル
 */
-template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, int kind=0, int mlt=FALSE, int fnum=0, int tnum=0, bool cnt=false)
+template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, int kind=0, int mlt=FALSE, int fnum=0, int tnum=-1, bool cnt=false)
 {
     int     ret;
     CmnHead hd;
     CTHead* chd;
 
+    if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
+    if (vp.gp==NULL) return JBXL_GRAPH_NODATA_ERROR;
+    if (!isValidMSGraphSize(vp.xs, vp.ys, vp.zs, sizeof(T))) return JBXL_GRAPH_IVDARG_ERROR;
+
+    const int type = kind & 0x00ff;
+    if ((type==MOON_DATA || type==USERSET_DATA || type==RAS_DATA) &&
+        (!std::numeric_limits<T>::is_integer || sizeof(T)>4)) return JBXL_GRAPH_IVDARG_ERROR;     // 値を変換できない型
+
     if (fnum<0)            fnum = 0;
     else if (fnum>vp.zs-1) fnum = vp.zs - 1;
+    //
+    if (tnum<0)            tnum = vp.zs - 1;
     if (tnum<fnum)         tnum = fnum;
     else if (tnum>vp.zs-1) tnum = vp.zs - 1;
 
@@ -495,21 +520,37 @@ template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, i
     }
 
     //
+    init_CmnHead(&hd);
     hd.xsize = vp.xs;
     hd.ysize = vp.ys;
     hd.zsize = tnum - fnum + 1; //vp.zs;
     hd.depth = sizeof(T)*8;
-    hd.grptr = (uByte*)(vp.gp + vp.xs*vp.ys*fnum);
+    hd.lsize = cmn_image_data_size(&hd);
+    if (hd.lsize==0) return JBXL_GRAPH_IVDARG_ERROR;        // lsize で表現できない大きさ
+
+    uByte* data = (uByte*)(vp.gp + (size_t)vp.xs*vp.ys*fnum);       // 保存する範囲の先頭
+    uByte* work = NULL;
+    size_t psize = (size_t)vp.xs*vp.ys*sizeof(T);           // 1スライスの大きさ
+    if (sizeof(T)>2 && std::numeric_limits<T>::is_integer && is_little_endian()) {
+        work = (uByte*)malloc(psize*hd.zsize);
+        if (work==NULL) return JBXL_GRAPH_MEMORY_ERROR;
+        memcpy(work, data, psize*hd.zsize);
+        _setBigEndianPixels<T>(work, (size_t)vp.xs*vp.ys*hd.zsize);
+        data = work;
+    }
+    hd.grptr = data;
     if (kind==0) {
         hd.kind  = CT_3DM;
         if (hd.zsize==1) hd.kind = CT_DATA;
     }
     else hd.kind = kind;
 
-    hd.lsize = hd.zsize*hd.ysize*hd.zsize*2;
     hd.bsize = sizeof(CTHead);
     hd.buf   = (uByte*)malloc(hd.bsize);
-    if (hd.buf==NULL) return JBXL_GRAPH_OPFILE_ERROR;
+    if (hd.buf==NULL) {
+        if (work!=NULL) free(work);
+        return JBXL_GRAPH_MEMORY_ERROR;
+    }
     memset(hd.buf, 0, hd.bsize);
 
     chd           = (CTHead*)hd.buf;
@@ -534,6 +575,8 @@ template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, i
         hd.kind        |= HAS_BASE;
     }
 
+    if (type==RAS_DATA) hd.bsize = 0;       // buf は CT のヘッダなので，SUN RASTER のヘッダとして使わせない
+
     // 通常の保存
     if (!mlt) {
         ret = writeCmnHeadFile(fname, &hd, cnt);
@@ -555,16 +598,18 @@ template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, i
         int num = hd.zsize;
         int cnt = fnum;
         hd.zsize = 1;
+        hd.lsize = (unsigned int)psize;
 
         for (int i=0; i<num; i++) {
             snprintf(filename, LNAME-2, fname, cnt);
-            hd.grptr = (uByte*)(vp.gp + vp.xs*vp.ys*cnt);
+            hd.grptr = data + psize*i;
             ret = writeCmnHeadFile(filename, &hd, false);
             
             if (counter!=NULL && i%10==0) {
                 counter->StepIt();
                 if (counter->isCanceled()) {    // キャンセル
                     if (hd.buf!=NULL) free(hd.buf);
+                    if (work!=NULL) free(work);
                     return JBXL_GRAPH_CANCEL;
                 }
             }
@@ -575,6 +620,7 @@ template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, i
     }
 
     if (hd.buf!=NULL) free(hd.buf);
+    if (work!=NULL) free(work);
     
     return ret;
 }
@@ -583,22 +629,32 @@ template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, i
 /**
 <code>template &lt;typename T&gt;  int  writeRasFile(const char *fname, MSGraph&lt;T&gt; vp)</code>
 
-画像 vp を SUN ラスタ形式のファイル fname に書き出す．
+画像 vp を SUN ラスタ形式のファイル fname に書き出す．データの検査で見つかるエラーの場合は，ファイルを作らない（既にあるファイルも変わらない）．
 
 @param  fname  ファイル名
 @param  vp     書き出す画像
 @retval JBXL_NORMAL 成功
-@retval 負数        エラー．JBXL_GRAPH_IVDARG_ERROR（fname が NULL），JBXL_GRAPH_OPFILE_ERROR，JBXL_FILE_WRITE_ERROR など
+@retval 負数        エラー．JBXL_GRAPH_IVDARG_ERROR（fname が NULL，画素の型が保存できない），JBXL_GRAPH_NODATA_ERROR（画像が無い，大きさが不正），
+                    JBXL_GRAPH_OPFILE_ERROR，JBXL_FILE_WRITE_ERROR など
 */
 template <typename T>  int  writeRasFile(const char *fname, MSGraph<T> vp)
 {
     if (fname==NULL) return JBXL_GRAPH_IVDARG_ERROR;
 
-    FILE* fp = fopen(fname, "wb");
-    if (fp==NULL) return JBXL_GRAPH_OPFILE_ERROR;
-
     CmnHead hd = copyMSGraph2CmnHead(vp);
-    int ret = writeRasData(fp, &hd);
+    int ret = checkWriteRasData(&hd);       // ファイルを作る前に検査する
+    if (ret<0) {
+        free_CmnHead(&hd);
+        return ret;
+    }
+
+    FILE* fp = fopen(fname, "wb");
+    if (fp==NULL) {
+        free_CmnHead(&hd);
+        return JBXL_GRAPH_OPFILE_ERROR;
+    }
+
+    ret = writeRasData(fp, &hd);
     free_CmnHead(&hd);
 
     if (fclose(fp)!=0 && ret>0) ret = JBXL_FILE_WRITE_ERROR;

@@ -50,6 +50,7 @@ extern char*    ClIPaddrNum;
 
 // sig term
 void    sigterm_process(int signal);
+float*  make_altitude_data(FSGraph alt);
 FSGraph get_terrain_altitude(TIFF_ifd* ifd, double lngs, double lats, int xsize, int ysize);
 
 

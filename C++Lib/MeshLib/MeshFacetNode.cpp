@@ -641,12 +641,12 @@ int  jbxl::FillZeroNormals(const Vector<double>* vertex, Vector<double>* normal,
 @param  index       三角形のインデックス．要素数は num_index．NULL の場合は全て (0,0,1) で補う．
 @param  num_index   index の要素数（0 以上）
 @return 補った頂点の数．引数が不正な場合（normal が NULL，num_vertex が負，index が NULL でないのに vertex が NULL
-        又は num_index が負）は -1（何も変更しない）
+        又は num_index が負）は JBXL_ARGS_ERROR（何も変更しない）
 */
 int  jbxl::FillZeroNormals(const Vector<double>* vertex, Vector<double>* normal, int num_vertex, const int* index, int num_index)
 {
-    if (normal==NULL || num_vertex<0) return -1;
-    if (index!=NULL && (vertex==NULL || num_index<0)) return -1;
+    if (normal==NULL || num_vertex<0) return JBXL_ARGS_ERROR;
+    if (index!=NULL && (vertex==NULL || num_index<0)) return JBXL_ARGS_ERROR;
 
     int num = 0;
     for (int i=0; i<num_vertex; i++) {
@@ -797,7 +797,7 @@ static int  _find_empty_weight_sources(MeshFacetNode* facet, std::vector<EmptyWe
     for (MeshFacetNode* fp=facet; fp!=NULL; fp=fp->next) {
         if (fp->num_vertex>0 && fp->vertex_value==NULL) {
             PRINT_MESG("JBXL::FillEmptyWeights: ERROR: vertex data is lost.\n");
-            return -1;
+            return JBXL_NODATA;
         }
         for (int i=0; i<fp->num_vertex; i++) {
             long long total = 0;
@@ -815,7 +815,7 @@ static int  _find_empty_weight_sources(MeshFacetNode* facet, std::vector<EmptyWe
     // 格子の要素 (int) と補完した数 (int) が桁あふれしないこと (頂点の数が int の範囲を超える場合は作業できない)
     if (weighted.size()>(size_t)0x7fffffff || empty.size()>(size_t)0x7fffffff) {
         PRINT_MESG("JBXL::FillEmptyWeights: ERROR: too many vertexes.\n");
-        return -1;
+        return JBXL_ERROR;
     }
 
     // 座標が有限であること．全ての座標の絶対値の最大値で縮尺する (2 のべき乗)
@@ -826,7 +826,7 @@ static int  _find_empty_weight_sources(MeshFacetNode* facet, std::vector<EmptyWe
             const Vector<double>& v = pts[k].facet->vertex_value[pts[k].index];
             if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) {
                 PRINT_MESG("JBXL::FillEmptyWeights: ERROR: vertex coordinate is not finite.\n");
-                return -1;
+                return JBXL_ERROR;
             }
             amax = Max(amax, Max(fabs(v.x), Max(fabs(v.y), fabs(v.z))));
         }
@@ -921,7 +921,7 @@ static int  _find_empty_weight_sources(MeshFacetNode* facet, std::vector<EmptyWe
         if (best<0) {       // weighted が空でなければ，全セルを調べるので起きない
             PRINT_MESG("JBXL::FillEmptyWeights: ERROR: nearest weighted vertex is not found. this is coding miss!\n");
             sources.clear();
-            return -1;
+            return JBXL_ERROR;
         }
         EmptyWeightSource src = { empty[e].facet, empty[e].index, weighted[best].facet, weighted[best].index };
         sources.push_back(src);
@@ -941,7 +941,9 @@ FillEmptyWeights() の補完元の選択だけを行う．SHELL（facet のリ�
 @param[out] sources  補完先と補完元の頂点の組の格納先
 @retval  0  正常．補完する頂点が無い場合は sources は空．
 @retval  1  SHELL の中に重みを持つ頂点が無い．sources は空．
-@retval -1  作業領域を確保できない，頂点の数が int の範囲を超える，頂点の座標が有限でない，又は頂点の領域が無い．sources は空．
+@retval JBXL_MALLOC_ERROR  作業領域を確保できない．sources は空．
+@retval JBXL_NODATA        頂点の領域が無い．sources は空．
+@retval JBXL_ERROR         頂点の数が int の範囲を超える，又は頂点の座標が有限でない．sources は空．
 */
 int  jbxl::FindEmptyWeightSources(MeshFacetNode* facet, std::vector<EmptyWeightSource>& sources)
 {
@@ -952,7 +954,7 @@ int  jbxl::FindEmptyWeightSources(MeshFacetNode* facet, std::vector<EmptyWeightS
         sources.clear();
         PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
     }
-    return -1;
+    return JBXL_MALLOC_ERROR;
 }
 
 
@@ -964,7 +966,7 @@ FindEmptyWeightSources() の結果に従って，補完元の頂点の重みの�
 
 @param  sources  FindEmptyWeightSources() の結果
 @retval  0  正常
-@retval -1  確保に失敗した．エラーを表示する．重みは一部だけ書き換えられている．
+@retval JBXL_MALLOC_ERROR  確保に失敗した．エラーを表示する．重みは一部だけ書き換えられている．
 */
 int  jbxl::CopyEmptyWeights(const std::vector<EmptyWeightSource>& sources)
 {
@@ -976,14 +978,14 @@ int  jbxl::CopyEmptyWeights(const std::vector<EmptyWeightSource>& sources)
             ef->weight_value = newArray<ArrayParam<int> >(ef->num_vertex);
             if (ef->weight_value==NULL) {
                 PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
-                ret = -1;
+                ret = JBXL_MALLOC_ERROR;
                 break;
             }
         }
         ArrayParam<int>& src = sources[e].src_facet->weight_value[sources[e].src_index];
         if (!ef->weight_value[sources[e].dst_index].dup(src, true)) {
             PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
-            ret = -1;
+            ret = JBXL_MALLOC_ERROR;
             break;
         }
         filled++;
@@ -1008,12 +1010,12 @@ GLTFData::fillEmptyWeights() の処理を，DAE (ColladaXML) と共通に使え�
 
 @retval  0  正常．すべての頂点が重みを持つ．
 @retval  1  SHELL の中に重みを持つ頂点が無い．何もしない．
-@retval -1  作業領域を確保できない，頂点の数が int の範囲を超える，又は頂点の座標が有限でない．エラーを表示する．
-            確保の失敗の場合，facet の weight_value は一部だけ書き換えられている．
+@retval 負の値  FindEmptyWeightSources()，CopyEmptyWeights() のエラー番号．エラーを表示する．
+            JBXL_MALLOC_ERROR の場合，facet の weight_value は一部だけ書き換えられている．
 */
 int  jbxl::FillEmptyWeights(MeshFacetNode* facet)
 {
-    // 作業領域 (std::vector) の確保に失敗した場合は -1 を返す（Debug 版の std::vector はコンストラクタでも確保する）．
+    // 作業領域 (std::vector) の確保に失敗した場合は JBXL_MALLOC_ERROR を返す（Debug 版の std::vector はコンストラクタでも確保する）．
     try {
         std::vector<EmptyWeightSource> sources;
         int ret = FindEmptyWeightSources(facet, sources);
@@ -1023,6 +1025,6 @@ int  jbxl::FillEmptyWeights(MeshFacetNode* facet)
     catch (const std::bad_alloc&) {
         PRINT_MESG("JBXL::FillEmptyWeights: ERROR: no more memory.\n");
     }
-    return -1;
+    return JBXL_MALLOC_ERROR;
 }
 

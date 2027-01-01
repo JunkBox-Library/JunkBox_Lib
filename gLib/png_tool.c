@@ -152,10 +152,28 @@ PNGデータをチャンネル分解して，WSGraphに格納する．
 
 @param  png  PNG 画像データ．変更しない
 @return 成分ごとに z方向の面に分けた画像 (zs = png.col)．要 free_WSGraph()．失敗した場合は gp が NULL で，state にエラー番号が入る
+@n      state の値: JBXL_GRAPH_IVDCOLOR_ERROR（png.col が 1～4 でない），JBXL_GRAPH_NODATA_ERROR（png.gp が NULL），
+@n      JBXL_GRAPH_IVDARG_ERROR（xs, ys が 0以下，又は画素の総数が int を超える），JBXL_GRAPH_MEMORY_ERROR（メモリ不足）
 */
 WSGraph  PNGImage2WSGraph(PNGImage png)
 {
-    WSGraph vp = make_WSGraph(png.xs, png.ys, png.col);
+    WSGraph vp;
+    memset(&vp, 0, sizeof(WSGraph));
+
+    if (png.col<1 || png.col>4) {
+        vp.state = JBXL_GRAPH_IVDCOLOR_ERROR;
+        return vp;
+    }
+    if (png.gp==NULL) {
+        vp.state = JBXL_GRAPH_NODATA_ERROR;
+        return vp;
+    }
+    if (png.xs<=0 || png.ys<=0 || png.xs>INT_MAX/png.col/png.ys) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+
+    vp = make_WSGraph(png.xs, png.ys, png.col);
     if (vp.state!=JBXL_NORMAL || vp.gp==NULL) return vp;
 
     int i, j, k;
@@ -182,10 +200,28 @@ PNGデータをチャンネル分解して，BSGraphに格納する．
 
 @param  png  PNG 画像データ．変更しない
 @return 成分ごとに z方向の面に分けた画像 (zs = png.col)．要 free_BSGraph()．失敗した場合は gp が NULL で，state にエラー番号が入る
+@n      state の値: JBXL_GRAPH_IVDCOLOR_ERROR（png.col が 1～4 でない），JBXL_GRAPH_NODATA_ERROR（png.gp が NULL），
+@n      JBXL_GRAPH_IVDARG_ERROR（xs, ys が 0以下，又は画素の総数が int を超える），JBXL_GRAPH_MEMORY_ERROR（メモリ不足）
 */
 BSGraph  PNGImage2BSGraph(PNGImage png)
 {
-    BSGraph vp = make_BSGraph(png.xs, png.ys, png.col);
+    BSGraph vp;
+    memset(&vp, 0, sizeof(BSGraph));
+
+    if (png.col<1 || png.col>4) {
+        vp.state = JBXL_GRAPH_IVDCOLOR_ERROR;
+        return vp;
+    }
+    if (png.gp==NULL) {
+        vp.state = JBXL_GRAPH_NODATA_ERROR;
+        return vp;
+    }
+    if (png.xs<=0 || png.ys<=0 || png.xs>INT_MAX/png.col/png.ys) {
+        vp.state = JBXL_GRAPH_IVDARG_ERROR;
+        return vp;
+    }
+
+    vp = make_BSGraph(png.xs, png.ys, png.col);
     if (vp.state!=JBXL_NORMAL || vp.gp==NULL) return vp;
 
     int i, j, k;

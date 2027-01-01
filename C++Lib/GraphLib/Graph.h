@@ -95,9 +95,8 @@ template <typename T> void        delete_noise_MSGraph(MSGraph<T> vp, int size, 
 
 @retval  Vector.x  外周
 @retval  Vector.y  面積
-@retval  Vector.z  分散度
-
-@bug 縁にかかる画像にかんしては正確に外周を計算できない．=> 縁をvp.zeroで埋めること．
+@retval  Vector.z  分散度．オブジェクトが無い場合は -1.0
+@retval  x, y, z が全て -1.0  画像が無い，または作業領域を確保できない．
 */
 template <typename T>  Vector<double>  dgree_circle_MSGraph(MSGraph<T> vp)
 {
@@ -105,21 +104,14 @@ template <typename T>  Vector<double>  dgree_circle_MSGraph(MSGraph<T> vp)
     double fac = 1.113757;
 //  double fac = 1.182;
 
-/*
-    MSGraph<T> pp;
-    pp.set(vp.xs+2, vp.ys+2, 1);
-    for (int j=0; j<vp.ys; j++) {
-        for (int i=0; i<vp.xs; i++) {
-            pp.gp[(j+1)*pp.xs+i+1] = vp.gp[j*vp.xs+i];
-        }
-    }
-*/
     vt.z  = -1.0;
     vt.x  = count_around_MSGraph(vp);
+    if (vt.x<0.0) {
+        vt.y = -1.0;
+        return vt;
+    }
     vt.y  = count_area_MSGraph(vp);
     if (vt.y!=0) vt.z = (vt.x*vt.x)/(4.*PI*vt.y)/fac;
-
-    //pp.free();
 
     return vt;
 }
@@ -173,6 +165,10 @@ template <typename T>  Vector<double>  object_feature_MSGraph(MSGraph<T> vp, int
     }
 
     vt = dgree_circle_MSGraph<T>(pp);
+    if (vt.x<0.0) {
+        pp.free();
+        return err;
+    }
 
     for (int j=0; j<pp.ys && ok; j++) {
         ny = pp.xs*j;
@@ -199,10 +195,10 @@ template <typename T>  Vector<double>  object_feature_MSGraph(MSGraph<T> vp, int
 穴空きのオブジェクトも計算可能．独自アルゴリズム(C) 2002 
 
 面積が 4以下では不正確になる．@n
-縁にかかる画像に関しては正確に計算できない．=> 縁をvp.zeroで埋めること．
+画像の外は vp.zero とみなすので，画像の縁に接するオブジェクトも計算できる．
 
 @param  vp  対象の画像．変更しない
-@return 周囲長
+@return 周囲長．画像が無い場合と作業領域を確保できない場合は -1.0
 */
 template <typename T>  double  count_around_MSGraph(MSGraph<T> vp)
 {
@@ -210,9 +206,21 @@ template <typename T>  double  count_around_MSGraph(MSGraph<T> vp)
     bool    sflg;
     double  cnt;
     const double qs = 0.70710678118654752440084436210;  // sqrt(2.)/2.
-    MSGraph<T> xp;
+    MSGraph<T> xp, pp;
 
-    xp = zoom_MSGraph(vp, 2, OFF);
+    if (vp.gp==NULL || vp.xs<=0 || vp.ys<=0 || vp.xs>INT_MAX-2 || vp.ys>INT_MAX-2) return -1.0;
+
+    // 縁に接するオブジェクトのために，周りに 1画素の余白を付ける
+    pp.set(vp.xs+2, vp.ys+2, 1, vp.zero);
+    if (pp.isNull()) return -1.0;
+    for (j=0; j<vp.ys; j++) {
+        for (i=0; i<vp.xs; i++) {
+            pp.gp[(j+1)*pp.xs+i+1] = vp.gp[j*vp.xs+i];
+        }
+    }
+
+    xp = zoom_MSGraph(pp, 2, OFF);
+    pp.free();
     if (xp.isNull()) return -1.0;
 
     cnt = 0.0;

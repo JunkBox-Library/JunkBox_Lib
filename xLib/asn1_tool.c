@@ -133,7 +133,8 @@ Buffer  int2bin_DER(long int n)
 @param  n  変換する整数値
 @return DERのバナリ形式．
 
-@bug この関数では, long int型の範囲の数値しか扱えない．
+@note
+扱える値は long int 型の範囲だけである（Windows では 32bit）．鍵などの大きな整数は，OpenSSL の関数などで DER に変換する．
 */
 Buffer  int2bin_DER(long int n)
 {

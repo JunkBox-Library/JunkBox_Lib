@@ -506,7 +506,7 @@ int  write_ras_file_obit(const char* fn, CmnHead* hd, int obit)
     if (hd->grptr==NULL) return JBXL_GRAPH_NODATA_ERROR;
     if (!cmn_pixel_count(hd->xsize, hd->ysize, 1, &count)) return JBXL_GRAPH_IVDARG_ERROR;
 
-    obit = Xabs(obit);
+    obit = (obit==8 || obit==-8) ? 8 : 24;       // INT_MIN の符号は変えられないので，絶対値は使わない
     int convert = hd->depth==16 && (hd->kind&0x00ff)!=RAS_DATA;     // CT -> RAS
     if (convert) depth = obit==8 ? 8 : 24;
     else {

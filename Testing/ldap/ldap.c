@@ -10,6 +10,9 @@
 <li>JBXL_LDAP_BASE    検索のベース</li>
 <li>JBXL_LDAP_USER    照合する利用者の ID</li>
 </ul>
+
+@attention
+SSL を使用しないので，パスワードは暗号化されずに送信される．試験専用のサーバと利用者だけに使用し，実用の認証情報は使用しないこと．
 */
 
 #include "common.h"

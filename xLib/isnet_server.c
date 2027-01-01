@@ -22,6 +22,10 @@ int  Use_isNet_Ldap     = FALSE;
 int  Use_isNet_Crypt    = FALSE;
 
 
+#define  ISNET_SPKI_RECV_MAX    8192        ///< KEYEX SPKI で受信する 1行の長さの上限（バイト）．行末の LF（CR LF）を含む
+#define  ISNET_SPKI_RECV_TIME   20          ///< KEYEX SPKI の受信の開始から完了までの制限時間（秒）
+
+
 #ifdef ENABLE_LDAP
 JBXL_LDAP_Host* LdapHost = NULL;
 JBXL_LDAP_Dn*   LdapBind = NULL;
@@ -340,6 +344,139 @@ int  command_BYE(Buffer operand, Buffer comment, int sock)
 
 
 /**
+static long long  _isnet_msec(void)
+
+単調時計の現在値（ミリ秒）．時刻の変更の影響を受けない．取得できない場合は -1 を返す．
+*/
+static long long  _isnet_msec(void)
+{
+#ifdef WIN32
+    return (long long)GetTickCount64();
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)!=0) return -1;
+    return (long long)ts.tv_sec*1000 + ts.tv_nsec/1000000;
+#endif
+}
+
+
+/**
+static int  _isnet_wait_recv(int sock, int msec)
+
+最大 msec ミリ秒，受信できるようになるまで待つ．
+
+@retval 1  受信できる（切断とエラーを含む．recv() で分かる）
+@retval 0  時間切れ，またはシグナルによる中断．呼び出し側で残り時間を計算し直すこと
+@retval JBXL_NET_RECV_ERROR  エラー（無効なソケットを含む）
+*/
+static int  _isnet_wait_recv(int sock, int msec)
+{
+    struct pollfd fds[1];
+
+    memset(fds, 0, sizeof(fds));
+    fds[0].events = POLLIN;
+#ifdef WIN32
+    fds[0].fd = (SOCKET)sock;
+    int nd = WSAPoll(fds, 1, msec);
+#else
+    fds[0].fd = sock;
+    int nd = poll(fds, 1, msec);
+    if (nd<0 && errno==EINTR) return 0;
+#endif
+    if (nd==0) return 0;
+    if (nd<0 || !(fds[0].revents & (POLLIN | POLLHUP | POLLERR))) return JBXL_NET_RECV_ERROR;
+    return 1;
+}
+
+
+/**
+static int  _isnet_recv_spki_line(int sock, Buffer* line)
+
+KEYEX SPKI で，クライアントの SPKI の 1行（LF まで）を受信する．認証の前に使うので，受信する長さと時間を制限する．
+sock から同時に読み込む処理が他に無いこと（受信できると分かってから読むまでの間に，データが減らないこと）．
+
+領域は最初に ISNET_SPKI_RECV_MAX バイトだけ確保し，その後は増やさない．制限時間は受信の開始から完了までの全体に適用し，
+少しずつ受信しても延長しない．
+待機の後と受信の後にも時計を確認し，期限（ちょうどの場合を含む）に達していれば，LF を受信していても失敗とする．LF より後ろのデータは，ソケットに残す（読み捨てない）．
+
+@param      sock  クライアントへのソケット
+@param[out] line  受信した 1行（行末の LF，CR LF を含む）．要 free_Buffer()．失敗した場合は buf==NULL
+
+@retval 1以上  受信した長さ
+@retval 0      LF を受信する前に，相手が接続を閉じた
+@retval JBXL_NET_RECV_ERROR    受信エラー
+@retval JBXL_NET_RECV_TIMEOUT  ISNET_SPKI_RECV_TIME 秒以内に LF を受信できなかった
+@retval JBXL_NET_BUFSZ_ERROR   LF を含む長さが ISNET_SPKI_RECV_MAX バイトを超えた
+@retval JBXL_MALLOC_ERROR      メモリの確保に失敗した
+*/
+static int  _isnet_recv_spki_line(int sock, Buffer* line)
+{
+    int  ret  = JBXL_NET_BUFSZ_ERROR;
+    int  size = 0;
+#ifdef WIN32
+    const int nowait = 0;
+#else
+    const int nowait = MSG_DONTWAIT;    // poll() の後にデータが破棄されていても，recv() で待ち続けない
+#endif
+
+    *line = make_Buffer(ISNET_SPKI_RECV_MAX);           // 実際には終端の \0 のために 1バイト多く確保される
+    if (line->buf==NULL) return JBXL_MALLOC_ERROR;
+
+    long long now = _isnet_msec();
+    const long long deadline = now + ISNET_SPKI_RECV_TIME*1000LL;
+
+    while (size<ISNET_SPKI_RECV_MAX) {
+        if (now<0) {
+            ret = JBXL_NET_RECV_ERROR;
+            break;
+        }
+        if (now>=deadline) {
+            ret = JBXL_NET_RECV_TIMEOUT;
+            break;
+        }
+        int cc = _isnet_wait_recv(sock, (int)(deadline - now));
+        now = _isnet_msec();
+        if (cc==0) continue;                            // 期限の判定に戻る
+        if (cc<0) {
+            ret = cc;
+            break;
+        }
+        if (now<0 || now>=deadline) continue;           // 待機から戻るのが遅れた．受信には進まない
+
+        // 残りの大きさまでを取り出さずに調べ，LF があればその位置までだけを取り出す
+        char* ptr = (char*)line->buf + size;
+        cc = (int)recv(sock, ptr, ISNET_SPKI_RECV_MAX - size, MSG_PEEK | nowait);
+        now = _isnet_msec();
+        if (cc>0) {
+            if (now<0 || now>=deadline) continue;
+            char* lf = (char*)memchr(ptr, CHAR_LF, (size_t)cc);
+            if (lf!=NULL) cc = (int)(lf - ptr) + 1;
+            cc = (int)recv(sock, ptr, cc, nowait);
+            now = _isnet_msec();
+        }
+        if (cc<=0) {
+#ifndef WIN32
+            if (cc<0 && (errno==EINTR || errno==EAGAIN || errno==EWOULDBLOCK)) continue;
+#endif
+            ret = (cc==0) ? 0 : JBXL_NET_RECV_ERROR;
+            break;
+        }
+        if (now<0 || now>=deadline) continue;           // 受信が終わった時点で期限に達していれば，成功にしない
+
+        size += cc;
+        if (line->buf[size-1]==CHAR_LF) {
+            line->buf[size] = '\0';
+            line->vldsz = size;
+            return size;
+        }
+    }
+
+    free_Buffer(line);
+    return ret;
+}
+
+
+/**
 int  command_KEYEX(Buffer operand, Buffer comment, int sock)
 
 KEYEXコマンドを処理する．サーバ側処理．
@@ -368,9 +505,15 @@ KEYEXコマンドを処理する．サーバ側処理．
 @retval 正の値   エラー番号（ERR の返答を試みる．ERR の送信に失敗してもエラー番号を返す）
 @retval JBXL_NET_SEND_ERROR  SPKI の OK を送れなかった（負の値．共有鍵は切り替えていない）．
                              クライアントと状態が食い違っている可能性があるので，呼び出し側は接続を終了すること．
+@retval その他の負の値       クライアントの SPKI を受信できなかった．JBXL_NET_RECV_ERROR（受信エラー，切断），JBXL_NET_RECV_TIMEOUT
+                             （時間切れ），JBXL_NET_BUFSZ_ERROR（長すぎる），JBXL_MALLOC_ERROR．呼び出し側は接続を終了すること．
 
 @par エラー番号
 160 - 169
+
+@par SPKI の受信の制限
+認証の前なので，受信する SPKI の 1行は LF（CR LF）を含めて 8192バイトまで，受信の開始から完了までの全体を 20秒までに制限する．
+受信できなかった場合は返答を送らず，ソケットの送受信を shutdown() で止めてから負の値を返す（ソケットは閉じない．共有鍵は変えない）．
 
 共有鍵を生成できなかった場合（163）は，それまでの共有鍵をそのまま使う（暗号化の状態は変わらない）．@n
 SPKI の OK は元の共有鍵で暗号化して返し，最後まで送れた場合だけ新しい共有鍵に切り替える．
@@ -428,9 +571,13 @@ int  command_KEYEX(Buffer operand, Buffer comment, int sock)
         Buffer dkey;
 
         tcp_send_crypt_mesg(sock, (char*)"OK\r\n", CRYPT_SharedKey, CRYPT_Type);
-        // SPKI は1行（LF まで）．暗号化すると LBUF を超えることがあるので，LF まで読む
-        buf = make_Buffer(LBUF);
-        if (buf.buf!=NULL && tcp_recv_lines_Buffer(sock, &buf, 20)<=0) free_Buffer(&buf);
+        // SPKI は1行（LF まで）．認証の前なので，長さと全体の時間を制限して受信する
+        int cc = _isnet_recv_spki_line(sock, &buf);
+        if (cc<=0) {
+            DEBUG_MODE PRINT_MESG("KEYEX: cannot receive SPKI (%d).\n", cc);
+            shutdown(sock, 2);                          // 送受信を止める（SHUT_RDWR，SD_BOTH）．以後の受信は切断になる
+            return cc==0 ? JBXL_NET_RECV_ERROR : cc;    // 接続を終了すべきエラー（エラー番号とは区別する）
+        }
         dkey = get_plain_sBuffer(buf, CRYPT_SharedKey, CRYPT_Type);
         free_Buffer(&buf);
         chomp_Buffer(&dkey);

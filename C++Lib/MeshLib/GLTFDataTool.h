@@ -346,7 +346,7 @@ public:
     bool    hasDataError(void) { return data_error;}     ///< 出力を中止するエラーが発生したか
     bool    checkSkinJoints(SkinJointData* skin_joint);
     bool    checkShellSize(MeshFacetNode* facet, int* shell_indexes, int* shell_vertexes);
-    int     fillEmptyWeights(MeshFacetNode* facet);     ///< 0: 正常，1: SHELL に重みを持つ頂点が無い，-1: エラー
+    int     fillEmptyWeights(MeshFacetNode* facet);     ///< 0: 正常，1: SHELL に重みを持つ頂点が無い，負数: エラー
 
     void    addScenes(void);   ///< 最初の SHELL の場合だけ，シーンの名前と Root ノードを設定する
     void    addRootNode(AffineTrans<double>* affine);   ///< Root ノードを追加する．affine は平行移動だけを使い，変更しない．NULL の場合は行列を出力しない
