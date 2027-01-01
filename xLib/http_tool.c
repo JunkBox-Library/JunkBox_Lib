@@ -13,6 +13,8 @@ opensslライブラリが無くても使用できるように https_tool とは�
 
 
 #include <limits.h>
+#include <errno.h>
+#include <time.h>
 
 #include "http_tool.h"
 #include "http_file_internal.h"
@@ -64,9 +66,13 @@ int  send_http_header(int sofd, tList* pp, int mode)
     if (pp==NULL) return JBXL_ARGS_ERROR;
 
     buf = restore_protocol_header(pp, (char*)": ", mode, &hs);
+    if (buf.buf==NULL) return JBXL_MALLOC_ERROR;
     if (buf.vldsz>0) {
         sz  = tcp_send_Buffer(sofd, &buf);
-        if (mode==ON) sz = sz - hs;
+        if (sz>=0) {
+            if (sz<hs) sz = JBXL_NET_SEND_ERROR;        // ヘッダの途中までしか送信できなかった
+            else if (mode==ON) sz = sz - hs;
+        }
     }
 
     free_Buffer(&buf);
@@ -344,6 +350,20 @@ int  find_http_header_end(const unsigned char* data, int len)
 }
 
 
+/*
+受信したデータを呼出し側の fp に全て書き込む．fp が NULL なら何もしない．fflush() と fclose() は呼出し側で行う．
+
+@retval 0                      成功
+@retval JBXL_FILE_WRITE_ERROR  失敗．一部だけ書き込まれている場合もある
+*/
+int  write_http_file(const unsigned char* data, int size, FILE* fp)
+{
+    if (fp==NULL || size<=0) return 0;
+    if (fwrite(data, 1, (size_t)size, fp)!=(size_t)size) return JBXL_FILE_WRITE_ERROR;
+    return 0;
+}
+
+
 /**
 int  read_http_header(int sock, void* context, http_chunk_reader reader, tList** pl, int* len, int tm, FILE* fp, int* state, int recv_error)
 
@@ -365,7 +385,7 @@ int  read_http_header(int sock, void* context, http_chunk_reader reader, tList**
     int  decided = FALSE;
     int  connect = TRUE;
 
-    if (sock<=0 || reader==NULL) return JBXL_ARGS_ERROR;
+    if (sock<0 || reader==NULL) return JBXL_ARGS_ERROR;
     if (pl==NULL || len==NULL)   return JBXL_ARGS_ERROR;
     *len = HTTP_HEADER_UNKNOWN_LEN;
     *pl  = NULL;
@@ -384,7 +404,11 @@ int  read_http_header(int sock, void* context, http_chunk_reader reader, tList**
             connect = FALSE;
             break;
         }
-        if (fp!=NULL) fwrite(mbuf.buf, cc, 1, fp);
+        if (write_http_file(mbuf.buf, cc, fp)<0) {
+            cc = JBXL_FILE_WRITE_ERROR;
+            connect = FALSE;
+            break;
+        }
         if (cat_Buffer(&mbuf, &hbuf)<0) {
             cc = JBXL_MALLOC_ERROR;
             connect = FALSE;
@@ -418,11 +442,11 @@ int  read_http_header(int sock, void* context, http_chunk_reader reader, tList**
     }
     free_Buffer(&mbuf);
 
-    // ヘッダが長すぎる．受信データは解析せずに（get_protocol_header_list() を呼ばずに）捨てる
-    if (cc==JBXL_NET_BUFSZ_ERROR) {
+    // ヘッダが長すぎる，又は fp に書き込めない．受信データは解析せずに（get_protocol_header_list() を呼ばずに）捨てる
+    if (cc==JBXL_NET_BUFSZ_ERROR || cc==JBXL_FILE_WRITE_ERROR) {
         free_Buffer(&hbuf);
         if (state!=NULL) *state = FALSE;
-        return JBXL_NET_BUFSZ_ERROR;
+        return cc;
     }
 
     if (!decided && hbuf.vldsz>0) com = get_http_method((char*)hbuf.buf);  // 判定前に切断された
@@ -498,7 +522,12 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
 @retval JBXL_NET_RECV_ERROR   受信エラー
 @retval JBXL_NET_BUFSZ_ERROR  ヘッダ（空行の直後まで）が HTTP_HEADER_MAX_SIZE バイトを超える
 @retval JBXL_MALLOC_ERROR     メモリ不足
+@retval JBXL_FILE_WRITE_ERROR fp への書込みに失敗した．*pl は NULL になる
 @retval JBXL_ARGS_ERROR       無効な sofdを指定した または len にNULL を指定した
+
+@attention fp は呼出し側のもので，この関数は閉じない．fp にはバッファがあるので，この関数が成功しても，ディスクへの書込みが
+           成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
+           途中までのデータが残る．
 */
 static int http_header_read(int sofd, void* context, Buffer* buf, int tm)
 {
@@ -529,7 +558,12 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
 @retval 0未満   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足．
-                メモリ不足の場合は，受信したデータを失って通信を続けられないので，*stateを FALSE にする．
+                JBXL_FILE_WRITE_ERROR: fp への書込みに失敗した（以降の通信は続けられない．buf には，それまでに受信したデータが入っている）．
+                メモリ不足と書込みの失敗の場合は，通信を続けられないので，*stateを FALSE にする．
+
+@attention fp は呼出し側のもので，この関数は閉じない．fp にはバッファがあるので，この関数が成功しても，ディスクへの書込みが
+           成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
+           途中までのデータが残る．
 */
 int  recv_http_content(int sofd, Buffer* buf, int len, int tm, FILE* fp, int* state)
 {
@@ -543,7 +577,10 @@ int  recv_http_content(int sofd, Buffer* buf, int len, int tm, FILE* fp, int* st
     }
 
     sz = buf->vldsz>0 ? buf->vldsz : 0;
-    if (sz>0 && fp!=NULL) fwrite(buf->buf, sz, 1, fp);
+    if (write_http_file(buf->buf, sz, fp)<0) {
+        if (state!=NULL) *state = FALSE;
+        return JBXL_FILE_WRITE_ERROR;
+    }
 
     // コンテンツの残りを受信
     rcv = make_Buffer(RECVBUFSZ);
@@ -555,10 +592,14 @@ int  recv_http_content(int sofd, Buffer* buf, int len, int tm, FILE* fp, int* st
         //
         cc = tcp_recv_Buffer_wait(sofd, &rcv, tm);
         if (cc>0) {
-            if (fp!=NULL) fwrite(rcv.buf, cc, 1, fp);
             if (cat_Buffer(&rcv, buf)<0) {
                 if (state!=NULL) *state = FALSE;
                 sz = JBXL_MALLOC_ERROR;
+                break;
+            }
+            if (write_http_file(rcv.buf, cc, fp)<0) {
+                if (state!=NULL) *state = FALSE;
+                sz = JBXL_FILE_WRITE_ERROR;
                 break;
             }
             sz += cc;
@@ -590,7 +631,11 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @param[out]     state  サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
-@retval 0未満   エラー
+@retval 0未満   エラー．JBXL_FILE_WRITE_ERROR: fp への書込みに失敗した（以降の通信は続けられない．buf には，それまでに受信したデータが入っている）．
+
+@attention fp は呼出し側のもので，この関数は閉じない．fp にはバッファがあるので，この関数が成功しても，ディスクへの書込みが
+           成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
+           途中までのデータが残る．
 */
 static int http_chunk_read(int sofd, void* context, Buffer* buf, int tm)
 {
@@ -662,8 +707,13 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @param          fp     受信したコンテンツを保存するファイルディスクリプタ．NULLなら保存しない．
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
+@retval JBXL_FILE_WRITE_ERROR   fp への書込みに失敗した．buf には，それまでに受信したデータが入っている．
 @retval 0未満   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足，
                 JBXL_NET_RECV_TIMEOUT: タイムアウト．
+
+@attention fp は呼出し側のもので，この関数は閉じない．fp にはバッファがあるので，この関数が成功しても，ディスクへの書込みが
+           成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
+           途中までのデータが残る．
 */
 int  recv_http_closed(int sofd, Buffer* buf, int tm, FILE* fp)
 {
@@ -672,16 +722,20 @@ int  recv_http_closed(int sofd, Buffer* buf, int tm, FILE* fp)
 
     if (buf==NULL) return JBXL_ARGS_ERROR;
     sz = buf->vldsz>0 ? buf->vldsz : 0;
+    if (write_http_file(buf->buf, sz, fp)<0) return JBXL_FILE_WRITE_ERROR;      // ヘッダと一緒に受信した分
 
     rcv = make_Buffer(RECVBUFSZ);
     if (rcv.buf==NULL) return JBXL_MALLOC_ERROR;
     while ((tout=recv_wait(sofd, tm))){
         cc = tcp_recv_Buffer(sofd, &rcv);
         if (cc>0) {
-            if (fp!=NULL) fwrite(rcv.buf, cc, 1, fp);
             if (cat_Buffer(&rcv, buf)<0) {
                 free_Buffer(&rcv);
                 return JBXL_MALLOC_ERROR;
+            }
+            if (write_http_file(rcv.buf, cc, fp)<0) {
+                free_Buffer(&rcv);
+                return JBXL_FILE_WRITE_ERROR;
             }
             sz += cc;
         }
@@ -830,6 +884,7 @@ HTTPメッセージを受信して，コンテンツをファイルに保存す�
 
 fname が NULLの場合，コンテンツは保存しない（受信して捨てる）．
 エラーの場合も *pl には受信したヘッダが入っていることがある．
+書き込みに失敗した場合，fname には途中までのデータが残ることがある（削除しない）．正しいファイルとして使わないこと．
 */
 int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, int tsecond, int* hdonly, int* state)
 {
@@ -1021,6 +1076,7 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
 @retval 0      正常切断
 @retval JBXL_NET_RECV_ERROR   受信エラー
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウトした．
+@retval JBXL_FILE_WRITE_ERROR  作業ファイルへの書き込みに失敗した．作業ファイルは削除され，*recvfn は NULL になる．
 */
 int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char* wdir, int timeout, int* state)
 {
@@ -1041,6 +1097,7 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
         free(*recvfn);
         *recvfn = NULL;
         if (cc==0) return 0;
+        if (cc==JBXL_FILE_WRITE_ERROR) return cc;
         return JBXL_NET_RECV_ERROR;
     }
 
@@ -1289,7 +1346,7 @@ int read_http_chunks(int sock, void* context, http_chunk_reader read_chunk, Buff
                 while (end+1<available && !(pending.buf[end]=='\r' && pending.buf[end+1]=='\n')) end++;
                 if (end+1>=available) break;
                 if (end==line) {
-                    if (fp!=NULL && total>0 && fwrite(buf->buf, 1, (size_t)total, fp)!=(size_t)total) {
+                    if (write_http_file(buf->buf, total, fp)<0) {
                         result = JBXL_FILE_WRITE_ERROR;
                     }
                     else {
@@ -1384,12 +1441,630 @@ char*  get_http_header_date(time_t date)
 // HTTP Simple Proxy
 //
 
+/*
+static long long  _proxy_msec(void)
+
+単調時計の現在値（ミリ秒）．取得できない場合は -1 を返す．
+*/
+static long long  _proxy_msec(void)
+{
+#ifdef WIN32
+    return (long long)GetTickCount64();
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)!=0) return -1;
+    return (long long)ts.tv_sec*1000 + ts.tv_nsec/1000000;
+#endif
+}
+
+
+/*
+static int  _send_all(int sock, unsigned char* data, int size, int tm)
+
+size バイトを全て送信する．send() が一部だけを送信した場合は，残りを続けて送信する．
+
+@param  tm  1バイトも送信できない状態が続いてよい時間（秒）．送信が進むたびに測り直す．全体の期限ではない．
+            シグナルによる中断や，送信できなかったための再試行では測り直さない．
+
+@retval 0以上                 送信したバイト数（size と同じ）
+@retval JBXL_ARGS_ERROR       引数が不正
+@retval JBXL_NET_SEND_ERROR   送信失敗．タイムアウトを含む．途中まで送信している場合もある
+
+@attention Windows では，ブロックモードのソケットの send() の中で待つことがあるので，時間は厳密には守れない．
+*/
+static int  _send_all(int sock, unsigned char* data, int size, int tm)
+{
+    int cc, nd, len, sz = 0, retry = FALSE;
+    long long now, last, rest;
+    struct pollfd fds[1];
+
+    if (sock<0 || data==NULL || size<0) return JBXL_ARGS_ERROR;
+    if (tm<0) tm = 0;
+
+    last = _proxy_msec();                               // 最後に送信が進んだ時刻
+    if (last<0) return JBXL_NET_SEND_ERROR;
+
+    while (sz<size) {
+        now = _proxy_msec();
+        if (now<0) return JBXL_NET_SEND_ERROR;
+        rest = last + (long long)tm*1000 - now;
+        if (rest<=0) {
+            if (retry) return JBXL_NET_SEND_ERROR;      // 進まないまま時間切れ
+            rest = 0;
+        }
+        if (rest>INT_MAX) rest = INT_MAX;
+
+        memset(fds, 0, sizeof(fds));
+        fds[0].events = POLLOUT;
+#ifdef WIN32
+        fds[0].fd = (SOCKET)sock;
+        nd = WSAPoll(fds, 1, (int)rest);
+#else
+        fds[0].fd = sock;
+        nd = poll(fds, 1, (int)rest);
+        if (nd<0 && errno==EINTR) {
+            retry = TRUE;
+            continue;
+        }
+#endif
+        if (nd<=0 || (fds[0].revents & POLLNVAL)) return JBXL_NET_SEND_ERROR;
+
+        len = Min(size - sz, 16384);                    // 小さく分けて，send() の中で長く待たないようにする
+#ifdef WIN32
+        cc  = tcp_send(sock, (char*)data + sz, len);
+#else
+        {
+            int flags = 0;
+    #ifdef MSG_DONTWAIT
+            flags |= MSG_DONTWAIT;
+    #endif
+    #ifdef MSG_NOSIGNAL
+            flags |= MSG_NOSIGNAL;                      // 相手が切断していても SIGPIPE で終了しないようにする
+    #endif
+            cc = (int)send(sock, (char*)data + sz, len, flags);
+            if (cc<0 && (errno==EAGAIN || errno==EWOULDBLOCK || errno==EINTR)) {
+                if (errno!=EINTR) poll(NULL, 0, 10);    // 書込み可能なのに送信できない．空回りを防ぐ
+                retry = TRUE;
+                continue;
+            }
+        }
+#endif
+        if (cc<=0) return JBXL_NET_SEND_ERROR;
+        sz += cc;
+        retry = FALSE;
+        last  = _proxy_msec();
+        if (last<0) return JBXL_NET_SEND_ERROR;
+    }
+    return sz;
+}
+
+
+#define  PROXY_LINE_MIDDLE   0       // 行の途中
+#define  PROXY_LINE_TOP      1       // 行の先頭（LF の直後）
+#define  PROXY_LINE_TOP_CR   2       // 行の先頭の CR の直後
+#define  PROXY_LINE_END      3       // 終わり（空行）が見つかった
+
+
+/*
+プロキシの接続の片側．受信したデータのうち，まだ使っていない分（次のメッセージの先頭など）を保持する．
+*/
+typedef struct _proxy_conn
+{
+    int    sock;
+    Buffer buf;                 // 受信したデータ
+    int    pos;                 // buf の中の，まだ使っていないデータの位置
+    int    line;                // ヘッダの終わりを探す状態．PROXY_LINE_*
+    int    last;                // 直前の文字
+    int    strict;              // TRUE: 行末は CR LF だけを認める（チャンク形式のトレーラ）．FALSE: LF だけでもよい
+} proxy_conn;
+
+
+static int  _proxy_rest(proxy_conn* conn)
+{
+    return conn->buf.vldsz>conn->pos ? conn->buf.vldsz - conn->pos : 0;
+}
+
+
+/*
+まだ使っていないデータが無ければ受信する．
+
+@retval 1以上  まだ使っていないデータのバイト数
+@retval 0      切断
+@retval 0未満  エラー，タイムアウト
+*/
+static int  _proxy_fill(proxy_conn* conn, int tm)
+{
+    int cc = _proxy_rest(conn);
+    if (cc>0) return cc;
+
+    conn->pos = 0;
+    cc = tcp_recv_Buffer_wait(conn->sock, &conn->buf, tm);
+    if (cc<=0) conn->buf.vldsz = 0;
+    return cc;
+}
+
+
+/*
+read_http_header() 用の受信関数．ヘッダの終わり（空行．find_http_header_end() と同じ）までを渡し，その後のデータは conn に残す．
+
+リストに分解すると，NUL より後や行の区切り方の情報が失われるので，使えない文字（NUL 等の制御文字と，LF が続かない CR）は
+ここで調べてエラーにする．
+*/
+static int  _proxy_header_read(int sock, void* context, Buffer* buf, int tm)
+{
+    proxy_conn* conn = (proxy_conn*)context;
+    unsigned char* data;
+    int cc, n = 0;
+
+    UNUSED(sock);
+    cc = _proxy_fill(conn, tm);
+    if (cc<=0) return cc;
+
+    data = conn->buf.buf + conn->pos;
+    while (n<cc && conn->line!=PROXY_LINE_END) {
+        unsigned char c = data[n++];
+
+        if ((c<0x20 && c!='\t' && c!='\r' && c!='\n') || c==0x7f) return JBXL_NET_RECV_ERROR;
+        if (conn->last=='\r' && c!='\n') return JBXL_NET_RECV_ERROR;
+        if (conn->strict && c=='\n' && conn->last!='\r') return JBXL_NET_RECV_ERROR;
+
+        if (c=='\n') conn->line = conn->line==PROXY_LINE_MIDDLE ? PROXY_LINE_TOP : PROXY_LINE_END;
+        else         conn->line = (c=='\r' && conn->line==PROXY_LINE_TOP) ? PROXY_LINE_TOP_CR : PROXY_LINE_MIDDLE;
+        conn->last = c;
+    }
+
+    clear_Buffer(buf);
+    if (cat_b2Buffer(data, buf, n)<0) return JBXL_MALLOC_ERROR;
+    conn->pos += n;
+    return n;
+}
+
+
+// フィールド名に使える文字だけの，長さ len の文字列か
+static int  _proxy_is_token(const char* str, int len)
+{
+    int i;
+
+    for (i=0; i<len; i++) {
+        char c = str[i];
+        if (!(c>='0' && c<='9') && !(c>='A' && c<='Z') && !(c>='a' && c<='z') && (c=='\0' || strchr("!#$%&'*+-.^_`|~", c)==NULL)) return FALSE;
+    }
+    return len>0 ? TRUE : FALSE;
+}
+
+
+// 長さ len の文字列 str が，NULL で終わる表 names の中にあるか（大文字小文字は区別しない）
+static int  _proxy_in_table(const char* str, int len, const char* const* names)
+{
+    for (; *names!=NULL; names++) {
+        if ((int)strlen(*names)==len && !strncasecmp(str, *names, len)) return TRUE;
+    }
+    return FALSE;
+}
+
+
+/*
+comma 区切りのリスト list から，次の要素を取り出す．前後の空白は除く．空の要素は飛ばす．
+
+@param[in,out] pos  調べる位置．次の要素の位置に変わる
+@param[out]    len  要素の長さ
+@return 要素の先頭．無ければ NULL
+*/
+static const char*  _proxy_next_option(const char* list, int* pos, int* len)
+{
+    while (list[*pos]!='\0') {
+        int s, e;
+        while (list[*pos]==' ' || list[*pos]=='\t' || list[*pos]==',') (*pos)++;
+        s = *pos;
+        while (list[*pos]!='\0' && list[*pos]!=',') (*pos)++;
+        e = *pos;
+        while (e>s && (list[e-1]==' ' || list[e-1]=='\t')) e--;
+        if (e>s) {
+            *len = e - s;
+            return list + s;
+        }
+    }
+    return NULL;
+}
+
+
+// comma 区切りのリスト list に，長さ namelen の name があるか（大文字小文字は区別しない）
+static int  _proxy_has_option(const char* list, const char* name, int namelen)
+{
+    int pos = 0, len;
+    const char* opt;
+
+    while ((opt=_proxy_next_option(list, &pos, &len))!=NULL) {
+        if (namelen==len && !strncasecmp(opt, name, len)) return TRUE;
+    }
+    return FALSE;
+}
+
+
+// メッセージの意味や本文の区切りに必要なので，Connection で指定されても取り除けないフィールド
+static const char* const proxy_essential_fields[] = {
+    "Content-Length", "Transfer-Encoding", "Host", "Content-Type", "Content-Encoding", "Content-Range", NULL
+};
+
+// 接続ごとの制御用のフィールド．次の接続には渡さない
+static const char* const proxy_hop_fields[] = {
+    "Connection", "Proxy-Connection", "Keep-Alive", "Upgrade", NULL
+};
+
+// トレーラに書いてはいけないフィールド（上の 2つの表の他に）
+static const char* const proxy_no_trailer_fields[] = {
+    "Trailer", "TE", "Expect", "Authorization", "Proxy-Authorization", "WWW-Authenticate", "Proxy-Authenticate", "Set-Cookie", "Cookie", "Location", NULL
+};
+
+
+/*
+Connection と Proxy-Connection の値を全てつないだ（comma 区切り）リストを返す．要 free_Buffer()
+
+値に間違いがある場合や，Connection で取り除けないフィールドが指定されている場合は，buf==NULL を返す．
+*/
+static Buffer  _proxy_connection_options(tList* pl)
+{
+    Buffer opts = make_Buffer(LBUF);
+    tList* lp;
+    int    pos = 0, len;
+    const char* opt;
+
+    if (opts.buf==NULL) return opts;
+    for (lp=pl; lp!=NULL; lp=lp->next) {
+        const char* key = (const char*)lp->ldat.key.buf;
+        if (key==NULL || (strcasecmp(key, "Connection") && strcasecmp(key, "Proxy-Connection"))) continue;
+        if (lp->ldat.val.buf==NULL) continue;
+        if (cat_Buffer(&lp->ldat.val, &opts)<0 || cat_s2Buffer(",", &opts)<0) {
+            free_Buffer(&opts);
+            return opts;
+        }
+    }
+
+    while ((opt=_proxy_next_option((char*)opts.buf, &pos, &len))!=NULL) {
+        // "keep-alive, timeout=5" のような，古い書き方の引数（= を含むもの）は無視する
+        int i = 0;
+        while (i<len && opt[i]!='=') i++;
+        if (!_proxy_is_token(opt, i) || (i==len && _proxy_in_table(opt, len, proxy_essential_fields))) {
+            free_Buffer(&opts);
+            return opts;
+        }
+    }
+    return opts;
+}
+
+
+// name のフィールドを全て取り除く
+static void  _proxy_del_field(tList* pl, const char* name)
+{
+    tList* lp = pl->next;               // 先頭は最初の行
+
+    while (lp!=NULL) {
+        tList* next = lp->next;
+        if (lp->ldat.key.buf!=NULL && !strcasecmp((char*)lp->ldat.key.buf, name)) del_tList_node(&lp);
+        lp = next;
+    }
+}
+
+
+// 接続ごとの制御用のフィールドと，opts（Connection の値）で指定されたフィールドを全て取り除く
+static void  _proxy_del_hop_fields(tList* pl, const char* opts)
+{
+    tList* lp = pl->next;
+
+    while (lp!=NULL) {
+        tList* next = lp->next;
+        const char* key = (const char*)lp->ldat.key.buf;
+        if (key!=NULL && strcmp(key, HDLIST_END_KEY) &&
+            (_proxy_in_table(key, (int)strlen(key), proxy_hop_fields) || _proxy_has_option(opts, key, (int)strlen(key)))) del_tList_node(&lp);
+        lp = next;
+    }
+}
+
+
+// ヘッダの最後にフィールドを加える
+static int  _proxy_add_field(tList* pl, const char* name, const char* value)
+{
+    tList* lst = strncasecmp_tList(pl, (char*)HDLIST_END_KEY, 0, 1);
+
+    if (lst==NULL || lst->prev==NULL) return JBXL_ERROR;
+    return add_tList_node_str(lst->prev, name, value)!=NULL ? JBXL_NORMAL : JBXL_MALLOC_ERROR;
+}
+
+
+/*
+中継してよいヘッダかどうかを調べる．
+
+フィールド名に使えない文字（空白，改行等）がある場合は，接続先がこのプロキシと違う解釈（別の Content-Length 等）をする可能性が
+あるので中継しない．値が複数行に分かれているもの（廃止された書き方）も同じ．ヘッダのリストの制御用のキーと同じ名前のフィールドも，
+リストの処理を誤らせるので中継しない．
+*/
+static int  _proxy_check_header(tList* pl)
+{
+    tList* lp;
+
+    if (pl==NULL || pl->ldat.key.buf==NULL || strcmp((char*)pl->ldat.key.buf, HDLIST_FIRST_LINE_KEY)) return FALSE;
+
+    for (lp=pl; lp!=NULL; lp=lp->next) {
+        const char* key = (const char*)lp->ldat.key.buf;
+
+        if (key==NULL) return FALSE;
+        if (lp==pl) continue;
+        if (!strcmp(key, HDLIST_END_KEY)) return lp->next==NULL ? TRUE : FALSE;
+        if (!strcmp(key, HDLIST_FIRST_LINE_KEY) || !strcmp(key, HDLIST_CONTENTS_KEY) || !strcmp(key, HDLIST_CONTINUE)) return FALSE;
+        if (!_proxy_is_token(key, (int)strlen(key))) return FALSE;
+    }
+    return FALSE;                                       // ヘッダの終わりが無い
+}
+
+
+/*
+HTTP のヘッダを受信する．ヘッダの後のデータは conn に残す．
+
+@retval 1以上  ヘッダの長さ．要 del_tList(pl)
+@retval 0      切断．*pl は NULL
+@retval 0未満  エラー．中継できないヘッダの場合を含む．*pl は NULL
+*/
+static int  _proxy_recv_header(proxy_conn* conn, tList** pl, int* len, int tm)
+{
+    int cc;
+
+    *pl = NULL;
+    conn->line   = PROXY_LINE_MIDDLE;
+    conn->last   = 0;
+    conn->strict = FALSE;
+    cc = read_http_header(conn->sock, conn, _proxy_header_read, pl, len, tm, NULL, NULL, JBXL_NET_RECV_ERROR);
+    if (cc>0 && (*len==HTTP_HEADER_NOT_HTTP || !_proxy_check_header(*pl))) cc = JBXL_NET_RECV_ERROR;
+    if (cc<=0) del_tList(pl);
+    return cc;
+}
+
+
+/*
+ヘッダを全て送信する．
+
+@retval 1以上  送信したバイト数
+@retval 0未満  エラー
+*/
+static int  _proxy_send_header(int sock, tList* pl, int tm)
+{
+    int    cc, hs = 0;
+    Buffer buf;
+
+    buf = restore_protocol_header(pl, (char*)": ", OFF, &hs);
+    if (buf.buf==NULL) return JBXL_MALLOC_ERROR;
+    if (hs<=0 || hs!=buf.vldsz || hs>buf.bufsz) cc = JBXL_ERROR;
+    else cc = _send_all(sock, buf.buf, hs, tm);
+    free_Buffer(&buf);
+    return cc;
+}
+
+
+/*
+static int  _proxy_relay_body(proxy_conn* conn, int sock, int len, int rtm, int stm)
+
+本文を conn から sock へ中継する．本文の後のデータは conn に残す．
+
+@param  len  本文の長さ．負の場合は，切断されるまで中継する．
+@param  rtm  受信のタイムアウト（秒）
+@param  stm  送信のタイムアウト（秒）
+
+@retval 0以上  中継したバイト数（INT_MAX を超える場合は INT_MAX）
+@retval 0未満  エラー．本文が len に足りないまま切断された場合を含む．
+*/
+static int  _proxy_relay_body(proxy_conn* conn, int sock, int len, int rtm, int stm)
+{
+    int cc, cx, sz = 0;
+
+    while (len<0 || sz<len) {
+        cc = _proxy_fill(conn, rtm);
+        if (cc==0) return len<0 ? sz : JBXL_NET_RECV_ERROR;
+        if (cc<0)  return cc;
+        if (len>=0) cc = Min(cc, len - sz);
+        cx = _send_all(sock, conn->buf.buf + conn->pos, cc, stm);
+        if (cx<0) return cx;
+        conn->pos += cc;
+        sz = sz>INT_MAX-cc ? INT_MAX : sz + cc;
+    }
+    return sz;
+}
+
+
+/*
+チャンク形式のトレーラ（空行まで）を受信し，検査してから中継する．トレーラが無い場合は空行だけを中継する．
+
+@param  opts  応答のヘッダの Connection の値．ここで指定されたフィールドは，この接続だけのものなので，トレーラにあればエラーにする．
+
+@retval 1以上  中継したバイト数
+@retval 0未満  エラー．形式の間違い，トレーラに書いてはいけないフィールド，長すぎる場合を含む．この場合は何も中継しない．
+*/
+static int  _proxy_relay_trailer(proxy_conn* conn, int sock, int rtm, int stm, const char* opts)
+{
+    int    cc = 0, pos = 0;
+    Buffer buf = make_Buffer(LBUF);
+    Buffer rcv = make_Buffer(RECVBUFSZ);
+
+    if (buf.buf==NULL || rcv.buf==NULL) cc = JBXL_MALLOC_ERROR;
+
+    conn->line   = PROXY_LINE_TOP;
+    conn->last   = 0;
+    conn->strict = TRUE;
+    while (cc>=0 && conn->line!=PROXY_LINE_END) {
+        cc = _proxy_header_read(conn->sock, conn, &rcv, rtm);
+        if (cc==0) cc = JBXL_NET_RECV_ERROR;            // 途中で切断された
+        if (cc>0 && cat_Buffer(&rcv, &buf)<0) cc = JBXL_MALLOC_ERROR;
+        if (cc>0 && buf.vldsz>HTTP_HEADER_MAX_SIZE) cc = JBXL_NET_BUFSZ_ERROR;
+    }
+    free_Buffer(&rcv);
+
+    // 各行は name: value CR LF．最後は CR LF だけ
+    while (cc>=0 && pos<buf.vldsz-2) {
+        const char* line = (const char*)buf.buf + pos;
+        int n = 0;
+        while (line[n]!=':' && line[n]!='\n') n++;
+        if (line[n]!=':' || !_proxy_is_token(line, n) || _proxy_in_table(line, n, proxy_essential_fields) ||
+            _proxy_in_table(line, n, proxy_hop_fields) || _proxy_in_table(line, n, proxy_no_trailer_fields) ||
+            _proxy_has_option(opts, line, n)) cc = JBXL_NET_RECV_ERROR;
+        while (line[n]!='\n') n++;
+        pos += n + 1;
+    }
+
+    if (cc>=0) cc = _send_all(sock, buf.buf, buf.vldsz, stm);
+    free_Buffer(&buf);
+    return cc;
+}
+
+
+/*
+static int  _proxy_relay_chunked(proxy_conn* conn, int sock, int rtm, int stm, const char* opts)
+
+チャンク形式の本文を，終わり（長さ 0 のチャンクとトレーラの後の空行）まで，そのままの形で中継する．
+トレーラは，検査してからまとめて中継する．
+
+@param  opts  応答のヘッダの Connection の値．トレーラの検査に使う．
+
+@retval 0以上  中継したバイト数（INT_MAX を超える場合は INT_MAX）
+@retval 0未満  エラー．形式の間違い，途中での切断を含む．
+*/
+static int  _proxy_relay_chunked(proxy_conn* conn, int sock, int rtm, int stm, const char* opts)
+{
+    enum { CHUNK_SIZE, CHUNK_DATA, CHUNK_CR, CHUNK_LF, CHUNK_TRAILER };
+    int  st = CHUNK_SIZE, rest = 0, sz = 0;
+    int  cc, cx, n, ln = 0, hdsz;
+    unsigned char line[LBUF];           // チャンクの長さの行
+    unsigned char* data;
+
+    while (st!=CHUNK_TRAILER) {
+        cc = _proxy_fill(conn, rtm);
+        if (cc==0) return JBXL_NET_RECV_ERROR;
+        if (cc<0)  return cc;
+        data = conn->buf.buf + conn->pos;
+
+        n = 0;
+        while (n<cc && st!=CHUNK_TRAILER) {
+            if (st==CHUNK_DATA) {
+                int skip = Min(rest, cc - n);
+                n    += skip;
+                rest -= skip;
+                if (rest==0) st = CHUNK_CR;
+                continue;
+            }
+
+            unsigned char c = data[n++];
+            if (st==CHUNK_SIZE) {
+                if (ln>=LBUF || (c<0x20 && c!='\t' && c!='\r' && c!='\n') || c==0x7f) return JBXL_NET_RECV_ERROR;
+                line[ln++] = c;
+                if (c=='\n') {
+                    rest = http_chunk_size(line, ln, &hdsz);
+                    if (rest<0 || hdsz!=ln) return JBXL_NET_RECV_ERROR;
+                    st = rest>0 ? CHUNK_DATA : CHUNK_TRAILER;
+                    ln = 0;
+                }
+            }
+            else if (st==CHUNK_CR) {
+                if (c!='\r') return JBXL_NET_RECV_ERROR;
+                st = CHUNK_LF;
+            }
+            else {                      // CHUNK_LF
+                if (c!='\n') return JBXL_NET_RECV_ERROR;
+                st = CHUNK_SIZE;
+            }
+        }
+
+        cx = _send_all(sock, data, n, stm);
+        if (cx<0) return cx;
+        conn->pos += n;
+        sz = sz>INT_MAX-n ? INT_MAX : sz + n;
+    }
+
+    cx = _proxy_relay_trailer(conn, sock, rtm, stm, opts);
+    if (cx<0) return cx;
+    return sz>INT_MAX-cx ? INT_MAX : sz + cx;
+}
+
+
+/*
+static int  _proxy_relay_response(proxy_conn* www, int bofd, int btm, int wtm, int* keep, int method)
+
+WWWサーバの応答を 1つ（1xx の暫定応答を含む）ブラウザへ中継する．
+
+@param[in,out]  keep    TRUE: 接続を維持したい．応答の終わりを切断でしか示せない場合は FALSE に変える．
+@param          method  ブラウザからの要求のメソッド．HEAD の応答には本文が無い．
+
+@retval 0以上  中継した本文のバイト数
+@retval 0未満  エラー．ブラウザへ途中まで送信している場合があるので，接続を維持しないこと．
+*/
+static int  _proxy_relay_response(proxy_conn* www, int bofd, int btm, int wtm, int* keep, int method)
+{
+    int    cc, len, status, interim = 0;
+    tList* pl;
+    Buffer opts;
+
+    for (;;) {
+        if (_proxy_rest(www)==0 && !recv_wait(www->sock, Min(wtm, INT_MAX/10)*10)) return JBXL_NET_RECV_TIMEOUT;
+        cc = _proxy_recv_header(www, &pl, &len, wtm);
+        if (cc==0) return JBXL_NET_RECV_ERROR;          // 応答が無い
+        if (cc<0)  return cc;
+
+        /*
+        DEBUG_MODE {
+            PRINT_MESG("[%d] --- Web Proxy Response --\n", getpid());
+            print_tList(stderr, pl);
+            PRINT_MESG("\n");
+        }*/
+
+        // WWWサーバとの接続の制御情報は，ブラウザへ渡さない
+        opts = _proxy_connection_options(pl);
+        if (opts.buf==NULL) {
+            del_tList(&pl);
+            return JBXL_NET_RECV_ERROR;
+        }
+        _proxy_del_hop_fields(pl, (char*)opts.buf);
+
+        status = pl->ldat.id==HTTP_RESPONSE_METHOD ? get_http_status_num(pl) : 0;
+        if (status<200 || status==204) {                // 本文が無く，長さを示すフィールドも使えない
+            _proxy_del_field(pl, "Content-Length");
+            _proxy_del_field(pl, "Transfer-Encoding");
+        }
+        if (status>=200 && status<=999) break;          // opts は，トレーラの検査にも使う
+        free_Buffer(&opts);
+
+        // 暫定応答．本文は無く，続いて最終応答が来る．101 (プロトコルの切替え) には対応しない
+        if (status<100 || status==101 || status>999 || ++interim>16) cc = JBXL_NET_RECV_ERROR;
+        else cc = _proxy_send_header(bofd, pl, btm);
+        del_tList(&pl);
+        if (cc<0) return cc;
+    }
+
+    if (method==HTTP_HEAD_METHOD || status==204 || status==304) len = 0;        // Content-Length 等があっても本文は無い
+    if (len<0 && len!=HTTP_HEADER_CHUNKED) *keep = FALSE;                       // 本文の終わりは切断で示される
+
+    // ブラウザとの接続の制御情報．Proxy-Connection は古いブラウザのためのもので，意味は Connection と同じ
+    cc = _proxy_add_field(pl, "Connection", *keep ? "keep-alive" : "close");
+    if (cc>=0) {
+        char pxcn[48] = "close";
+        if (*keep) snprintf(pxcn, 46, "keep-alive, timeout=%d", btm);
+        cc = _proxy_add_field(pl, "Proxy-Connection", pxcn);
+    }
+
+    if (cc>=0) cc = _proxy_send_header(bofd, pl, btm);
+    del_tList(&pl);
+    if (cc>=0) {
+        if (len==HTTP_HEADER_CHUNKED) cc = _proxy_relay_chunked(www, bofd, wtm, btm, (char*)opts.buf);
+        else                          cc = _proxy_relay_body(www, bofd, len, wtm, btm);
+    }
+    free_Buffer(&opts);
+    return cc;
+}
+
+
 /**
 void  simple_web_proxy(int bofd, char* myip, int tmout)
 
 簡易WEBプロキシ．WWW通信をリレーする．
 
-全てのHTTPプロトコルをサポートしている訳ではない．
+全てのHTTPプロトコルをサポートしている訳ではない．チャンク形式の要求，Expect ヘッダ，プロトコルの切替え (101) には対応しない．
+ブラウザとの接続は，HTTP/1.1 の要求で Proxy-Connection: keep-alive が指定され，終了 (close) の指定が無い場合だけ維持する．
+WWWサーバとの接続は要求ごとに閉じる．
 接続はできる限りの範囲でしか維持しない．
 
 @param  bofd   ブラウザとの通信ソケット
@@ -1406,14 +2081,14 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
 */
 void  simple_web_proxy(int bofd, char* myip, int tmout)
 {
-    int    wofd = 0;
-    int    len, cc, state;
+    int    len, cc, method, last;
     int    btm, wtm, keep, ready;
     char*  ipa;
     tList* pl;
+    proxy_conn bws, www;        // ブラウザ側，WWWサーバ側．www.sock の負数は未接続（0 は有効なソケット記述子）
 
     unsigned short sport = 0;
-    Buffer  server, com;
+    Buffer  server, com, opts;
 
     //DEBUG_MODE PRINT_MESG("[%d] SIMPLE_WEB_PROXY: Start Simple WEB Proxy.\n", (int)getpid());
 
@@ -1422,12 +2097,23 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
     btm = wtm = tmout;
     keep = TRUE;
 
-    ready = recv_wait(bofd, btm*10);
+    memset(&bws, 0, sizeof(bws));
+    memset(&www, 0, sizeof(www));
+    bws.sock = bofd;
+    www.sock = -1;
+    bws.buf  = make_Buffer(RECVBUFSZ);
+    www.buf  = make_Buffer(RECVBUFSZ);
+    if (bws.buf.buf==NULL || www.buf.buf==NULL) {
+        free_Buffer(&bws.buf);
+        free_Buffer(&www.buf);
+        return;
+    }
+
+    ready = recv_wait(bofd, Min(btm, INT_MAX/10)*10);
 
     while (ready && keep) {
-        cc = recv_http_header(bofd, &pl, &len, tmout, NULL, &state);
+        cc = _proxy_recv_header(&bws, &pl, &len, tmout);
         if (cc<=0) break;
-        if (pl==NULL) break;
 
         /*
         DEBUG_MODE {
@@ -1436,11 +2122,38 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
             PRINT_MESG("\n");
         }*/
 
+        // チャンク形式の要求には対応しない．何も中継せずに終わる
+        method = pl->ldat.id;
+        if (method==HTTP_RESPONSE_METHOD || len==HTTP_HEADER_CHUNKED || (method==HTTP_CONNECT_METHOD && len>0)) {
+            del_tList(&pl);
+            break;
+        }
+        if (len<0) len = 0;         // 長さの指定が無い要求には本文が無い
+
+        // Expect: 100-continue 等には対応しない．ブラウザが本文を送らずに待ち続けないように，すぐに断る
+        if (strncasecmp_tList(pl, (char*)"Expect", 0, 1)!=NULL) {
+            const char* mesg = "HTTP/1.1 417 Expectation Failed\r\nContent-Length: 0\r\nConnection: close\r\nProxy-Connection: close\r\n\r\n";
+            del_tList(&pl);
+            _send_all(bofd, (unsigned char*)mesg, (int)strlen(mesg), btm);
+            break;
+        }
+
+        opts = _proxy_connection_options(pl);
+        if (opts.buf==NULL) {
+            del_tList(&pl);
+            break;
+        }
+        // 終了の指定がある場合と，HTTP/1.0 以前の場合は，接続を維持しない
+        last = _proxy_has_option((char*)opts.buf, "close", 5) || get_http_version_num(pl)<1.05;
+
         com = http_proxy_header_analyze(pl, &server, &sport, &btm, &keep);
-        if (btm==0) btm = tmout;
+        free_Buffer(&com);
+        if (last) keep = FALSE;
+        _proxy_del_hop_fields(pl, (char*)opts.buf);     // ブラウザとの接続の制御情報は，WWWサーバへ渡さない
+        free_Buffer(&opts);
+        if (btm<=0) btm = tmout;
         else        btm = Min(btm, 60);
 
-        wofd = 0;
         if (server.buf!=NULL && sport!=0) {
             ipa = get_ipaddr_byname((char*)server.buf, AF_INET);
             if (ipa!=NULL && myip!=NULL && !strcmp(ipa, myip)) {
@@ -1449,48 +2162,45 @@ void  simple_web_proxy(int bofd, char* myip, int tmout)
             }
             freeNull(ipa);
 
-            wofd = tcp_client_socket((char*)server.buf, sport);
-            free_Buffer(&server);
+            if (server.buf!=NULL) www.sock = tcp_client_socket((char*)server.buf, sport);
         }
+        free_Buffer(&server);
 
-        if (wofd<=0) {
-            free_Buffer(&com);
+        if (www.sock<0) {
             del_tList(&pl);
             break;
         }
 
         // for HTTPS
-        if (com.buf!=NULL && !strcasecmp((char*)com.buf, "CONNECT")) {
-            cc = tcp_send(bofd, (char*)"HTTP/1.1 200 Connection established.\r\nProxy-Connection: close\r\n\r\n", 0);
-            cc = tcp_relay(bofd, wofd, 5);
-
+        if (method==HTTP_CONNECT_METHOD) {
+            const char* mesg = "HTTP/1.1 200 Connection established.\r\nProxy-Connection: close\r\n\r\n";
             del_tList(&pl);
-            free_Buffer(&com);
+            cc = _send_all(bofd, (unsigned char*)mesg, (int)strlen(mesg), btm);
+            // 要求と一緒に届いていたデータを先に送る
+            if (cc>0) cc = _send_all(www.sock, bws.buf.buf + bws.pos, _proxy_rest(&bws), wtm);
+            if (cc>=0) cc = tcp_relay(bofd, www.sock, 5);
             break;
         }
-        free_Buffer(&com);
 
-        cc = send_http_header(wofd, pl, ON);
-        if (cc<len && state) {
-            Buffer buf = make_Buffer(RECVBUFSZ);
-            cc = recv_http_content(bofd, &buf, len-cc, wtm, NULL, &state);
-            if (cc<=0) {
-                del_tList(&pl);
-                break;
-            }
-
-            tcp_send_Buffer(wofd, &buf);
-            free_Buffer(&buf);
-        }
+        cc = _proxy_add_field(pl, "Connection", "close");       // WWWサーバとは要求ごとに接続し直す
+        if (cc>=0) cc = _proxy_send_header(www.sock, pl, wtm);
         del_tList(&pl);
+        if (cc>0) cc = _proxy_relay_body(&bws, www.sock, len, wtm, wtm);
+        if (cc<0) break;
 
-        cc = www2browser_relay(bofd, wofd, btm, wtm, keep);
-        if (cc<=0) break;
+        www.buf.vldsz = www.pos = 0;
+        cc = _proxy_relay_response(&www, bofd, btm, wtm, &keep, method);
+        if (cc<0) break;
 
-        ready = recv_wait(bofd, btm);
+        socket_close(www.sock);     // 次のリクエストでは接続し直す．応答の後の余分なデータは捨てる
+        www.sock = -1;
+
+        if (keep) ready = _proxy_rest(&bws)>0 || recv_wait(bofd, btm);
     }
 
-    socket_close(wofd);
+    socket_close(www.sock);
+    free_Buffer(&bws.buf);
+    free_Buffer(&www.buf);
 
     return;
 }
@@ -1573,7 +2283,7 @@ Buffer  http_proxy_header_analyze(tList* pl, Buffer* server, unsigned short* spo
 /**
 int  www2browser_relay(int bofd, int wofd, int btm, int wtm, int keep)
 
-WWW -> Browser の通信をリレーする．
+WWW -> Browser の通信をリレーする．1xx の暫定応答を含めて，応答を 1つ中継する．
 
 @param  bofd  ブラウザ側のソケット
 @param  wofd  WWWサーバ側のソケット
@@ -1582,84 +2292,26 @@ WWW -> Browser の通信をリレーする．
 @param  keep  @b TRUE  接続を（可能な限り）維持する
 @param  keep  @b FALSE 接続を維持しない．
 
-@retval 0未満 エラー
+@retval 0以上 中継したコンテンツのバイト数
+@retval 0未満 エラー．コンテンツが Content-Length に足りない場合や，チャンク形式の終わりが無い場合を含む．
 @retval JBXL_NET_RECV_TIMEOUT タイムアウト
+
+@attention 要求のメソッドが分からないので，HEAD の応答には使用できない（来ない本文を待つ）．
+@attention コンテンツの長さが分からない応答の場合は，keep が TRUE でも Proxy-Connection: close を付け，切断されるまで中継する．
 */
 int  www2browser_relay(int bofd, int wofd, int btm, int wtm, int keep)
 {
-    int    len, cc, cx, sz, tout, state;
-    Buffer buf;
-    tList* pl;
-    tList* lst;
+    int cc;
+    proxy_conn www;
 
-    if (!recv_wait(wofd, wtm*10)) return JBXL_NET_RECV_TIMEOUT;
-    cc = recv_http_header(wofd, &pl, &len, wtm, NULL, &state);
-    if (cc<=0) {
-        if (pl!=NULL) del_tList(&pl);
-        return cc;
-    }
-    if (pl==NULL) return JBXL_NET_RECV_ERROR;
+    memset(&www, 0, sizeof(www));
+    www.sock = wofd;
+    www.buf  = make_Buffer(RECVBUFSZ);
+    if (www.buf.buf==NULL) return JBXL_MALLOC_ERROR;
 
-    /*
-    DEBUG_MODE {
-        PRINT_MESG("[%d] --- Web Proxy Response --\n", getpid());
-        print_tList(stderr, pl);
-        PRINT_MESG("\n");
-    }*/
-
-    lst = strncasecmp_tList(pl, (char*)HDLIST_END_KEY, 0, 1);
-    if (lst!=NULL && lst->prev!=NULL) {
-        if (keep) {
-            char   pxcn[48];
-            snprintf(pxcn, 46, "keep-alive, timeout=%d", btm);
-            add_tList_node_str(lst->prev, "Proxy-Connection", pxcn);
-        }
-        else {
-            add_tList_node_str(lst->prev, "Proxy-Connection", "close");
-        }
-    }
-
-    sz = cx = send_http_header(bofd, pl, ON);
-    del_tList(&pl);
-
-    if (len>0) {
-        buf = make_Buffer(RECVBUFSZ);
-        while(sz<len) {
-            if (!recv_wait(wofd, wtm)) {
-                free_Buffer(&buf);
-                return JBXL_NET_RECV_TIMEOUT;
-            }
-            cc = tcp_recv_Buffer(wofd, &buf);
-            if (cc>0) {
-                sz += cc;
-                cx = tcp_send_Buffer(bofd, &buf);
-                if (cx<=0) break;
-            }
-            else break;
-        }
-
-        free_Buffer(&buf);
-        if (cc<=0 || (cc>0&&cx<=0)) return 0;
-    }
-
-    else if (len==HTTP_HEADER_CHUNKED || len==HTTP_HEADER_CLOSED_SESSION) {
-        buf = make_Buffer(RECVBUFSZ);
-        while ((tout=recv_wait(wofd, 1))){
-            cc = tcp_recv_Buffer(wofd, &buf);
-            if (cc>0) {
-                sz += cc;
-                cx = tcp_send_Buffer(bofd, &buf);
-                if (cx<=0) break;
-            }
-            else break;
-        }
-
-        free_Buffer(&buf);
-        if (!tout) return JBXL_NET_RECV_TIMEOUT;
-        return 0;
-    }
-
-    return sz;
+    cc = _proxy_relay_response(&www, bofd, btm, wtm, &keep, HTTP_UNKNOWN_METHOD);
+    free_Buffer(&www.buf);
+    return cc;
 }
 
 
@@ -1697,7 +2349,7 @@ int  tcp_relay(int sofd, int cofd, int tm)
         if (ready & 2) {
             cc = tcp_recv_Buffer(cofd, &buf);
             if (cc>0) {
-                cx = tcp_send_Buffer(sofd, &buf);
+                cx = _send_all(sofd, buf.buf, cc, tm);
                 if (cx<=0) {
                     cc = cx;
                     break;
@@ -1710,7 +2362,7 @@ int  tcp_relay(int sofd, int cofd, int tm)
         if (ready & 1) {
             cc = tcp_recv_Buffer(sofd, &buf);
             if (cc>0) {
-                cx = tcp_send_Buffer(cofd, &buf);
+                cx = _send_all(cofd, buf.buf, cc, tm);
                 if (cx<=0) {
                     cc = cx;
                     break;

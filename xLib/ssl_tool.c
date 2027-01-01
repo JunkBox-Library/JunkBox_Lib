@@ -23,6 +23,8 @@ for use in the OpenSSL Toolkit. (http://www.openssl.org/)
 */
 
 #include <limits.h>
+#include <time.h>
+#include <errno.h>
 
 #include "ssl_tool.h"
 #include "dh_tool.h"
@@ -1452,6 +1454,499 @@ tList*  ssl_get_cert_info(SSL* ssl)
 /////////////////////////////////////////////////////////////////
 // SSL communications
 
+#if OPENSSL_VERSION_NUMBER >= 0x10101000L && !defined(LIBRESSL_VERSION_NUMBER)
+    #define  JBXL_BIO_CALLBACK_EX
+    typedef  BIO_callback_fn_ex  _ssl_bio_callback;
+    #define  JBXL_BIO_GET_CALLBACK(b)       BIO_get_callback_ex((b))
+    #define  JBXL_BIO_SET_CALLBACK(b, f)    BIO_set_callback_ex((b), (f))
+    #ifndef OPENSSL_NO_DEPRECATED_3_0
+        #define  JBXL_BIO_OLD_CALLBACK              // 旧形式のコールバックもあり得る
+        typedef  long (*_ssl_bio_old_callback)(BIO*, int, const char*, int, long, long);
+    #endif
+#else
+    typedef  long (*_ssl_bio_callback)(BIO*, int, const char*, int, long, long);
+    #define  JBXL_BIO_GET_CALLBACK(b)       BIO_get_callback((b))
+    #define  JBXL_BIO_SET_CALLBACK(b, f)    BIO_set_callback((b), (f))
+#endif
+
+
+/*
+SSL_read() の間だけ BIO に付けるコールバックのデータ
+*/
+typedef struct _ssl_bio_guard
+{
+    BIO*        bio;            // コールバックを付けた BIO．NULL の場合は付けていない
+    int         fd;             // BIO のソケット
+    int         blocked;        // 待たなければ読み書きできないので中断した
+    int         ios;            // BIO が読み書きしようとした回数
+    int         nowait;         // 待ち時間が 0
+    int         eof;            // nowait の場合に，切断を調べるための読込みをした
+    long long   deadline;       // 期限
+    long long   budget;         // nowait の場合に，読んでもよい残りのバイト数（開始時に届いていた分）
+#ifndef WIN32
+    int         flags;          // 元のファイル状態フラグ
+    int         restore;        // ファイル状態フラグを元に戻す必要がある
+#endif
+    _ssl_bio_callback  func;    // 元のコールバック
+#ifdef JBXL_BIO_OLD_CALLBACK
+    _ssl_bio_old_callback  old; // 元のコールバック（旧形式）．func がある場合は使わない（OpenSSL と同じ）
+#endif
+    char*       arg;            // 元のコールバックの引数
+} ssl_bio_guard;
+
+
+/*
+単調時計の現在値（ミリ秒）．network.c の _monotonic_msec() と同じ．取得できない場合は -1 を返す．
+*/
+static long long  _ssl_msec(void)
+{
+#ifdef WIN32
+    return (long long)GetTickCount64();
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)!=0) return -1;
+    return (long long)ts.tv_sec*1000 + ts.tv_nsec/1000000;
+#endif
+}
+
+
+/*
+static int  _ssl_poll(int fd, int wr, long long msec)
+
+ソケットが読み込み可能（wr が TRUE の場合は書き込み可能）になるまで，最大 msec ミリ秒待つ．
+
+@retval 1   可能．切断やエラーを含む（続く読み書きで検出できる）
+@retval 0   タイムアウト．シグナルで中断された場合を含む
+@retval -1  エラー．無効なソケットを含む
+*/
+static int  _ssl_poll(int fd, int wr, long long msec)
+{
+    int nd;
+    struct pollfd fds[1];
+
+    if (msec<0) msec = 0;
+    if (msec>INT_MAX) msec = INT_MAX;
+
+    memset(fds, 0, sizeof(fds));
+    fds[0].events = wr ? POLLOUT : POLLIN;
+#ifdef WIN32
+    fds[0].fd = (SOCKET)fd;
+    nd = WSAPoll(fds, 1, (int)msec);
+#else
+    fds[0].fd = fd;
+    nd = poll(fds, 1, (int)msec);
+    if (nd<0 && errno==EINTR) return 0;
+#endif
+    if (nd<=0) return nd<0 ? -1 : 0;
+    if (fds[0].revents & POLLNVAL) return -1;
+    return 1;
+}
+
+
+/*
+届いているデータのバイト数を返す．分からない場合は -1 を返す．
+*/
+static long long  _ssl_available(int fd)
+{
+#ifdef WIN32
+    u_long avail = 0;
+    if (ioctlsocket(fd, FIONREAD, &avail)!=0) return -1;
+#else
+    int avail = 0;
+    if (ioctl(fd, FIONREAD, &avail)<0) return -1;
+#endif
+    return (long long)avail;
+}
+
+
+/*
+static int  _ssl_guard_ready(ssl_bio_guard* guard, int wr)
+
+読み書きしてよいかどうかを調べる．
+
+待ち時間が 1秒以上の場合：期限を過ぎたら，読み書きを始めない．残りは次の呼出しで処理できる．@n
+待ち時間が 0 の場合：開始時に届いていたバイト数を目安に読む．後から届いたデータまで読み続けると，相手が制御メッセージを
+送り続けた場合に終わらないからである．読む長さは OpenSSL が決めるので，最後の 1回で目安を超えることはある．書込みは，読んだ
+制御メッセージへの応答と，前回の残りだけなので，読込みを制限すれば終わる．
+
+@retval 1   できる
+@retval 0   できない
+@retval -1  エラー
+*/
+static int  _ssl_guard_ready(ssl_bio_guard* guard, int wr)
+{
+    int ok;
+    long long now = _ssl_msec();
+
+    if (now<0) return -1;
+    if (!guard->nowait && now>=guard->deadline) return 0;
+
+    ok = _ssl_poll(guard->fd, wr, 0);
+    if (ok<=0 || wr || !guard->nowait) return ok;
+
+    if (guard->budget>0) return 1;
+    // 読込み可能なのにデータが無い場合は，切断またはエラー．1回だけ読んで調べる
+    if (!guard->eof && _ssl_available(guard->fd)==0) {
+        guard->eof = TRUE;
+        return 1;
+    }
+    return 0;
+}
+
+
+/*
+ソケットのファイル状態フラグを元に戻す．失敗した場合は数回繰り返す．errno は変えない．
+
+@retval 0   成功，または戻す必要が無い
+@retval -1  戻せなかった
+*/
+static int  _ssl_guard_restore(ssl_bio_guard* guard)
+{
+#ifndef WIN32
+    if (guard->restore) {
+        int err = errno;
+        int i, ret = -1;
+        for (i=0; i<3 && ret<0; i++) ret = fcntl(guard->fd, F_SETFL, guard->flags);
+        errno = err;
+        if (ret<0) return -1;
+        guard->restore = FALSE;
+    }
+#else
+    UNUSED(guard);
+#endif
+    return 0;
+}
+
+
+/*
+BIO のコールバック．ソケットを読み書きする直前に，読み書き可能かどうかを調べ，できない場合は中断させる．
+これにより，ソケットがブロックモードの場合でも，SSL_read() は通常は待たない（SSL_ERROR_WANT_READ/WRITE になる）．
+
+Linux など：書き込める大きさは poll() では分からないので，1回の読み書きの間だけ O_NONBLOCK を設定し，直後に元に戻す．@n
+Windows   ：ソケットのモードを問い合わせられないので，モードは変更しない．このため，ブロックモードのソケットでは，書込み可能と
+            判定された後の send() が待つ可能性がある．試験した範囲では SO_SNDBUF が 0 の場合だけ待ったが，他の場合に待たない
+            ことを保証するものではない．確実に期限を守る必要がある場合は，呼出し側でノンブロックに設定しておくこと．
+
+中断した場合は読み書きをしていないので，元のコールバックは呼ばない．
+*/
+#ifdef JBXL_BIO_CALLBACK_EX
+static long  _ssl_guard_callback(BIO* bio, int oper, const char* argp, size_t len, int argi, long argl, int ret, size_t* processed)
+#else
+static long  _ssl_guard_callback(BIO* bio, int oper, const char* argp, int argi, long argl, long ret)
+#endif
+{
+    long cc = (long)ret;
+    ssl_bio_guard* guard = (ssl_bio_guard*)BIO_get_callback_arg(bio);
+
+    if (guard==NULL) return cc;
+
+    // 読み書きの前
+    if (oper==BIO_CB_READ || oper==BIO_CB_WRITE) {
+        int wr = oper==BIO_CB_WRITE ? TRUE : FALSE;
+        int ok = _ssl_guard_ready(guard, wr);
+        guard->ios++;
+        BIO_clear_retry_flags(bio);     // 中断すると BIO の読み書きは呼ばれないので，前回の状態が残らないようにここで消す
+        if (ok<=0) {
+            if (ok==0) {
+                guard->blocked = TRUE;
+                if (wr) BIO_set_retry_write(bio);
+                else    BIO_set_retry_read(bio);
+            }
+            return -1;
+        }
+    }
+    // 読み書きの後
+    if (oper==(BIO_CB_READ|BIO_CB_RETURN) || oper==(BIO_CB_WRITE|BIO_CB_RETURN)) {
+        _ssl_guard_restore(guard);      // 失敗した場合は，_ssl_reset_guard() でもう一度戻す
+        if (ret<=0) {
+            if (BIO_should_retry(bio)) guard->blocked = TRUE;
+        }
+        else if (oper==(BIO_CB_READ|BIO_CB_RETURN) && guard->budget>0) {
+#ifdef JBXL_BIO_CALLBACK_EX
+            guard->budget -= processed!=NULL ? (long long)*processed : 0;
+#else
+            guard->budget -= ret;
+#endif
+            if (guard->budget<0) guard->budget = 0;
+        }
+    }
+
+    // 元のコールバック
+    if (guard->func!=NULL) {
+        BIO_set_callback_arg(bio, guard->arg);
+#ifdef JBXL_BIO_CALLBACK_EX
+        cc = guard->func(bio, oper, argp, len, argi, argl, ret, processed);
+#else
+        cc = guard->func(bio, oper, argp, argi, argl, ret);
+#endif
+        guard->arg = BIO_get_callback_arg(bio);
+        BIO_set_callback_arg(bio, (char*)guard);
+    }
+#ifdef JBXL_BIO_OLD_CALLBACK
+    else if (guard->old!=NULL) {
+        // 引数と戻り値の変換は，OpenSSL の bio_call_callback() と同じ
+        int  base  = oper & ~BIO_CB_RETURN;
+        int  after = (oper & BIO_CB_RETURN) && base!=BIO_CB_CTRL;
+        long inret = (long)ret;
+
+        if (base==BIO_CB_READ || base==BIO_CB_WRITE || base==BIO_CB_GETS) {
+            if (len>(size_t)INT_MAX) return -1;
+            argi = (int)len;
+        }
+        if (inret>0 && after && processed!=NULL) {
+            if (*processed>(size_t)INT_MAX) return -1;
+            inret = (long)*processed;
+        }
+        BIO_set_callback_arg(bio, guard->arg);
+        cc = guard->old(bio, oper, argp, argi, argl, inret);
+        guard->arg = BIO_get_callback_arg(bio);
+        BIO_set_callback_arg(bio, (char*)guard);
+        if (cc>0 && after && processed!=NULL) {
+            *processed = (size_t)cc;
+            cc = 1;
+        }
+    }
+#endif
+
+    // 元のコールバックが，再試行を指定して中断した
+    if (cc<=0 && (oper==BIO_CB_READ || oper==BIO_CB_WRITE) && BIO_should_retry(bio)) guard->blocked = TRUE;
+
+#ifndef WIN32
+    if (cc>0 && (oper==BIO_CB_READ || oper==BIO_CB_WRITE)) {
+        int flags = fcntl(guard->fd, F_GETFL, 0);
+        if (flags<0) return -1;
+        if (!(flags & O_NONBLOCK)) {
+            if (fcntl(guard->fd, F_SETFL, flags | O_NONBLOCK)<0) return -1;
+            guard->flags   = flags;
+            guard->restore = TRUE;
+        }
+    }
+#endif
+    return cc;
+}
+
+
+/*
+bio にコールバックを付ける．ソケットに直接つながる標準の BIO でない場合（メモリ BIO，フィルタ BIO 等）は，中の読み書きを
+制御できないので付けない．
+*/
+static void  _ssl_set_guard(ssl_bio_guard* guard, BIO* bio, int fd, long long deadline, int nowait)
+{
+    memset(guard, 0, sizeof(ssl_bio_guard));
+    if (bio==NULL || fd<0) return;
+    if (BIO_method_type(bio)!=BIO_TYPE_SOCKET || BIO_next(bio)!=NULL) return;
+
+    guard->bio      = bio;
+    guard->fd       = fd;
+    guard->deadline = deadline;
+    guard->nowait   = nowait;
+    if (nowait) {
+        guard->budget = _ssl_available(fd);
+        if (guard->budget<0) guard->budget = 1;         // 分からない場合は 1回だけ読む
+    }
+    guard->func     = JBXL_BIO_GET_CALLBACK(bio);
+#ifdef JBXL_BIO_OLD_CALLBACK
+    #if defined(_MSC_VER)
+        #pragma warning(push)
+        #pragma warning(disable: 4996)
+    #elif defined(__GNUC__)
+        #pragma GCC diagnostic push
+        #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    #endif
+    guard->old      = (_ssl_bio_old_callback)BIO_get_callback(bio);
+    #if defined(_MSC_VER)
+        #pragma warning(pop)
+    #elif defined(__GNUC__)
+        #pragma GCC diagnostic pop
+    #endif
+#endif
+    guard->arg      = BIO_get_callback_arg(bio);
+    BIO_set_callback_arg(bio, (char*)guard);
+    JBXL_BIO_SET_CALLBACK(bio, _ssl_guard_callback);
+}
+
+
+/*
+コールバックを元に戻す．
+
+@retval 0   成功
+@retval -1  ソケットのファイル状態フラグを元に戻せなかった（ノンブロックのままになっている）
+*/
+static int  _ssl_reset_guard(ssl_bio_guard* guard)
+{
+    int ret;
+
+    if (guard->bio==NULL) return 0;
+    ret = _ssl_guard_restore(guard);
+    if (ret<0) print_message("ssl_tool: ERROR: cannot restore the socket flags.\n");
+    JBXL_BIO_SET_CALLBACK(guard->bio, guard->func);
+    BIO_set_callback_arg(guard->bio, guard->arg);
+    guard->bio = NULL;
+    return ret;
+}
+
+
+/*
+OS のエラー番号（ソケット）の消去と取得．古いエラーを SSL_read() のエラーと間違えないようにする．
+*/
+static void  _ssl_clear_oserr(void)
+{
+#ifdef WIN32
+    WSASetLastError(0);
+#else
+    errno = 0;
+#endif
+}
+
+
+static int  _ssl_get_oserr(void)
+{
+#ifdef WIN32
+    return WSAGetLastError();
+#else
+    return errno;
+#endif
+}
+
+
+/*
+static int  _ssl_read_result(SSL* ssl, int cc, int err, int oserr)
+
+SSL_read() が 0以下の cc を返した場合の戻り値を決める．err は直後の SSL_get_error() の値，oserr は直後の OS のエラー番号．
+
+@retval 0                    切断．close_notify が無い TCP の切断も含む（以前から同じ）
+@retval JBXL_SSL_RECV_ERROR  それ以外．致命的なアラートや不正なレコード，接続のリセット等
+
+@attention エラーになった SSL で続けて受信しないこと．致命的なアラートを受信した後にもう一度 SSL_read() を呼び出すと，
+           OpenSSL は正常な切断 (SSL_ERROR_ZERO_RETURN) と報告するので，2回目以降は 0 になり，エラーと区別できない．
+*/
+static int  _ssl_read_result(SSL* ssl, int cc, int err, int oserr)
+{
+    unsigned long ee = ERR_peek_error();
+
+    if (err==SSL_ERROR_ZERO_RETURN) return 0;
+
+    // close_notify が無い切断．OpenSSL 1.1 まで．致命的なアラートを受信した後は SSL_RECEIVED_SHUTDOWN になっている
+    if (err==SSL_ERROR_SYSCALL && cc==0 && ee==0 && oserr==0 && !(SSL_get_shutdown(ssl) & SSL_RECEIVED_SHUTDOWN)) return 0;
+
+#ifdef SSL_R_UNEXPECTED_EOF_WHILE_READING
+    // close_notify が無い切断．OpenSSL 3 以降
+    if (err==SSL_ERROR_SSL && ERR_GET_LIB(ee)==ERR_LIB_SSL && ERR_GET_REASON(ee)==SSL_R_UNEXPECTED_EOF_WHILE_READING) return 0;
+#endif
+    return JBXL_SSL_RECV_ERROR;
+}
+
+
+/*
+SSL_read() を呼び出し，0以下の場合は戻り値を変換する．待ち時間は指定しない．
+*/
+static int  _ssl_read(SSL* ssl, void* buf, int size)
+{
+    int cc, oserr;
+
+    ERR_clear_error();                                  // SSL_get_error() はエラーキューも調べる
+    _ssl_clear_oserr();
+    cc    = SSL_read(ssl, buf, size);
+    oserr = _ssl_get_oserr();
+    if (cc>0 || size<=0) return cc<0 ? JBXL_SSL_RECV_ERROR : cc;
+    return _ssl_read_result(ssl, cc, SSL_get_error(ssl, cc), oserr);
+}
+
+
+/**
+static int  _ssl_read_wait(int sock, SSL* ssl, char* mesg, int sz, int tm)
+
+ssl_recv_wait() と ssl_tcp_recv_wait() の SSL 用の本体．
+
+ソケットが読み込み可能になっても，アプリケーションのデータが届いたとは限らない（TLS1.3 のセッションチケット，レコードの一部だけの場合等）．
+そこで，SSL_read() を待たない形で呼び出し，データが無い場合だけ，最初に決めた期限までの残り時間で待つ．@n
+呼び出した後のソケットのモード（ブロック／ノンブロック）は変わらない．タイムアウトした後も，続けて受信できる．
+
+待つ対象は SSL に設定されているソケットである．@n
+期限を守るための処理は，SSL の BIO がソケットに直接つながる標準の BIO（SSL_set_fd() で設定したもの）の場合だけ働く．
+その場合も，Windows のブロックモードのソケットでは厳密な保証はできない（_ssl_guard_callback() を参照）．
+フィルタ BIO 等の場合は，中の読み書きで待つことがある．ソケットの無い BIO（メモリ BIO 等）の場合は，読めるデータが無ければ，
+sock が読み書き可能になるか期限になるまで待って JBXL_NET_RECV_TIMEOUT を返す．BIO へのデータの補充は呼出し側で行うこと．
+sock が BIO と関係の無いソケットであっても区別できないので，ソケットの無い BIO では，データの供給元のソケットを渡すこと．
+
+元がブロックモードのソケットを元のモードに戻せなかった場合は，データを受信していても JBXL_SSL_RECV_ERROR を返す（Linux など）．
+受信したデータは mesg に残っているが，長さは分からない．この SSL とソケットは，続けて使用しないこと．
+
+@attention 同じ SSL を複数のスレッドで同時に使用しないこと．Linux などでは，読み書きの間だけ O_NONBLOCK になるので，
+           同じソケット（dup() や fork() で共有しているものを含む）を他で同時に使用しないこと．
+*/
+static int  _ssl_read_wait(int sock, SSL* ssl, char* mesg, int sz, int tm)
+{
+    int   cc, err, oserr, fd, wr, ret;
+    BIO   *rbio, *wbio;
+    ssl_bio_guard rgd, wgd;
+    ssl_bio_guard* guard;
+    long long now, deadline;
+
+    if (sz<2) return JBXL_ARGS_ERROR;
+    if (tm<0) tm = 0;
+
+    now = _ssl_msec();
+    if (now<0) return JBXL_SSL_RECV_ERROR;
+    deadline = now + (long long)tm*1000;
+    memset(mesg, 0, sz);
+
+    rbio = SSL_get_rbio(ssl);
+    wbio = SSL_get_wbio(ssl);
+    _ssl_set_guard(&rgd, rbio, SSL_get_rfd(ssl), deadline, tm==0);
+    _ssl_set_guard(&wgd, wbio==rbio ? NULL : wbio, SSL_get_wfd(ssl), deadline, tm==0);
+
+    for (;;) {
+        rgd.blocked = wgd.blocked = FALSE;
+        rgd.ios     = wgd.ios     = 0;
+        ERR_clear_error();                              // SSL_get_error() はエラーキューも調べる
+        _ssl_clear_oserr();
+        cc    = SSL_read(ssl, mesg, sz-1);
+        oserr = _ssl_get_oserr();
+        err   = SSL_get_error(ssl, cc);
+
+        if (cc>0) {
+            ret = cc;
+            break;
+        }
+        if (err!=SSL_ERROR_WANT_READ && err!=SSL_ERROR_WANT_WRITE) {
+            ret = _ssl_read_result(ssl, cc, err, oserr);
+            break;
+        }
+
+        wr    = err==SSL_ERROR_WANT_WRITE ? TRUE : FALSE;
+        fd    = wr ? SSL_get_wfd(ssl) : SSL_get_rfd(ssl);
+        guard = (wr && wbio!=rbio) ? &wgd : &rgd;
+
+        // 読み書きをして，中断していないのにデータが無い場合は，制御メッセージだけを処理したということなので，続けて読む．
+        // 期限は読み書きの直前に調べている．読み書きをしていない場合は，続けても進まないので，下で期限を調べて待つ
+        if (guard->bio!=NULL && !rgd.blocked && !wgd.blocked && rgd.ios+wgd.ios>0) continue;
+
+        now = _ssl_msec();
+        if (now<0) {
+            ret = JBXL_SSL_RECV_ERROR;
+            break;
+        }
+        if (now>=deadline) {
+            ret = JBXL_NET_RECV_TIMEOUT;
+            break;
+        }
+        if (_ssl_poll(fd>=0 ? fd : sock, wr, deadline-now)<0) {
+            ret = JBXL_SSL_RECV_ERROR;
+            break;
+        }
+        if (fd<0) {                                     // ソケットの無い BIO．ここで読み直してもデータは増えない
+            ret = JBXL_NET_RECV_TIMEOUT;
+            break;
+        }
+    }
+
+    if (_ssl_reset_guard(&wgd)<0) ret = JBXL_SSL_RECV_ERROR;
+    if (_ssl_reset_guard(&rgd)<0) ret = JBXL_SSL_RECV_ERROR;
+    return ret;
+}
+
+
 /** 
 int  ssl_recv(SSL* ssl, char* rmsg, int size)
      
@@ -1472,13 +1967,72 @@ int  ssl_recv(SSL* ssl, char* rmsg, int size)
 {
     int cc;
 
-    if (ssl==NULL || rmsg==NULL) return JBXL_ARGS_ERROR;
+    if (ssl==NULL || rmsg==NULL || size<=0) return JBXL_ARGS_ERROR;
 
     memset(rmsg, 0, size);
-    cc = SSL_read(ssl, rmsg, size-1);
+    cc = _ssl_read(ssl, rmsg, size-1);
      
-    if (cc<0) cc = JBXL_SSL_RECV_ERROR;
     return cc;
+}
+
+
+/*
+文字列の長さを int で返す．SSL_write() の長さは int なので，int に収まらない場合は -1 を返す．
+*/
+static int  _ssl_strlen(const char* str)
+{
+    size_t len = strlen(str);
+
+    if (len>(size_t)INT_MAX) return -1;
+    return (int)len;
+}
+
+
+/*
+Buffer の文字列の長さを返す．バッファ部 (bufsz) を超えて '\0' を探さない．bufsz が負の場合は -1 を返す．
+*/
+static int  _ssl_buffer_strlen(Buffer* str)
+{
+    unsigned char* pp;
+
+    if (str->bufsz<0)  return -1;
+    if (str->bufsz==0) return 0;
+    pp = (unsigned char*)memchr(str->buf, '\0', str->bufsz);
+    if (pp==NULL) return str->bufsz;
+    return (int)(pp - str->buf);
+}
+
+
+/*
+Buffer の文字列に改行 (CR+LF) を付けたものを作る．要 free
+
+@param[out] len  改行を含む長さ．失敗した場合はエラー番号
+*/
+static char*  _ssl_make_line(Buffer* str, int* len)
+{
+    char* buf;
+    int   sz;
+
+    if (str->bufsz<0 || str->vldsz>str->bufsz) {
+        *len = JBXL_ARGS_ERROR;
+        return NULL;
+    }
+    sz = _ssl_buffer_strlen(str);
+    if (str->vldsz>=0 && str->vldsz<sz) sz = str->vldsz;
+    if (sz>INT_MAX-2) {
+        *len = JBXL_ARGS_ERROR;
+        return NULL;
+    }
+
+    buf = (char*)malloc((size_t)sz+2);
+    if (buf==NULL) {
+        *len = JBXL_MALLOC_ERROR;
+        return NULL;
+    }
+    memcpy(buf, str->buf, sz);
+    memcpy(buf+sz, "\r\n", 2);
+    *len = sz + 2;
+    return buf;
 }
 
 
@@ -1505,7 +2059,8 @@ int  ssl_send(SSL* ssl, char* smsg, int size)
 
     if (ssl==NULL || smsg==NULL) return JBXL_ARGS_ERROR;
 
-    if (size<=0) size = strlen(smsg);
+    if (size<=0) size = _ssl_strlen(smsg);
+    if (size<0)  return JBXL_ARGS_ERROR;
     cc = SSL_write(ssl, smsg, size);
     
     if (cc<0) cc = JBXL_SSL_SEND_ERROR;
@@ -1518,15 +2073,16 @@ int  ssl_recv_wait(int sock, SSL* ssl, char* mesg, int sz, int tm)
       
 SSL経由でデータを受信する．
 
-タイムアウトの設定が可能．タイムアウトに 0を指定した場合, recv_wait()
-関数を呼び出した時点で読み込み可能データがなければすぐにタイムアウト
+タイムアウトの設定が可能．タイムアウトに 0を指定した場合, この関数を
+呼び出した時点で読み込み可能データがなければすぐにタイムアウト
 となる (JBXL_NET_RECV_TIMEOUTが返る)．
    
 @param  sock    ソケット記述子
 @param  ssl     SSL用ストリーム
 @param  mesg    受信用データバッファ
 @param  sz      データバッファのサイズ
-@param  tm      タイムアウト時間．秒単位．
+@param  tm      タイムアウト時間．秒単位．負の場合は 0 とみなす．SSL の処理を含む，この関数全体の期限である．
+                （Windows のブロックモードのソケットや，標準のソケット BIO 以外では，期限を超えることがある．_ssl_read_wait() を参照）
    
 @retval 1以上  受信したバイト数．
 @retval 0      おそらくは相手側がセッションをクローズした．
@@ -1538,21 +2094,9 @@ SSL経由でデータを受信する．
 */
 int  ssl_recv_wait(int sock, SSL* ssl, char* mesg, int sz, int tm)
 {
-    int  cc;
-                 
     if (ssl==NULL || mesg==NULL) return JBXL_ARGS_ERROR;
 
-    //memset(mesg, 0, sz);
-    if (SSL_pending(ssl)>0 || recv_wait(sock, tm)) {     // SSL内部に復号済みのデータがあればソケットを待たない
-        cc = ssl_recv(ssl, mesg, sz);
-        //if (cc<=0) DEBUG_MODE PRINT_MESG("SSL_RECV_WAIT: Session Closed.\n");
-    }
-    else {
-        //DEBUG_MODE PRINT_MESG("SSL_RECV_WAIT: Time Out. (%ds)\n", tm);
-        return JBXL_NET_RECV_TIMEOUT;
-    }
-    
-    return cc;
+    return _ssl_read_wait(sock, ssl, mesg, sz, tm);
 }
 
 
@@ -1575,13 +2119,15 @@ int  ssl_send_mesgln(SSL* ssl, char* mesg)
     
     if (ssl==NULL || mesg==NULL) return JBXL_ARGS_ERROR;
 
-    sz = strlen(mesg) + 3;    // for CR+LF+0x00 
+    sz = _ssl_strlen(mesg);
+    if (sz<0 || sz>INT_MAX-3) return JBXL_ARGS_ERROR;
+    sz += 3;                  // for CR+LF+0x00 
     buf = (char*)malloc(sz);
     if (buf==NULL) return JBXL_MALLOC_ERROR;
     
     strncpy(buf, mesg, sz);
     memcpy(buf+sz-3, "\r\n", 3);
-    cc = ssl_send(ssl, buf, strlen(buf));
+    cc = ssl_send(ssl, buf, sz-1);
     
     free(buf);
     return cc;
@@ -1620,6 +2166,7 @@ mesgに格納される時，行中の改行コードは削除され，行末に�
 @retval JBXL_NET_BUF_ERROR      メッセージバッファにデータは存在するはずだが，原因不明の理由により獲得に失敗した．
 @retval JBXL_NET_BUFSZ_ERROR    メッセージバッファ中のデータの長さが，mesgの長さより大きい．はみ出した部分は捨てられた．
 @retval JBXL_NET_RECV_TIMEOUT   タイムアウト．
+@retval JBXL_TOOLS_BUFSZ_ERROR  受信データをストリームバッファに格納できなかった（バッファの空きが足りない）．
 */
 int  ssl_recv_mstream(int sock, SSL* ssl, char* mesg, int sz, mstream* sb, int tm)
 {
@@ -1627,7 +2174,7 @@ int  ssl_recv_mstream(int sock, SSL* ssl, char* mesg, int sz, mstream* sb, int t
     unsigned char* pp;
 
     if (ssl==NULL) return JBXL_ARGS_ERROR;
-    if (mesg==NULL || sb==NULL) return JBXL_ARGS_ERROR;
+    if (mesg==NULL || sb==NULL || sz<2) return JBXL_ARGS_ERROR;
     //memset(mesg, 0, sz);
 
     if (sb->buf==NULL) {
@@ -1636,23 +2183,27 @@ int  ssl_recv_mstream(int sock, SSL* ssl, char* mesg, int sz, mstream* sb, int t
     }
 
     while (sb->datano==0) {
-        cc = ssl_recv_wait(sock, ssl, mesg, sz, tm);
+        cc = ssl_recv_wait(sock, ssl, mesg, sz, tm);        // 受信は最大 sz-1バイト (ssl_recv() が '\0' の分を残す)
         if (cc<=0) return cc;
-        put_mstream(sb, (unsigned char*)mesg);
+        mesg[cc] = '\0';
+        cc = put_mstream(sb, (unsigned char*)mesg);
+        if (cc<0) return cc;        // ストリームに格納できなかった（データは格納されていない）
         //memset(mesg, 0, sz);
     }
 
     pp = get_mstream(sb);
     if (pp==NULL) return JBXL_NET_BUF_ERROR;
-    if (strlen((const char*)pp)>=(unsigned int)sz) {
+    int len = (int)strlen((const char*)pp);
+    if (len>=sz) {
         memcpy(mesg, pp, sz-1);
+        mesg[sz-1] = '\0';
         free(pp);
         return JBXL_NET_BUFSZ_ERROR;
     }
-    memcpy(mesg, pp, strlen((const char*)pp));
+    memcpy(mesg, pp, len+1);                        // '\0' も含めてコピー
 
     free(pp);
-    return strlen(mesg);
+    return len;
 }
 
 
@@ -1683,7 +2234,7 @@ int  ssl_recv_Buffer(SSL* ssl, Buffer* str)
     str->vldsz = 0;
     str->state = JBXL_NORMAL;
 
-    cc = SSL_read(ssl, str->buf, str->bufsz-1);
+    cc = _ssl_read(ssl, str->buf, str->bufsz-1);
     if (cc>=0) str->vldsz = cc;
     else  cc = JBXL_SSL_RECV_ERROR;
     
@@ -1709,7 +2260,8 @@ int  ssl_send_Buffer(SSL* ssl, Buffer* str)
 
     if (ssl==NULL || str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    if (str->vldsz<0) str->vldsz = strlen((const char*)str->buf);
+    if (str->bufsz<0 || str->vldsz>str->bufsz) return JBXL_ARGS_ERROR;
+    if (str->vldsz<0) str->vldsz = _ssl_buffer_strlen(str);
     cc = SSL_write(ssl, str->buf, str->vldsz);
 
     if (cc<0) cc = JBXL_SSL_SEND_ERROR;
@@ -1766,11 +2318,13 @@ SSL経由で文字列データを送信する．
 */
 int  ssl_send_sBuffer(SSL* ssl, Buffer* str)
 {
-    int cc;
+    int cc, len;
 
     if (ssl==NULL || str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    cc = SSL_write(ssl, str->buf, strlen((const char*)str->buf));
+    len = _ssl_buffer_strlen(str);
+    if (len<0) return JBXL_ARGS_ERROR;
+    cc = SSL_write(ssl, str->buf, len);
 
     if (cc<0) cc = JBXL_SSL_SEND_ERROR;
     return cc;
@@ -1791,15 +2345,15 @@ SSLメッセージ(文字列)に改行(@\r@\n)を付け加えて送信する．
 */
 int  ssl_send_sBufferln(SSL* ssl, Buffer* str)
 {
-    int    cc;
-    Buffer buf;
+    int   cc, len;
+    char* buf;
 
     if (ssl==NULL || str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    buf = dup_Buffer(*str);
-    cat_s2Buffer("\r\n", &buf);
-    cc = SSL_write(ssl, buf.buf, strlen((const char*)buf.buf));
-    free_Buffer(&buf);
+    buf = _ssl_make_line(str, &len);
+    if (buf==NULL) return len;
+    cc = SSL_write(ssl, buf, len);
+    free(buf);
 
     if (cc<0) cc = JBXL_SSL_SEND_ERROR;
     return cc;
@@ -1862,7 +2416,11 @@ int  ssl_recv_mstream_Buffer(int sock, SSL* ssl, Buffer* mesg, mstream* sb, int 
             free_Buffer(mesg);
             return cc;
         }
-        put_mstream(sb, mesg->buf);
+        cc = put_mstream(sb, mesg->buf);
+        if (cc<0) {                 // ストリームに格納できなかった（データは格納されていない）
+            free_Buffer(mesg);
+            return cc;
+        }
         clear_Buffer(mesg);
     }
 
@@ -1961,10 +2519,10 @@ int  ssl_tcp_recv(int sock, SSL* ssl, char* rmsg, int size)
 {
     int cc;
 
-    if (rmsg==NULL) return JBXL_ARGS_ERROR;
+    if (rmsg==NULL || size<=0) return JBXL_ARGS_ERROR;
     memset(rmsg, 0, size);
     
-    if (ssl!=NULL) cc = SSL_read(ssl, rmsg, size-1);
+    if (ssl!=NULL) cc = _ssl_read(ssl, rmsg, size-1);
     else           cc = recv(sock, rmsg, size-1, 0);
      
     if (cc<0) cc = JBXL_SSL_RECV_ERROR;
@@ -1996,7 +2554,8 @@ int  ssl_tcp_send(int sock, SSL* ssl, char* smsg, int size)
 
     if (smsg==NULL) return JBXL_ARGS_ERROR;
 
-    if (size<=0) size = strlen(smsg);
+    if (size<=0) size = _ssl_strlen(smsg);
+    if (size<0)  return JBXL_ARGS_ERROR;
     if (ssl!=NULL) cc = SSL_write(ssl, smsg, size);
     else           cc = send(sock, smsg, size, 0);
     
@@ -2018,7 +2577,8 @@ recv_wait()関数を呼び出した時点で読み込み可能データがなけ
 @param  ssl     SSL用ストリーム
 @param  mesg    受信用データバッファ
 @param  sz      データバッファのサイズ
-@param  tm      タイムアウト時間．秒単位．
+@param  tm      タイムアウト時間．秒単位．負の場合は 0 とみなす．SSL の処理を含む，この関数全体の期限である．
+                （Windows のブロックモードのソケットや，標準のソケット BIO 以外では，期限を超えることがある．_ssl_read_wait() を参照）
    
 @retval 1以上  受信したバイト数．
 @retval 0      おそらくは相手側がセッションをクローズした．
@@ -2034,7 +2594,9 @@ int  ssl_tcp_recv_wait(int sock, SSL* ssl, char* mesg, int sz, int tm)
  
     if (mesg==NULL) return JBXL_ARGS_ERROR;
 
-    if ((ssl!=NULL && SSL_pending(ssl)>0) || recv_wait(sock, tm)) {    // SSL内部に復号済みのデータがあればソケットを待たない
+    if (ssl!=NULL) return _ssl_read_wait(sock, ssl, mesg, sz, tm);
+
+    if (recv_wait(sock, tm)) {
         cc = ssl_tcp_recv(sock, ssl, mesg, sz);
         //if (cc<=0) DEBUG_MODE PRINT_MESG("SSL_TCP_RECV_WAIT: Session Closed. ret = %d. (%ds)\n", cc, tm);
     }
@@ -2068,13 +2630,15 @@ int  ssl_tcp_send_mesgln(int sock, SSL* ssl, char* mesg)
     
     if (mesg==NULL) return JBXL_ARGS_ERROR;
 
-    sz = strlen(mesg) + 3;    // for CR+LF+0x00 
+    sz = _ssl_strlen(mesg);
+    if (sz<0 || sz>INT_MAX-3) return JBXL_ARGS_ERROR;
+    sz += 3;                  // for CR+LF+0x00 
     buf = (char*)malloc(sz);
     if (buf==NULL) return JBXL_MALLOC_ERROR;
     
     strncpy(buf, mesg, sz);
     memcpy(buf+sz-3, "\r\n", 3);
-    cc = ssl_tcp_send(sock, ssl, buf, strlen(buf));
+    cc = ssl_tcp_send(sock, ssl, buf, sz-1);
     
     free(buf);
     return cc;
@@ -2114,13 +2678,14 @@ mesgに格納される時，行中の改行コードは削除され，行末に�
 @retval JBXL_NET_BUF_ERROR     メッセージバッファにデータは存在するはずだが，原因不明の理由により獲得に失敗した．
 @retval JBXL_NET_BUFSZ_ERROR   メッセージバッファ中のデータの長さが，mesgの長さより大きい．はみ出した部分は捨てられた．
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウト．
+@retval JBXL_TOOLS_BUFSZ_ERROR 受信データをストリームバッファに格納できなかった（バッファの空きが足りない）．
 */
 int  ssl_tcp_recv_mstream(int sock, SSL* ssl, char* mesg, int sz, mstream* sb, int tm)
 {
     int  cc;
     unsigned char* pp;
 
-    if (mesg==NULL || sb==NULL) return JBXL_ARGS_ERROR;
+    if (mesg==NULL || sb==NULL || sz<2) return JBXL_ARGS_ERROR;
     //memset(mesg, 0, sz);
 
     if (sb->buf==NULL) {
@@ -2129,23 +2694,27 @@ int  ssl_tcp_recv_mstream(int sock, SSL* ssl, char* mesg, int sz, mstream* sb, i
     }
 
     while (sb->datano==0) {
-        cc = ssl_tcp_recv_wait(sock, ssl, mesg, sz, tm);
+        cc = ssl_tcp_recv_wait(sock, ssl, mesg, sz, tm);    // 受信は最大 sz-1バイト (ssl_tcp_recv() が '\0' の分を残す)
         if (cc<=0) return cc;
-        put_mstream(sb, (unsigned char*)mesg);
+        mesg[cc] = '\0';
+        cc = put_mstream(sb, (unsigned char*)mesg);
+        if (cc<0) return cc;        // ストリームに格納できなかった（データは格納されていない）
         //memset(mesg, 0, sz);
     }
 
     pp = get_mstream(sb);
     if (pp==NULL) return JBXL_NET_BUF_ERROR;
-    if (strlen((const char*)pp)>=(unsigned int)sz) {
+    int len = (int)strlen((const char*)pp);
+    if (len>=sz) {
         memcpy(mesg, pp, sz-1);
+        mesg[sz-1] = '\0';
         free(pp);
         return JBXL_NET_BUFSZ_ERROR;
     }
-    memcpy(mesg, pp, strlen((const char*)pp));
+    memcpy(mesg, pp, len+1);                        // '\0' も含めてコピー
 
     free(pp);
-    return strlen(mesg);
+    return len;
 }
 
 
@@ -2173,8 +2742,8 @@ int  ssl_tcp_recv_Buffer(int sock, SSL* ssl, Buffer* str)
     str->vldsz = 0;
     str->state = JBXL_NORMAL;
 
-    if (ssl!=NULL) cc = SSL_read(ssl, str->buf, str->bufsz-1);
-    else           cc = recv(sock, str->buf, str->bufsz-1, 0);
+    if (ssl!=NULL) cc = _ssl_read(ssl, str->buf, str->bufsz-1);
+    else           cc = recv(sock, (char*)str->buf, str->bufsz-1, 0);
 
     if (cc>=0) str->vldsz = cc;
     else  cc = JBXL_SSL_RECV_ERROR;
@@ -2201,12 +2770,13 @@ int  ssl_tcp_send_Buffer(int sock, SSL* ssl, Buffer* str)
 
     if (str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    if (str->vldsz<0) str->vldsz = strlen((const char*)str->buf);
+    if (str->bufsz<0 || str->vldsz>str->bufsz) return JBXL_ARGS_ERROR;
+    if (str->vldsz<0) str->vldsz = _ssl_buffer_strlen(str);
     if (ssl!=NULL) {
         cc = SSL_write(ssl, str->buf, str->vldsz);
     }
     else {
-        cc = send(sock, str->buf, str->vldsz, 0);
+        cc = send(sock, (char*)str->buf, str->vldsz, 0);
     }
 
     if (cc<0) cc = JBXL_SSL_SEND_ERROR;
@@ -2368,12 +2938,14 @@ SSL or TCP経由で文字列データを送信する．
 */
 int  ssl_tcp_send_sBuffer(int sock, SSL* ssl, Buffer* str)
 {
-    int cc;
+    int cc, len;
 
     if (str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    if (ssl!=NULL) cc = SSL_write(ssl, str->buf, strlen((const char*)str->buf));
-    else           cc = send(sock, str->buf, strlen((const char*)str->buf), 0);
+    len = _ssl_buffer_strlen(str);
+    if (len<0) return JBXL_ARGS_ERROR;
+    if (ssl!=NULL) cc = SSL_write(ssl, str->buf, len);
+    else           cc = send(sock, (char*)str->buf, len, 0);
 
     if (cc<0) cc = JBXL_SSL_SEND_ERROR;
     return cc;
@@ -2395,18 +2967,17 @@ SSL or TCPメッセージ(文字列)に改行(@\r@\n)を付け加えて送信す
 */
 int  ssl_tcp_send_sBufferln(int sock, SSL* ssl, Buffer* str)
 {
-    int    cc;
-    Buffer buf;
+    int   cc, len;
+    char* buf;
 
     if (str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    buf = dup_Buffer(*str);
-    cat_s2Buffer("\r\n", &buf);
+    buf = _ssl_make_line(str, &len);
+    if (buf==NULL) return len;
+    if (ssl!=NULL) cc = SSL_write(ssl, buf, len);
+    else           cc = send(sock, buf, len, 0);
 
-    if (ssl!=NULL) cc = SSL_write(ssl, buf.buf, strlen((const char*)buf.buf));
-    else           cc = send(sock, buf.buf, strlen((const char*)buf.buf), 0);
-
-    free_Buffer(&buf);
+    free(buf);
 
     if (cc<0) cc = JBXL_SSL_SEND_ERROR;
     return cc;
@@ -2467,7 +3038,11 @@ int  ssl_tcp_recv_mstream_Buffer(int sock, SSL* ssl, Buffer* mesg, mstream* sb, 
             free_Buffer(mesg);
             return cc;
         }
-        put_mstream(sb, mesg->buf);
+        cc = put_mstream(sb, mesg->buf);
+        if (cc<0) {                 // ストリームに格納できなかった（データは格納されていない）
+            free_Buffer(mesg);
+            return cc;
+        }
         clear_Buffer(mesg);
     }
 

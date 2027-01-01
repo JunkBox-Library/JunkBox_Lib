@@ -41,9 +41,13 @@ int  send_https_header(int sofd, SSL* ssl, tList* pp, int mode)
     if (pp==NULL) return JBXL_ARGS_ERROR;
 
     buf = restore_protocol_header(pp, (char*)": ", mode, &hs);
+    if (buf.buf==NULL) return JBXL_MALLOC_ERROR;
     if (buf.vldsz>0) {
         sz  = ssl_tcp_send_Buffer(sofd, ssl, &buf);
-        if (mode==ON) sz = sz - hs;
+        if (sz>=0) {
+            if (sz<hs) sz = JBXL_NET_SEND_ERROR;        // ヘッダの途中までしか送信できなかった
+            else if (mode==ON) sz = sz - hs;
+        }
     }
 
     free_Buffer(&buf);
@@ -164,7 +168,12 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
 @retval 0以上  受信した全バイト数
 @retval 0      正常切断
 @retval JBXL_SSL_RECV_ERROR  受信エラー
+@retval JBXL_FILE_WRITE_ERROR fp への書込みに失敗した．*pl は NULL になる
 @retval JBXL_ARGS_ERROR      無効な sofdを指定した または len にNULL を指定した
+
+@attention fp は呼出し側のもので，この関数は閉じない．fp にはバッファがあるので，この関数が成功しても，ディスクへの書込みが
+           成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
+           途中までのデータが残る．
 */
 static int https_header_read(int sofd, void* context, Buffer* buf, int tm)
 {
@@ -195,7 +204,12 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
 @retval 0未満   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足．
-                メモリ不足の場合は，受信したデータを失って通信を続けられないので，*stateを FALSE にする．
+                JBXL_FILE_WRITE_ERROR: fp への書込みに失敗した（以降の通信は続けられない．buf には，それまでに受信したデータが入っている）．
+                メモリ不足と書込みの失敗の場合は，通信を続けられないので，*stateを FALSE にする．
+
+@attention fp は呼出し側のもので，この関数は閉じない．fp にはバッファがあるので，この関数が成功しても，ディスクへの書込みが
+           成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
+           途中までのデータが残る．
 */
 int  recv_https_content(int sofd, SSL* ssl, Buffer* buf, int len, int tm, FILE* fp, int* state)
 {
@@ -208,7 +222,10 @@ int  recv_https_content(int sofd, SSL* ssl, Buffer* buf, int len, int tm, FILE* 
         return JBXL_ARGS_ERROR;
     }
     sz = buf->vldsz>0 ? buf->vldsz : 0;
-    if (sz>0 && fp!=NULL) fwrite(buf->buf, sz, 1, fp);
+    if (write_http_file(buf->buf, sz, fp)<0) {
+        if (state!=NULL) *state = FALSE;
+        return JBXL_FILE_WRITE_ERROR;
+    }
 
     // コンテンツの残りを受信
     rcv = make_Buffer(RECVBUFSZ);
@@ -220,10 +237,14 @@ int  recv_https_content(int sofd, SSL* ssl, Buffer* buf, int len, int tm, FILE* 
         //
         cc = ssl_tcp_recv_Buffer_wait(sofd, ssl, &rcv, tm);
         if (cc>0) {
-            if (fp!=NULL) fwrite(rcv.buf, cc, 1, fp);
             if (cat_Buffer(&rcv, buf)<0) {
                 if (state!=NULL) *state = FALSE;
                 sz = JBXL_MALLOC_ERROR;
+                break;
+            }
+            if (write_http_file(rcv.buf, cc, fp)<0) {
+                if (state!=NULL) *state = FALSE;
+                sz = JBXL_FILE_WRITE_ERROR;
                 break;
             }
             sz += cc;
@@ -256,7 +277,11 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @param[out]     state  サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
-@retval 0未満   エラー
+@retval 0未満   エラー．JBXL_FILE_WRITE_ERROR: fp への書込みに失敗した（以降の通信は続けられない．buf には，それまでに受信したデータが入っている）．
+
+@attention fp は呼出し側のもので，この関数は閉じない．fp にはバッファがあるので，この関数が成功しても，ディスクへの書込みが
+           成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
+           途中までのデータが残る．
 */
 static int https_chunk_read(int sofd, void* context, Buffer* buf, int tm)
 {
@@ -329,10 +354,16 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
 @param          fp     受信したコンテンツを保存するファイルディスクリプタ．NULLなら保存しない．
 
 @retval 0以上   全コンテンツのサイズ(Byte)．recv_https_header()で受信したコンテンツ部分を含む．
+@retval JBXL_FILE_WRITE_ERROR   fp への書込みに失敗した．buf には，それまでに受信したデータが入っている．
 @retval 0未満   エラー．JBXL_ARGS_ERROR: bufが NULL，JBXL_MALLOC_ERROR: メモリ不足，
-                JBXL_NET_RECV_TIMEOUT: タイムアウト．
+                JBXL_NET_RECV_TIMEOUT: タイムアウト，JBXL_SSL_RECV_ERROR: SSL のエラー（致命的なアラート，接続のリセット等）．
+                buf には，それまでに受信したデータが入っている．
 
 SSL内部に復号済みのデータが残っている場合は，ソケットを待たずにそれを読む．
+
+@attention fp は呼出し側のもので，この関数は閉じない．fp にはバッファがあるので，この関数が成功しても，ディスクへの書込みが
+           成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
+           途中までのデータが残る．
 */
 int  recv_https_closed(int sofd, SSL* ssl, Buffer* buf, int tm, FILE* fp)
 {
@@ -341,20 +372,28 @@ int  recv_https_closed(int sofd, SSL* ssl, Buffer* buf, int tm, FILE* fp)
 
     if (buf==NULL) return JBXL_ARGS_ERROR;
     sz = buf->vldsz>0 ? buf->vldsz : 0;
+    if (write_http_file(buf->buf, sz, fp)<0) return JBXL_FILE_WRITE_ERROR;      // ヘッダと一緒に受信した分
 
     rcv = make_Buffer(RECVBUFSZ);
     if (rcv.buf==NULL) return JBXL_MALLOC_ERROR;
     while ((tout=((ssl!=NULL && SSL_pending(ssl)>0) || recv_wait(sofd, tm)))) {
         cc = ssl_tcp_recv_Buffer_wait(sofd, ssl, &rcv, tm);
         if (cc>0) {
-            if (fp!=NULL) fwrite(rcv.buf, cc, 1, fp);
             if (cat_Buffer(&rcv, buf)<0) {
                 free_Buffer(&rcv);
                 return JBXL_MALLOC_ERROR;
             }
+            if (write_http_file(rcv.buf, cc, fp)<0) {
+                free_Buffer(&rcv);
+                return JBXL_FILE_WRITE_ERROR;
+            }
             sz += cc;
         }
         else {
+            if (ssl!=NULL && cc<0) {                    // 切断ではない．途中までのデータを成功として返さない
+                free_Buffer(&rcv);
+                return cc;
+            }
             break;
         }
         //memset(rcv.buf, 0, cc);
@@ -500,6 +539,7 @@ HTTPSメッセージを受信して，コンテンツをファイルに保存す
 
 fname が NULLの場合，コンテンツは保存しない（受信して捨てる）．
 エラーの場合も *pl には受信したヘッダが入っていることがある．
+書き込みに失敗した場合，fname には途中までのデータが残ることがある（削除しない）．正しいファイルとして使わないこと．
 */
 int  recv_https_file(int sofd, SSL* ssl, tList** pl, const char* fname, const char* wdir, int tsecond, int* hdonly, int* state)
 {
@@ -694,6 +734,7 @@ int   save_https_xml(int cofd, SSL* ssl, tList** pl, tXML** xml, char** recvfn, 
 @retval 0      正常切断
 @retval JBXL_SSL_RECV_ERROR    受信エラー
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウトした．
+@retval JBXL_FILE_WRITE_ERROR  作業ファイルへの書き込みに失敗した．作業ファイルは削除され，*recvfn は NULL になる．
 */
 int   save_https_xml(int cofd, SSL* ssl, tList** pl, tXML** xml, char** recvfn, const char* wdir, int timeout, int* state)
 {
@@ -714,6 +755,7 @@ int   save_https_xml(int cofd, SSL* ssl, tList** pl, tXML** xml, char** recvfn, 
         free(*recvfn);
         *recvfn = NULL;
         if (cc==0) return 0;
+        if (cc==JBXL_FILE_WRITE_ERROR) return cc;
         return JBXL_SSL_RECV_ERROR;
     }
 

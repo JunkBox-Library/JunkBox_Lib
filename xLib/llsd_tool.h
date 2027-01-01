@@ -15,6 +15,26 @@
 
 #ifndef  DISABLE_ZLIB
     #include "gz_tool.h"
+
+    // llsd_bin_get_block_data() で解凍する llmesh の 1ブロックの最大サイズ（Byte）．超えた場合は解凍を中止する．
+    // 1つの LOD は最大 8面で，1面は最大 65536頂点（1頂点は座標，法線，UV，重みで最大 28Byte）なので，頂点のデータは約 15MB になる．
+    // インデックスの分も含めて十分な大きさにしてある．変更する場合はコンパイル時に，キャストを含まない整数で定義する．
+    #ifndef  LLMESH_BLOCK_MAX_SIZE
+        #define  LLMESH_BLOCK_MAX_SIZE   (256*1024*1024)
+    #endif
+    #if LLMESH_BLOCK_MAX_SIZE<=0 || LLMESH_BLOCK_MAX_SIZE>2147483647-16
+        #error "LLMESH_BLOCK_MAX_SIZE must be between 1 and GZ_DECODE_LIMIT_MAX"
+    #endif
+
+    // llsd_bin_get_block_data() で XML に変換する llmesh の 1ブロックの，LLSD の値とキーの数の上限．超えた場合は変換しない．
+    // map，array，スカラーの値をそれぞれ 1，map のキーを 1 と数える．XML では，文字列とバイナリの中身を除いて，1つが約 320Byte になる
+    // （x64）．総メモリ使用量の厳密な上限ではない．文字列とバイナリの大きさは LLMESH_BLOCK_MAX_SIZE で制限される．
+    #ifndef  LLMESH_BLOCK_MAX_VALUES
+        #define  LLMESH_BLOCK_MAX_VALUES   100000
+    #endif
+    #if LLMESH_BLOCK_MAX_VALUES<1 || LLMESH_BLOCK_MAX_VALUES>2147483647
+        #error "LLMESH_BLOCK_MAX_VALUES must be between 1 and INT_MAX"
+    #endif
 #endif
 
 

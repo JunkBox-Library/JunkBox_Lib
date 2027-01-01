@@ -592,7 +592,8 @@ int  jbxl::dicomHeader(FILE* fp, int fsize, int* dsize, int* xsize, int* ysize, 
                     j++;
                 }
                 if (!strcmp(rx, ry)) {
-                    rz = atof(rx);
+                    double val = atof_c(rx);        // ロケールに依存しない．変換できない場合は NaN
+                    if (val==val) rz = val;
                 } 
             }
         }

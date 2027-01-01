@@ -69,7 +69,12 @@ for use in the OpenSSL Toolkit. (http://www.openssl.org/)
 
 
 #ifdef  WIN32
+#if OPENSSL_VERSION_NUMBER >= 0x10100000L
+#pragma  comment(lib, "libssl.lib")
+#pragma  comment(lib, "libcrypto.lib")
+#else
 #pragma  comment(lib, "openssl.lib")
+#endif
 #endif
 
 

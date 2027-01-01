@@ -67,6 +67,34 @@ tList*  read_ipaddr_fp(FILE* fp)
 }
 
 
+/*
+ネットマスクが書かれていて，その形式が正しくない場合に TRUE を返す．空白，',' 以降はコメントとみなす．
+メモリ不足で調べられない場合も TRUE を返す．
+*/
+static int  _is_invalid_netmask(const char* str)
+{
+    unsigned char* num;
+    char*  buf;
+    size_t n = strcspn(str, "/, ");
+    size_t len;
+
+    if (str[n]!='/' || str[n+1]=='\0') return FALSE;            // ネットマスクは省略されている
+
+    // アドレス部を正しいものに置き換えて，ネットマスク部だけを調べる
+    len = strlen(str+n);
+    buf = (char*)malloc(len+8);
+    if (buf==NULL) return TRUE;
+    memcpy(buf, "0.0.0.0", 7);
+    memcpy(buf+7, str+n, len+1);
+
+    num = to_address_num8_ipv4(buf, 0);
+    free(buf);
+    if (num==NULL) return TRUE;
+    free(num);
+    return FALSE;
+}
+
+
 /**
 tList*  to_ipaddress_list(tList* lp)
 
@@ -76,6 +104,11 @@ tList*  to_ipaddress_list(tList* lp)
 
 FQDNでないドメイン名，文字列は / 以後を無視して文字列のまま 新しいリストに格納する．
 後の is_host_in_list()などを高速に行なうための前処理．
+
+ネットマスクが書かれているが，その形式が正しくない場合（例：10.0.0.0/33）は，ネットマスクが省略されたとはみなさず，
+元の文字列のまま格納し，stderr にメッセージを出力する．この要素は，どのホストにも一致しない．@n
+戻り値を NULL にしないのは，NULL（リスト無し）を「制限無し」とみなすプログラムがあるためである．@n
+@attention 拒否リストの場合は，正しくない行のホストは拒否されない．
 
 @param  lp  変換前（ファイルなどから読み込んだまま）のデータの入ったリスト
 @return 変換して新しく生成したリスト．メモリ不足の場合は NULL（途中まで作ったリストは解放する）．
@@ -103,6 +136,14 @@ tList*  to_ipaddress_list(tList* lp)
                     }
                     ls = add_tList_node_str(ls, addr, NULL);
                     free(addr);
+                    if (ls==NULL) {
+                        del_tList(&lt);
+                        return NULL;
+                    }
+                }
+                else if (_is_invalid_netmask((const char*)lp->ldat.key.buf)) {
+                    print_message("to_ipaddress_list: ERROR: invalid netmask [%s]\n", (char*)lp->ldat.key.buf);
+                    ls = add_tList_node_str(ls, lp->ldat.key.buf, NULL);
                     if (ls==NULL) {
                         del_tList(&lt);
                         return NULL;
@@ -179,7 +220,8 @@ int  is_host_in_list(tList* lp, unsigned char* num, char* hname)
         if (lp->ldat.key.buf!=NULL && strlen((const char*)lp->ldat.key.buf)>0) {
             addr = to_address_num8_ipv4((char*)lp->ldat.key.buf, 0);
             if (addr==NULL && hname!=NULL) {
-                if (_is_host_in_domain((const char*)lp->ldat.key.buf, hname)) return TRUE;
+                // '/' を含むものはホスト名ではない（ネットマスクが正しくない等）
+                if (strchr((const char*)lp->ldat.key.buf, '/')==NULL && _is_host_in_domain((const char*)lp->ldat.key.buf, hname)) return TRUE;
             }
             else if(addr!=NULL && num!=NULL) {
                 int same = is_same_network_num_ipv4(addr, num, &(addr[4]));

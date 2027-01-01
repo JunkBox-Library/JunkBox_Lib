@@ -585,7 +585,7 @@ static bool  _edge_direction(const Vector<double>& a, const Vector<double>& b, d
         d[1] = b.y*0.5 - a.y*0.5;
         d[2] = b.z*0.5 - a.z*0.5;
     }
-    double mx = std::max(std::max(fabs(d[0]), fabs(d[1])), fabs(d[2]));
+    double mx = (std::max)((std::max)(fabs(d[0]), fabs(d[1])), fabs(d[2]));
     if (!std::isfinite(mx) || mx<=0.0) return false;
     int ex = 0;
     frexp(mx, &ex);

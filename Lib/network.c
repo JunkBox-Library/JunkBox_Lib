@@ -11,8 +11,20 @@
 
 
 #include "network.h"
+#include <ctype.h>
 #include <limits.h>
 #include <time.h>
+
+
+static unsigned char*  _get_ipaddr_num(const char* hostname, int family, int flags);
+static void  _prefix_to_netmask(int prefix, unsigned char* mask, int len);
+static int   _parse_netmask(const char* str, unsigned char* mask, int family);
+static int   _getaddrinfo_port(const char* hostname, int port, int family, int socktype, struct addrinfo** address);
+static void  _move_addrinfo_to_head(struct addrinfo** address, struct addrinfo* ap);
+static int   _server_socket(int port, int socktype, int opt, const void* optval, int optlen, int backlog, struct addrinfo** sv_addr, int family);
+static int   _bind_socket(int sofd, struct addrinfo* address);
+static int   _open_socket(int family, int type, int protocol);
+static int   _set_nonblock(int sock);
 
 
 //////////////////////////////////////////////////////////////////////////////////
@@ -51,6 +63,254 @@ void  cleanup_network(void)
 // Berkeley Socket
 //
 
+#ifdef WIN32
+/*
+static int  _socket_to_int(SOCKET sock)
+
+SOCKET を int に変換する．INVALID_SOCKET と，int で表せない値の場合は -1 を返す．
+int で表せない場合は，切り詰めた値では閉じることもできないので，元の値のまま閉じる．
+*/
+static int  _socket_to_int(SOCKET sock)
+{
+    if (sock==INVALID_SOCKET) return -1;
+    if (sock>(SOCKET)INT_MAX) {
+        closesocket(sock);
+        return -1;
+    }
+    return (int)sock;
+}
+#endif
+
+
+/*
+static int  _open_socket(int family, int type, int protocol)
+
+socket() を呼び出す．失敗した場合は -1 を返す．0 は有効なソケット記述子である．
+*/
+static int  _open_socket(int family, int type, int protocol)
+{
+#ifdef WIN32
+    return _socket_to_int(socket(family, type, protocol));
+#else
+    return socket(family, type, protocol);
+#endif
+}
+
+
+/*
+static int  _set_nonblock(int sock)
+
+ソケットをノンブロックに設定する．set_nonblock_socket() と違い，失敗が分かる．失敗してもソケットは閉じない．
+
+@retval 0   成功
+@retval -1  失敗
+*/
+static int  _set_nonblock(int sock)
+{
+#ifdef WIN32
+    u_long val = 1;
+    if (ioctlsocket(sock, FIONBIO, &val)!=0) return -1;
+#else
+    int val = fcntl(sock, F_GETFL, 0);
+    if (val<0) return -1;
+    if (fcntl(sock, F_SETFL, val | O_NONBLOCK)<0) return -1;
+#endif
+    return 0;
+}
+
+
+/**
+static int  _getaddrinfo_port(const char* hostname, int port, int family, int socktype, struct addrinfo** address)
+
+ポート番号の範囲 (0-65535) を確認してから getaddrinfo() を呼び出す．
+
+hostname が NULL で family が AF_UNSPEC の場合（サーバ，バインド用），WIN32 では IPv6 の候補を IPv4 の候補より前に並べる．
+同じファミリーの中の順番は変えない．WIN32 以外では getaddrinfo() が返す順番のままである．
+
+@param      hostname  ホスト名．NULL の場合は任意のアドレス
+@param      port      ポート番号
+@param      family    プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)
+@param      socktype  SOCK_STREAM/SOCK_DGRAM
+@param[out] address   候補のリスト．要 freeaddrinfo()．失敗した場合は NULL
+
+@retval 0      成功．候補が 1個以上ある．
+@retval 0以外  失敗
+*/
+static int  _getaddrinfo_port(const char* hostname, int port, int family, int socktype, struct addrinfo** address)
+{
+    int   err;
+    char* str;
+    struct addrinfo hints;
+
+    *address = NULL;
+    if (port<0 || port>USHRT_MAX) return EAI_SERVICE;
+
+    memset(&hints, 0, sizeof(struct addrinfo));
+    hints.ai_family   = family;
+    hints.ai_flags    = AI_PASSIVE;     // 任意のIPアドレスの接続を許す設定．hostname が NULL でない場合は無視される．
+    hints.ai_socktype = socktype;
+
+    str = itostr_ts(port);
+    if (str==NULL) return EAI_MEMORY;
+    err = getaddrinfo(hostname, str, &hints, address);
+    free(str);
+    if (err!=0) {
+        *address = NULL;
+        return err;
+    }
+    if (*address==NULL) return EAI_NONAME;
+
+#ifdef WIN32
+    if (hostname==NULL && family==AF_UNSPEC) {
+        struct addrinfo*  ap   = *address;
+        struct addrinfo*  ipv6 = NULL;
+        struct addrinfo*  othr = NULL;
+        struct addrinfo** tl6  = &ipv6;
+        struct addrinfo** tlo  = &othr;
+        while (ap!=NULL) {
+            if (ap->ai_family==AF_INET6) {
+                *tl6 = ap;
+                tl6  = &(ap->ai_next);
+            }
+            else {
+                *tlo = ap;
+                tlo  = &(ap->ai_next);
+            }
+            ap = ap->ai_next;
+        }
+        *tlo = NULL;
+        *tl6 = othr;
+        *address = ipv6;
+    }
+#endif
+
+    return 0;
+}
+
+
+/**
+static void  _move_addrinfo_to_head(struct addrinfo** address, struct addrinfo* ap)
+
+リスト中の ap を先頭に移す．udp_recv(), udp_send() 等は先頭の要素を使用するので，実際に使用した候補を先頭にする．
+*/
+static void  _move_addrinfo_to_head(struct addrinfo** address, struct addrinfo* ap)
+{
+    struct addrinfo* pp = *address;
+
+    if (pp==ap) return;
+    while (pp!=NULL && pp->ai_next!=ap) pp = pp->ai_next;
+    if (pp==NULL) return;
+
+    pp->ai_next = ap->ai_next;
+    ap->ai_next = *address;
+    *address = ap;
+}
+
+
+/**
+static int  _server_socket(int port, int socktype, int opt, const void* optval, int optlen, int backlog, struct addrinfo** sv_addr, int family)
+
+サーバソケットを作る関数の本体．候補を順番に試し，最初に成功したものを返す．失敗した候補のソケットは閉じる．@n
+全ての候補が失敗した場合は，最後の候補のエラーを返す．
+
+@param  port     ポート番号．マイナスの場合は ノンブロックとなる．
+@param  socktype SOCK_STREAM/SOCK_DGRAM
+@param  opt      オプションの種類．0以下の場合は設定しない．
+@param  optval   オプションデータ
+@param  optlen   optval の長さ
+@param  backlog  listen() の引数．0以下の場合は listen() を呼び出さない．
+@param  sv_addr  NULL でない場合は addrinfo のリストが返る．先頭が使用した候補である．要 freeaddrinfo(*sv_addr)．失敗した場合は NULL
+@param  family   プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)
+*/
+static int  _server_socket(int port, int socktype, int opt, const void* optval, int optlen, int backlog, struct addrinfo** sv_addr, int family)
+{
+    int    sofd, err, ret;
+    int    nonblock = FALSE;
+    struct addrinfo* address;
+    struct addrinfo* ap;
+
+    if (sv_addr!=NULL) *sv_addr = NULL;
+    if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
+
+    if (port<0) {
+        if (port<-USHRT_MAX) return JBXL_NET_INFO_ERROR;
+        nonblock = TRUE;
+        port = -port;
+    }
+
+    err = _getaddrinfo_port(NULL, port, family, socktype, &address);
+    if (err!=0) return JBXL_NET_INFO_ERROR;
+
+    sofd = -1;
+    ret  = JBXL_NET_SOCKET_ERROR;
+    for (ap=address; ap!=NULL; ap=ap->ai_next) {
+        sofd = _open_socket(ap->ai_family, ap->ai_socktype, ap->ai_protocol);
+        if (sofd<0) {
+            ret = JBXL_NET_SOCKET_ERROR;
+            continue;
+        }
+
+        err = 0;
+        if (nonblock) {
+            err = _set_nonblock(sofd);
+            if (err<0) ret = JBXL_NET_OPTION_ERROR;
+        }
+        if (err>=0 && opt>0) {
+            #ifdef WIN32
+                err = setsockopt(sofd, SOL_SOCKET, opt, (const char*)optval, optlen);
+            #else
+                err = setsockopt(sofd, SOL_SOCKET, opt, optval, optlen);
+            #endif
+            if (err<0) ret = JBXL_NET_OPTION_ERROR;
+        }
+        if (err>=0) {
+            err = bind(sofd, ap->ai_addr, (int)ap->ai_addrlen);
+            if (err<0) ret = JBXL_NET_BIND_ERROR;
+        }
+        if (err>=0 && backlog>0) {
+            err = listen(sofd, backlog);
+            if (err<0) ret = JBXL_NET_LISTEN_ERROR;
+        }
+        if (err>=0) break;
+
+        socket_close(sofd);
+        sofd = -1;
+    }
+
+    if (sofd<0) {
+        freeaddrinfo(address);
+        return ret;
+    }
+
+    if (sv_addr!=NULL) {
+        _move_addrinfo_to_head(&address, ap);
+        *sv_addr = address;
+    }
+    else freeaddrinfo(address);
+
+    return sofd;
+}
+
+
+/**
+static int  _bind_socket(int sofd, struct addrinfo* address)
+
+既存のソケットに，候補を順番にバインドする．ソケットとファミリーの異なる候補は失敗するので，次の候補を試す．
+
+@retval 0   成功
+@retval -1  全ての候補が失敗
+*/
+static int  _bind_socket(int sofd, struct addrinfo* address)
+{
+    struct addrinfo* ap;
+
+    for (ap=address; ap!=NULL; ap=ap->ai_next) {
+        if (bind(sofd, ap->ai_addr, (int)ap->ai_addrlen)==0) return 0;
+    }
+    return -1;
+}
+
+
 /**
 int  _udp_server_socket(int port, struct addrinfo** sv_addr, int family) 
 
@@ -61,7 +321,7 @@ IPv4/IPv6 の UDPサーバソケットを作り,接続待ち状態になる．
 @param  port    ポート番号
 @param  sv_addr addrinfo 構造体へのポインタへのポインタが返る．要 freeaddrinfo(*sv_addr)
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR  ソケットが作成できなかった．
@@ -70,67 +330,10 @@ IPv4/IPv6 の UDPサーバソケットを作り,接続待ち状態になる．
 */
 int  _udp_server_socket(int port, struct addrinfo** sv_addr, int family) 
 {
-    int    sofd, err, nullflg = OFF;
-    struct addrinfo  hints;
-    struct addrinfo* address;
-    int    nonblock = FALSE;
-
-    if (sv_addr==NULL) {
-        nullflg = ON;
-        sv_addr = &address;
-    }
-    if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
-    //
-    if (port<0) {
-        nonblock = TRUE;
-        port = -port;
-    }
-
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE; // 任意のIPアドレスの接続を許す設定．サーバ用．
-    hints.ai_socktype = SOCK_DGRAM;  
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, sv_addr);
-    freeNull(str);
-    if (err!=0) {
-        *sv_addr = NULL;
-        return JBXL_NET_INFO_ERROR;
-    }
-
-    sofd = (int)socket((*sv_addr)->ai_family, (*sv_addr)->ai_socktype, (*sv_addr)->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(*sv_addr);
-        *sv_addr = NULL;
-        return JBXL_NET_SOCKET_ERROR;
-    }
-    if (nonblock) sofd = set_nonblock_socket(sofd);
- 
     // TIME_WAIT しない設定．
     int lg = 1;
-    #ifdef WIN32
-        err = setsockopt(sofd, SOL_SOCKET, SO_REUSEADDR, (const char*)&lg, sizeof(lg));
-    #else
-        err = setsockopt(sofd, SOL_SOCKET, SO_REUSEADDR, &lg, sizeof(lg));
-    #endif
-    if (err<0) {
-        freeaddrinfo(*sv_addr);
-        *sv_addr = NULL;
-        socket_close(sofd);
-        return JBXL_NET_OPTION_ERROR;
-    } 
 
-    err = bind(sofd, (*sv_addr)->ai_addr, (int)(*sv_addr)->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(*sv_addr);
-        *sv_addr = NULL;
-        socket_close(sofd);
-        return JBXL_NET_BIND_ERROR;
-    }
-
-    if (nullflg) freeaddrinfo(*sv_addr);
-    return sofd;
+    return _server_socket(port, SOCK_DGRAM, SO_REUSEADDR, &lg, sizeof(lg), 0, sv_addr, family);
 }
 
 
@@ -147,7 +350,7 @@ IPv4/IPv6 の UDPサーバソケットを作り,接続待ち状態になる．�
 @param  optlen  optval の長さ
 @param  sv_addr addrinfo 構造体へのポインタへのポインタが返る．要 freeaddrinfo(*sv_addr)
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR   ソケットが作成できなかった．
@@ -157,67 +360,7 @@ IPv4/IPv6 の UDPサーバソケットを作り,接続待ち状態になる．�
 */
 int  _udp_server_socket_setopt(int port, int opt, const void* optval, int optlen, struct addrinfo** sv_addr, int family) 
 {
-    int    sofd, err, nullflg = OFF;
-    struct addrinfo  hints;
-    struct addrinfo* address;
-    int    nonblock = FALSE;
-
-    if (sv_addr==NULL) {
-        nullflg = ON;
-        sv_addr = &address;
-    }
-    if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
-    //
-    if (port<0) {
-        nonblock = TRUE;
-        port = -port;
-    }
-
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_DGRAM;  
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, sv_addr);
-    freeNull(str);
-    if (err!=0) {
-        *sv_addr = NULL;
-        return JBXL_NET_INFO_ERROR;
-    }
-
-    sofd = (int)socket((*sv_addr)->ai_family, (*sv_addr)->ai_socktype, (*sv_addr)->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(*sv_addr);
-        *sv_addr = NULL;
-        return JBXL_NET_SOCKET_ERROR;
-    }
-    if (nonblock) sofd = set_nonblock_socket(sofd);
- 
-    if (opt>0) {
-        #ifdef WIN32
-            err = setsockopt(sofd, SOL_SOCKET, opt, (const char*)optval, optlen);
-        #else
-            err = setsockopt(sofd, SOL_SOCKET, opt, optval, optlen);
-        #endif
-        if (err<0) {
-            freeaddrinfo(*sv_addr);
-            *sv_addr = NULL;
-            socket_close(sofd);
-            return JBXL_NET_OPTION_ERROR;
-        } 
-    }
- 
-    err = bind(sofd, (*sv_addr)->ai_addr, (int)(*sv_addr)->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(*sv_addr);
-        *sv_addr = NULL;
-        socket_close(sofd);
-        return JBXL_NET_BIND_ERROR;
-    }
-
-    if (nullflg) freeaddrinfo(*sv_addr);
-    return sofd;
+    return _server_socket(port, SOCK_DGRAM, opt, optval, optlen, 0, sv_addr, family);
 }
 
 
@@ -233,7 +376,7 @@ UDPのクライアントソケットを作る．
 @param  port     サーバポート番号
 @param  sv_addr  addrinfo 構造体へのポインタへのポインタが返る．要 freeaddrinfo(*sv_addr)
 @param  family   プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                 AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                 複数の候補がある場合は，getaddrinfo() が返す順番で，成功するまで試みる．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR  ソケットが作成できなかった．
@@ -242,31 +385,26 @@ UDPのクライアントソケットを作る．
 int  _udp_client_socket(char* hostname, int port, struct addrinfo** sv_addr, int family)
 {
     int    sofd, err;
-    struct addrinfo  hints;
+    struct addrinfo* ap;
  
     if (sv_addr==NULL) return JBXL_NET_INFO_ERROR;
     if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
 
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE; // 任意のIPアドレスの接続を許す設定．本来はサーバ用．多分不必要（無視される）．
-    hints.ai_socktype = SOCK_DGRAM;  
- 
-    char* str = itostr_ts(port);
-    err = getaddrinfo(hostname, str, &hints, sv_addr);
-    freeNull(str);
-    if (err!=0) {
-        *sv_addr = NULL;
-        return JBXL_NET_INFO_ERROR;
-    }
+    err = _getaddrinfo_port(hostname, port, family, SOCK_DGRAM, sv_addr);
+    if (err!=0) return JBXL_NET_INFO_ERROR;
 
-    sofd = (int)socket((*sv_addr)->ai_family, (*sv_addr)->ai_socktype, (*sv_addr)->ai_protocol);
+    sofd = -1;
+    for (ap=*sv_addr; ap!=NULL; ap=ap->ai_next) {
+        sofd = _open_socket(ap->ai_family, ap->ai_socktype, ap->ai_protocol);
+        if (sofd>=0) break;
+    }
     if (sofd<0) {
         freeaddrinfo(*sv_addr);
         *sv_addr = NULL;
         return JBXL_NET_SOCKET_ERROR;
     }
 
+    _move_addrinfo_to_head(sv_addr, ap);
     return sofd;
 }
 
@@ -279,7 +417,7 @@ UDPソケットにポートをバインドする．
 @param  sofd    バインドするソケットの記述子．
 @param  port    ポート番号
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_BIND_ERROR   バインドに失敗．
@@ -288,30 +426,21 @@ UDPソケットにポートをバインドする．
 int  _udp_bind(int sofd, int port, int family) 
 {
     int    err;
-    struct addrinfo  hints;
     struct addrinfo* address;
  
-    if (sofd<=0) return sofd;
+    if (sofd<0) return sofd;
     if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
 
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_DGRAM;  
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
+    err = _getaddrinfo_port(NULL, port, family, SOCK_DGRAM, &address);
     if (err!=0) return JBXL_NET_INFO_ERROR;
- 
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
+
+    err = _bind_socket(sofd, address);
+    freeaddrinfo(address);
     if (err<0) {
-        freeaddrinfo(address);
         socket_close(sofd);
         return JBXL_NET_BIND_ERROR;
     }
 
-    freeaddrinfo(address);
     return sofd;
 }
 
@@ -327,7 +456,7 @@ IPv4/IPv6 のUDPソケットにポートをバインドする．オプション�
 @param  optval  オプションデータ
 @param  optlen  optval の長さ
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_OPTION_ERROR  オプションの設定に失敗．
@@ -337,10 +466,9 @@ IPv4/IPv6 のUDPソケットにポートをバインドする．オプション�
 int  _udp_bind_setopt(int sofd, int port, int opt, const void* optval, int optlen, int family) 
 {
     int    err;
-    struct addrinfo  hints;
     struct addrinfo* address;
  
-    if (sofd<=0) return sofd;
+    if (sofd<0) return sofd;
     if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
 
     if (opt>0) {
@@ -355,27 +483,19 @@ int  _udp_bind_setopt(int sofd, int port, int opt, const void* optval, int optle
         } 
     }
 
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_DGRAM;  
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
+    err = _getaddrinfo_port(NULL, port, family, SOCK_DGRAM, &address);
     if (err!=0) {
         socket_close(sofd);
         return JBXL_NET_INFO_ERROR;
     }
- 
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
+
+    err = _bind_socket(sofd, address);
+    freeaddrinfo(address);
     if (err<0) {
-        freeaddrinfo(address);
         socket_close(sofd);
         return JBXL_NET_BIND_ERROR;
     }
 
-    freeaddrinfo(address);
     return sofd;
 }
 
@@ -390,7 +510,7 @@ IPv4/IPv6 のTCPのサーバソケットを作り，リッスンにより接続�
 
 @param  port    ポート番号．マイナスの場合は ノンブロックとなる．
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR  ソケットが作成できなかった．
@@ -400,64 +520,10 @@ IPv4/IPv6 のTCPのサーバソケットを作り，リッスンにより接続�
 */
 int  _tcp_server_socket(int port, int family) 
 {
-    int    sofd, err;
-    struct addrinfo  hints;
-    struct addrinfo* address;
-    int    nonblock = FALSE;
- 
-    if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
-
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    if (port<0) {
-        nonblock = TRUE;
-        port = -port;
-    }
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
-    if (err!=0) return JBXL_NET_INFO_ERROR;
-
-    sofd = (int)socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(address);
-        return JBXL_NET_SOCKET_ERROR;
-    }
-    if (nonblock) sofd = set_nonblock_socket(sofd);
-
     // TIME_WAIT しない設定．
     int lg = 1;
-    #ifdef WIN32
-        err = setsockopt(sofd, SOL_SOCKET, SO_REUSEADDR, (const char*)&lg, sizeof(lg));
-    #else
-        err = setsockopt(sofd, SOL_SOCKET, SO_REUSEADDR, &lg, sizeof(lg));
-    #endif
-    if (err<0) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_OPTION_ERROR;
-    }
 
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_BIND_ERROR;
-    }
-
-    err = listen(sofd, 10);
-    if (err==-1) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_LISTEN_ERROR;
-    }
-
-    freeaddrinfo(address);
-    return sofd;
+    return _server_socket(port, SOCK_STREAM, SO_REUSEADDR, &lg, sizeof(lg), 10, NULL, family);
 }
 
 
@@ -475,7 +541,7 @@ IPv4/IPv6 のTCPのサーバソケットを作り，リッスンにより接続�
 @param  optval  オプションデータ
 @param  optlen  optval の長さ
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR  ソケットが作成できなかった．
@@ -486,64 +552,7 @@ IPv4/IPv6 のTCPのサーバソケットを作り，リッスンにより接続�
 */
 int  _tcp_server_socket_setopt(int port, int opt, const void* optval, int optlen, int family) 
 {
-    int    sofd, err;
-    struct addrinfo  hints;
-    struct addrinfo* address;
-    int    nonblock = FALSE;
- 
-    if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
-
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    if (port<0) {
-        nonblock = TRUE;
-        port = -port;
-    }
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
-    if (err!=0) return JBXL_NET_INFO_ERROR;
-
-    sofd = (int)socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(address);
-        return JBXL_NET_SOCKET_ERROR;
-    }
-    if (nonblock) sofd = set_nonblock_socket(sofd);
-
-    if (opt>0) {
-        #ifdef WIN32
-            err = setsockopt(sofd, SOL_SOCKET, opt, (const char*)optval, optlen);
-        #else
-            err = setsockopt(sofd, SOL_SOCKET, opt, optval, optlen);
-        #endif
-        if (err<0) {
-            freeaddrinfo(address);
-            socket_close(sofd);
-            return JBXL_NET_OPTION_ERROR;
-        }
-    }
-
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_BIND_ERROR;
-    }
-
-    err = listen(sofd, 10);
-    if (err==-1) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_LISTEN_ERROR;
-    }
-
-    freeaddrinfo(address);
-    return sofd;
+    return _server_socket(port, SOCK_STREAM, opt, optval, optlen, 10, NULL, family);
 }
 
 
@@ -557,7 +566,7 @@ tcp_server_socket() との違いは listen()関数を呼び出さない点にあ
 
 @param  port    ポート番号．
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR  ソケットが作成できなかった．
@@ -566,57 +575,10 @@ tcp_server_socket() との違いは listen()関数を呼び出さない点にあ
 */
 int  _tcp_server_bind(int port, int family) 
 {
-    int    sofd, err;
-    struct addrinfo  hints;
-    struct addrinfo* address;
-    int    nonblock = FALSE;
-
-    if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
-
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    if (port<0) {
-        nonblock = TRUE;
-        port = -port;
-    }
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
-    if (err!=0) return JBXL_NET_INFO_ERROR;
-
-    sofd = (int)socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(address);
-        return JBXL_NET_SOCKET_ERROR;
-    }
-    if (nonblock) sofd = set_nonblock_socket(sofd);
-
     // TIME_WAIT しない設定．
     int lg = 1;
-    #ifdef WIN32
-        err = setsockopt(sofd, SOL_SOCKET, SO_REUSEADDR, (const char*)&lg, sizeof(lg));
-    #else
-        err = setsockopt(sofd, SOL_SOCKET, SO_REUSEADDR, &lg, sizeof(lg));
-    #endif
-    if (err<0) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_OPTION_ERROR;
-    }
 
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_BIND_ERROR;
-    }
-
-    freeaddrinfo(address);
-    return sofd;
+    return _server_socket(port, SOCK_STREAM, SO_REUSEADDR, &lg, sizeof(lg), 0, NULL, family);
 }
 
 
@@ -633,7 +595,7 @@ tcp_server_socket() との違いは listen()関数を呼び出さない点にあ
 @param  optval  オプションデータ
 @param  optlen  optval の長さ
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR  ソケットが作成できなかった．
@@ -643,71 +605,22 @@ tcp_server_socket() との違いは listen()関数を呼び出さない点にあ
  */
 int  _tcp_server_bind_setopt(int port, int opt, const void* optval, int optlen, int family) 
 {
-    int    sofd, err;
-    struct addrinfo  hints;
-    struct addrinfo* address;
-    int    nonblock = FALSE;
- 
-    if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
-
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    if (port<0) {
-        nonblock = TRUE;
-        port = -port;
-    }
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
-    if (err!=0) return JBXL_NET_INFO_ERROR;
-
-    sofd = (int)socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(address);
-        return JBXL_NET_SOCKET_ERROR;
-    }
-    if (nonblock) sofd = set_nonblock_socket(sofd);
-
-    if (opt>0) {
-        #ifdef WIN32
-            err = setsockopt(sofd, SOL_SOCKET, opt, (const char*)optval, optlen);
-        #else
-            err = setsockopt(sofd, SOL_SOCKET, opt, optval, optlen);
-        #endif
-        if (err<0) {
-            freeaddrinfo(address);
-            socket_close(sofd);
-            return JBXL_NET_OPTION_ERROR;
-        }
-    }
-
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_BIND_ERROR;
-    }
-
-    freeaddrinfo(address);
-    return sofd;
+    return _server_socket(port, SOCK_STREAM, opt, optval, optlen, 0, NULL, family);
 }
 
 
 /**
 int  _tcp_client_socket(char* hostname, int port, int family) 
 
-IPv4/IPv6 のTCPのクライアントソケットを作り，サーバに接続する．
+IPv4/IPv6 のTCPのクライアントソケットを作り，サーバに接続する．@n
+タイムアウトは無い．候補が複数ある場合は，最大で（OS の接続のタイムアウト時間×候補の数）だけ待つことがある．
 
 この関数内で呼び出されるネットワーク関数: socket(), getaddrinfo(), connect()
 
 @param  hostname サーバ名
 @param  port     サーバポート番号
 @param  family   プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                 AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                 複数の候補がある場合は，getaddrinfo() が返す順番で，成功するまで試みる．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR   ソケットが作成できなかった．
@@ -716,37 +629,34 @@ IPv4/IPv6 のTCPのクライアントソケットを作り，サーバに接続�
  */
 int  _tcp_client_socket(char* hostname, int port, int family) 
 {
-    int    sofd, err;
-    struct addrinfo  hints;
+    int    sofd, err, ret;
     struct addrinfo* address;
+    struct addrinfo* ap;
  
     if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
 
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(hostname, str, &hints, &address);
-    freeNull(str);
+    err = _getaddrinfo_port(hostname, port, family, SOCK_STREAM, &address);
     if (err!=0) return JBXL_NET_INFO_ERROR;
 
-    sofd = (int)socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(address);
-        return JBXL_NET_SOCKET_ERROR;
-    }
+    ret = JBXL_NET_SOCKET_ERROR;
+    for (ap=address; ap!=NULL; ap=ap->ai_next) {
+        sofd = _open_socket(ap->ai_family, ap->ai_socktype, ap->ai_protocol);
+        if (sofd<0) {
+            ret = JBXL_NET_SOCKET_ERROR;
+            continue;
+        }
 
-    err = connect(sofd, address->ai_addr, (int)address->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(address);
+        err = connect(sofd, ap->ai_addr, (int)ap->ai_addrlen);
+        if (err>=0) {
+            freeaddrinfo(address);
+            return sofd;
+        }
+        ret = JBXL_NET_CONNECT_ERROR;
         socket_close(sofd);
-        return JBXL_NET_CONNECT_ERROR;
     }
 
     freeaddrinfo(address);
-    return sofd;
+    return ret;
 }
 
 
@@ -761,7 +671,7 @@ IPv4/IPv6 のTCPのクライアントソケットを作り，サーバに接続�
 @param  sport    サーバポート番号
 @param  cport    自分のポート番号
 @param  family   プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                 AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                 複数の候補がある場合は，getaddrinfo() が返す順番で，成功するまで試みる．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_SOCKET_ERROR   ソケットが作成できなかった．
@@ -771,54 +681,48 @@ IPv4/IPv6 のTCPのクライアントソケットを作り，サーバに接続�
  */
 int  _tcp_client_bind_socket(char* hostname, int sport, int cport, int family)  
 {
-    int    sofd, err;
-    struct addrinfo  hints;
+    int    sofd, err, ret;
     struct addrinfo* address;
+    struct addrinfo* local;
+    struct addrinfo* ap;
  
     if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
 
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    char* str = itostr_ts(cport);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
+    err = _getaddrinfo_port(hostname, sport, family, SOCK_STREAM, &address);
     if (err!=0) return JBXL_NET_INFO_ERROR;
 
-    sofd = (int)socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-    if (sofd<0) {
-        freeaddrinfo(address);
-        return JBXL_NET_SOCKET_ERROR;
+    ret = JBXL_NET_SOCKET_ERROR;
+    for (ap=address; ap!=NULL; ap=ap->ai_next) {
+        // 自分側は，接続先の候補と同じファミリーにする
+        err = _getaddrinfo_port(NULL, cport, ap->ai_family, SOCK_STREAM, &local);
+        if (err!=0) {
+            ret = JBXL_NET_INFO_ERROR;
+            continue;
+        }
+
+        sofd = _open_socket(ap->ai_family, ap->ai_socktype, ap->ai_protocol);
+        if (sofd<0) {
+            freeaddrinfo(local);
+            ret = JBXL_NET_SOCKET_ERROR;
+            continue;
+        }
+
+        err = _bind_socket(sofd, local);
+        freeaddrinfo(local);
+        if (err<0) ret = JBXL_NET_BIND_ERROR;
+        else {
+            err = connect(sofd, ap->ai_addr, (int)ap->ai_addrlen);
+            if (err>=0) {
+                freeaddrinfo(address);
+                return sofd;
+            }
+            ret = JBXL_NET_CONNECT_ERROR;
+        }
+        socket_close(sofd);
     }
 
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_BIND_ERROR;
-    }
     freeaddrinfo(address);
-
-    //
-    str = itostr_ts(sport);
-    err = getaddrinfo(hostname, str, &hints, &address);
-    freeNull(str);
-    if (err!=0) {
-        socket_close(sofd);
-        return JBXL_NET_INFO_ERROR;
-    }
-
-    err = connect(sofd, address->ai_addr, (int)address->ai_addrlen);
-    if (err<0) {
-        freeaddrinfo(address);
-        socket_close(sofd);
-        return JBXL_NET_CONNECT_ERROR;
-    }
-
-    freeaddrinfo(address);
-    return sofd;
+    return ret;
 }
 
 
@@ -830,7 +734,7 @@ IPv4/IPv6 のTCPソケットにポートをバインドする．
 @param  sofd    バインドするソケットの記述子．
 @param  port    ポート番号
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_BIND_ERROR   バインドに失敗．
@@ -839,33 +743,24 @@ IPv4/IPv6 のTCPソケットにポートをバインドする．
 int  _tcp_bind(int sofd, int port, int family)  
 {
     int    err;
-    struct addrinfo  hints;
     struct addrinfo* address;
  
-    if (sofd<=0) return sofd;
+    if (sofd<0) return sofd;
     if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
 
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
+    err = _getaddrinfo_port(NULL, port, family, SOCK_STREAM, &address);
     if (err!=0) {
         socket_close(sofd);
         return JBXL_NET_INFO_ERROR;
     }
 
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
+    err = _bind_socket(sofd, address);
+    freeaddrinfo(address);
     if (err<0) {
-        freeaddrinfo(address);
         socket_close(sofd);
         return JBXL_NET_BIND_ERROR;
     }
 
-    freeaddrinfo(address);
     return sofd;
 }
 
@@ -881,7 +776,7 @@ IPv4/IPv6 のTCPソケットにポートをバインドする．オプション�
 @param  optval  オプションデータ
 @param  optlen  optval の長さ
 @param  family  プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                AF_UNSPEC の場合は先ずIPv6で試み，不可ならIPv4で試みる（WIN32 以外では getaddrinfo() が返す順番で試みる）．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_OPTION_ERROR   オプションの設定に失敗．
@@ -891,10 +786,9 @@ IPv4/IPv6 のTCPソケットにポートをバインドする．オプション�
 int  _tcp_bind_setopt(int sofd, int port, int opt, const void* optval, int optlen, int family)
 {
     int    err;
-    struct addrinfo  hints;
     struct addrinfo* address;
  
-    if (sofd<=0) return sofd;
+    if (sofd<0) return sofd;
     if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
 
     if (opt>0) {
@@ -909,27 +803,19 @@ int  _tcp_bind_setopt(int sofd, int port, int opt, const void* optval, int optle
         } 
     }
 
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(NULL, str, &hints, &address);
-    freeNull(str);
+    err = _getaddrinfo_port(NULL, port, family, SOCK_STREAM, &address);
     if (err!=0) {
         socket_close(sofd);
         return JBXL_NET_INFO_ERROR;
     }
 
-    err = bind(sofd, address->ai_addr, (int)address->ai_addrlen);
+    err = _bind_socket(sofd, address);
+    freeaddrinfo(address);
     if (err<0) {
-        freeaddrinfo(address);
         socket_close(sofd);
         return JBXL_NET_BIND_ERROR;
     }
 
-    freeaddrinfo(address);
     return sofd;
 }
 
@@ -945,7 +831,7 @@ IPv4/IPv6 のTCPのクライアントソケットを通して，サーバに接�
 @param  hostname サーバ名
 @param  port     サーバポート番号
 @param  family   プロトコルファミリー（AF_INET/AF_INET6/AF_UNSPEC)． 
-                 AF_UNSPEC の場合は先ずIPv6で接続を試み，不可ならIPv4で接続する．
+                 getaddrinfo() が返す最初の候補にだけ接続する．ソケットとファミリーを合わせること．
 
 @retval 0以上  作成されたソケット記述子．
 @retval JBXL_NET_INFO_ERROR      ホスト情報の取得に失敗．
@@ -954,32 +840,24 @@ IPv4/IPv6 のTCPのクライアントソケットを通して，サーバに接�
 int  _tcp_connect(int sofd, char* hostname, int port, int family) 
 {
     int    err;
-    struct addrinfo  hints;
     struct addrinfo* address;
  
+    if (sofd<0) return JBXL_NET_CONNECT_ERROR;          // 0 は有効なソケット記述子
     if (family!=AF_INET && family!=AF_INET6 && family!=AF_UNSPEC) family = AF_UNSPEC;
 
-    memset(&hints, 0, sizeof(struct addrinfo));
-    hints.ai_family   = family;
-    hints.ai_flags    = AI_PASSIVE;
-    hints.ai_socktype = SOCK_STREAM;  
-
-    char* str = itostr_ts(port);
-    err = getaddrinfo(hostname, str, &hints, &address);
-    freeNull(str);
+    err = _getaddrinfo_port(hostname, port, family, SOCK_STREAM, &address);
     if (err!=0) {
         socket_close(sofd);
         return JBXL_NET_INFO_ERROR;
     }
 
     err = connect(sofd, address->ai_addr, (int)address->ai_addrlen);
+    freeaddrinfo(address);
     if (err<0) {
-        freeaddrinfo(address);
         socket_close(sofd);
         return JBXL_NET_CONNECT_ERROR;
     }
 
-    freeaddrinfo(address);
     return 0;
 }
 
@@ -999,15 +877,26 @@ accept()でブロック中に割り込みが掛かって，accept()が失敗で�
  */
 int accept_intr(int sock, struct sockaddr* cl_addr, socklen_t* cdlen)
 {
+#ifdef WIN32
+    SOCKET sofd;
+
+    // エラーの原因は errno ではなく WSAGetLastError() で分かる
+    do {
+        sofd = accept(sock, cl_addr, cdlen);
+    } while (sofd==INVALID_SOCKET && WSAGetLastError()==WSAEINTR);
+
+    return _socket_to_int(sofd);
+#else
     int nsofd = 0;
 
     do {
-        nsofd = (int)accept(sock, cl_addr, cdlen);
+        nsofd = accept(sock, cl_addr, cdlen);
     } while (nsofd==-1 && errno==EINTR);
 
     //if (nsofd<0) Error("accept_intr");
 
     return nsofd;
+#endif
 }
 
 
@@ -1462,7 +1351,7 @@ int  tcp_recv_mstream(int sock, char* mesg, int sz, mstream* sb, int tm)
 /*
 static long long  _monotonic_msec(void)
 
-単調時計の現在値（ミリ秒）．時刻の変更（NTP や手動設定）の影響を受けない．
+単調時計の現在値（ミリ秒）．時刻の変更（NTP や手動設定）の影響を受けない．取得できない場合は -1 を返す．
 Windows では GetTickCount64()，それ以外では clock_gettime(CLOCK_MONOTONIC) を使う．
 */
 static long long  _monotonic_msec(void)
@@ -1471,7 +1360,7 @@ static long long  _monotonic_msec(void)
     return (long long)GetTickCount64();
 #else
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)!=0) return -1;
     return (long long)ts.tv_sec*1000 + ts.tv_nsec/1000000;
 #endif
 }
@@ -1490,10 +1379,14 @@ poll() (Windows では WSAPoll()) で最大 tm秒待つ．select() と違い，�
 static int  _poll_sockets(struct pollfd* fds, int nfds, int tm)
 {
     if (tm<0) tm = 0;
-    const long long deadline = _monotonic_msec() + (long long)tm*1000;
+    long long now = _monotonic_msec();
+    if (now<0) return -1;
+    const long long deadline = now + (long long)tm*1000;
 
     for (;;) {
-        long long msec = deadline - _monotonic_msec();
+        now = _monotonic_msec();
+        if (now<0) return -1;
+        long long msec = deadline - now;
         if (msec<0) msec = 0;
         if (msec>INT_MAX) msec = INT_MAX;
 
@@ -1610,19 +1503,20 @@ struct sockaddr*  make_sockaddr_bynum(unsigned char* addr, int port, int family)
 バイナリの IPv4/IPv6 アドレスとポート番号から 有効な struct sockaddr を作り出す
 
 @param  addr    バイナリのIPアドレス（IPv4/IPv6） 
-@param  port    ポート番号
+@param  port    ポート番号．0-65535
 @param  family  プロトコルファミリー（AF_INET/AF_INET6)
-@return sa      struct sockaddr へのポインタ．要 free
+@return sa      struct sockaddr へのポインタ．要 free．port が範囲外の場合は NULL
 */
 struct sockaddr*  make_sockaddr_bynum(unsigned char* addr, int port, int family)
 {
     if (addr==NULL) return NULL;
+    if (port<0 || port>USHRT_MAX) return NULL;
 
     if (family==AF_INET6) {
         struct sockaddr_in6* sa = (struct sockaddr_in6*)calloc(1, sizeof(*sa));
         if (sa==NULL) return NULL;
         sa->sin6_family = AF_INET6;
-        sa->sin6_port = htons(port);
+        sa->sin6_port = htons((unsigned short)port);
         memcpy(&sa->sin6_addr, addr, sizeof(sa->sin6_addr));
         return (struct sockaddr*)sa;
     }
@@ -1630,7 +1524,7 @@ struct sockaddr*  make_sockaddr_bynum(unsigned char* addr, int port, int family)
     struct sockaddr_in* sa = (struct sockaddr_in*)calloc(1, sizeof(*sa));
     if (sa==NULL) return NULL;
     sa->sin_family = AF_INET;
-    sa->sin_port = htons(port);
+    sa->sin_port = htons((unsigned short)port);
     memcpy(&sa->sin_addr, addr, sizeof(sa->sin_addr));
     return (struct sockaddr*)sa;
 }
@@ -1642,26 +1536,20 @@ struct sockaddr*  make_sockaddr_bystr(const char* addr, int port)
 文字列の IPv4/IPv6 アドレスとポート番号から 有効な struct sockaddr を作り出す
 
 @param  addr    文字列のIPアドレス（IPv4/IPv6） 
-@param  port    ポート番号
-@return sa      struct sockaddr へのポインタ．要 free
+@param  port    ポート番号．0-65535
+@return sa      struct sockaddr へのポインタ．要 free．addr が数値のアドレスでない，または port が範囲外の場合は NULL
 */
 struct sockaddr*  make_sockaddr_bystr(const char* addr, int port)
 {
     int   err, family = -1;
-    char* pp;
     unsigned char num[16];
     struct sockaddr* sa;
 
-    pp = strstr((char*)addr, ".");
-    if (pp!=NULL) {
-        family = AF_INET;
-    }
-    else {
-        pp = strstr((char*)addr, ":");
-        if (pp!=NULL) {
-            family = AF_INET6;
-        }
-    }
+    if (addr==NULL) return NULL;
+
+    // IPv4射影アドレス (::ffff:192.0.2.1) は '.' も含むので，先に ':' を調べる
+    if      (strchr(addr, ':')!=NULL) family = AF_INET6;
+    else if (strchr(addr, '.')!=NULL) family = AF_INET;
     if (family<0) return NULL;
 
     memset(num, 0, 16);
@@ -1858,11 +1746,28 @@ unsigned char*  get_ipaddr_byname_num(const char* hostname, int family)
 */
 unsigned char*  get_ipaddr_byname_num(const char* hostname, int family)
 {
+    return _get_ipaddr_num(hostname, family, 0);
+}
+
+
+/**
+static unsigned char*  _get_ipaddr_num(const char* hostname, int family, int flags)
+
+get_ipaddr_byname_num() の本体．
+
+@param  hostname ホスト名
+@param  family   IPのアドレスファミリー AF_INET/AF_INET6
+@param  flags    getaddrinfo() の ai_flags．AI_NUMERICHOST なら数値のアドレスだけを受け付け，名前解決をしない．
+@return IPv4/IPv6 アドレス（バイナリ）へのポインタ（長さ 4/16Byte）．要 free
+*/
+static unsigned char*  _get_ipaddr_num(const char* hostname, int family, int flags)
+{
     if (hostname==NULL) return NULL;
     if (family!=AF_INET6) family = AF_INET;
 
     struct addrinfo hints;
     memset(&hints, 0, sizeof(hints));
+    hints.ai_flags = flags;
     struct addrinfo* address;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_family = family;
@@ -1892,30 +1797,51 @@ unsigned char*  get_ipaddr_byname_num(const char* hostname, int family)
 #include <iphlpapi.h>
 #pragma comment( lib, "iphlpapi.lib" )
 
+/**
+char* get_myipaddr(int family)
+
+自分の IPv4/IPv6 アドレスとネットマスクを [IPアドレス]/[ネットマスク] の形式の文字列で返す．@n
+例：192.168.1.10/255.255.255.0，2001:db8::1/ffff:ffff:ffff:ffff::
+
+ループバック，リンクローカル (169.254.0.0/16，fe80::/10)，未指定アドレスは対象としない．@n
+稼働していないインターフェイスのアドレス，有効期間が切れたアドレス，使用できない状態のアドレス（重複検出中，重複等）も対象としない．@n
+該当するアドレスが複数ある場合は，OS が返す順番で最初のものを返す．
+
+@attention 対象とするアドレスの条件は WIN32 の場合である．Linux の場合は，インターフェイスの稼働状態，アドレスの有効期間と状態は調べない．
+また，除外するループバックは 127.0.0.1 と ::1 で始まるもの，IPv6 のリンクローカルは fe80: で始まるものだけである．
+
+@param  family  プロトコルファミリー（AF_INET/AF_INET6)
+
+@return [IPアドレス]/[ネットマスク]（文字列）へのポインタ．要 free
+@retval NULL  該当するアドレスが無い．または取得に失敗した．
+*/
 char* get_myipaddr(int family)
 {
-    int   len, prefix, fndflg;
+    int   i, len, alen, salen, prefix, fndflg;
     char* ipa;
     char  address[LNAME];
+    unsigned char ip[16], mask[16];
     IP_ADAPTER_ADDRESSES* pp, * pl;
     IP_ADAPTER_UNICAST_ADDRESS* pu;
 
-    len = LEN_IPADDR6;
-    if (family != AF_INET6) {
-        len = LEN_IPADDR;
-        family = AF_INET;
-    }
+    if (family != AF_INET6) family = AF_INET;
+    alen  = (family == AF_INET6) ? 16 : 4;
+    salen = (family == AF_INET6) ? (int)sizeof(struct sockaddr_in6) : (int)sizeof(struct sockaddr_in);
 
+    // 必要なサイズは呼び出しの間に変わることがあるので，回数を限って繰り返す
     ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
-    DWORD err, size = 0;
+    ULONG err = ERROR_BUFFER_OVERFLOW, size = 0;
 
-    err = GetAdaptersAddresses(family, flags, NULL, NULL, &size);
-    if (err != ERROR_BUFFER_OVERFLOW) return NULL;
-
-    pp = (IP_ADAPTER_ADDRESSES*)malloc(size);
-    if (pp == NULL) return NULL;
-    memset(pp, 0, size);
-    err = GetAdaptersAddresses(family, flags, NULL, pp, &size);
+    pp = NULL;
+    for (i = 0; i < 5 && err == ERROR_BUFFER_OVERFLOW; i++) {
+        if (size > 0) {
+            free(pp);
+            pp = (IP_ADAPTER_ADDRESSES*)malloc(size);
+            if (pp == NULL) return NULL;
+            memset(pp, 0, size);
+        }
+        err = GetAdaptersAddresses(family, flags, NULL, pp, &size);
+    }
     if (err != ERROR_SUCCESS) {
         free(pp);
         return NULL;
@@ -1923,44 +1849,48 @@ char* get_myipaddr(int family)
 
     prefix = 0;
     fndflg = OFF;
-    pl = pp;
-    while (pl != NULL) {
-        pu = pl->FirstUnicastAddress;
-        while (pu != NULL) {
-            if ((long)pu->ValidLifetime >= 0) {
-                prefix = pu->OnLinkPrefixLength;
-                struct sockaddr* sa = pu->Address.lpSockaddr;
-                if (family == AF_INET6) {
-                    unsigned char* ch = (unsigned char*)&((struct sockaddr_in6*)sa)->sin6_addr;
-                    if (!(ch[0] == 0xfe && ch[1] == 0x80)) {
-                        fndflg = ON;
-                        inet_ntop(AF_INET6, ch, address, LNAME);
-                        break;
-                    }
-                }
-                else {
-                    unsigned char* ch = (unsigned char*)&((struct sockaddr_in*)sa)->sin_addr;
-                    if (!(ch[0] == 169 && ch[1] == 254)) {
-                        fndflg = ON;
-                        inet_ntop(AF_INET, ch, address, LNAME);
-                        break;
-                    }
-                }
+    for (pl = pp; pl != NULL && fndflg == OFF; pl = pl->Next) {
+        if (pl->OperStatus != IfOperStatusUp) continue;         // 稼働していないインターフェイス
+        for (pu = pl->FirstUnicastAddress; pu != NULL; pu = pu->Next) {
+            struct sockaddr* sa = pu->Address.lpSockaddr;
+            if (sa == NULL || pu->Address.iSockaddrLength < salen) continue;    // 長さを確認してから中身を見る
+            if (sa->sa_family != family) continue;
+            if (pu->ValidLifetime == 0) continue;               // 0xffffffff は無期限
+            if (pu->DadState != IpDadStatePreferred && pu->DadState != IpDadStateDeprecated) continue;
+            if ((int)pu->OnLinkPrefixLength > alen*8) continue; // 不正なプレフィックス長 (不明の場合は 255)
+
+            if (family == AF_INET6) {
+                struct in6_addr* a6 = &((struct sockaddr_in6*)sa)->sin6_addr;
+                if (IN6_IS_ADDR_LINKLOCAL(a6) || IN6_IS_ADDR_LOOPBACK(a6) || IN6_IS_ADDR_UNSPECIFIED(a6)) continue;
+                memcpy(ip, a6, alen);
             }
-            pu = pu->Next;
+            else {
+                unsigned char* ch = (unsigned char*)&((struct sockaddr_in*)sa)->sin_addr;
+                if ((ch[0] == 169 && ch[1] == 254) || ch[0] == 127) continue;
+                if (ch[0] == 0 && ch[1] == 0 && ch[2] == 0 && ch[3] == 0) continue;
+                memcpy(ip, ch, alen);
+            }
+            prefix = (int)pu->OnLinkPrefixLength;
+            fndflg = ON;
+            break;
         }
-        if (fndflg == ON) break;
-        pl = pl->Next;
     }
     free(pp);
+    if (fndflg == OFF) return NULL;         // 該当するアドレスが無い
 
-    int addrlen = (int)strlen(address);
-    snprintf(address + addrlen, LNAME - addrlen - 1, "/%d\0", prefix);
+    _prefix_to_netmask(prefix, mask, alen);
 
+    // [IPアドレス]/[ネットマスク]．IPv6 でも最大 45 + 1 + 45 + 1 バイトなので address に収まる
+    memset(address, 0, LNAME);
+    if (inet_ntop(family, ip, address, LNAME) == NULL) return NULL;
+    len = (int)strlen(address);
+    address[len++] = '/';
+    if (inet_ntop(family, mask, address + len, LNAME - len) == NULL) return NULL;
+
+    len = (int)strlen(address) + 1;
     ipa = (char*)malloc(len);
     if (ipa == NULL) return NULL;
-    memset(ipa, 0, len);
-    memcpy(ipa, address, strlen(address)+1);
+    memcpy(ipa, address, len);
 
     return ipa;
 }
@@ -1968,6 +1898,32 @@ char* get_myipaddr(int family)
 #else
 
 #include <ifaddrs.h>
+
+
+/*
+static int  _is_usable_ifaddr(struct ifaddrs* ifap, int family)
+
+自分の IPアドレスとして使えるかどうかを調べる．条件は Windows の get_myipaddr() に合わせる．
+稼働していないインターフェイス，ループバック，リンクローカル，未指定アドレスは使わない．IPv4 のマルチキャストも使わない．
+*/
+static int  _is_usable_ifaddr(struct ifaddrs* ifap, int family)
+{
+    if (ifap->ifa_addr==NULL || ifap->ifa_addr->sa_family!=family) return FALSE;
+    if (!(ifap->ifa_flags & IFF_UP) || !(ifap->ifa_flags & IFF_RUNNING)) return FALSE;
+
+    if (family==AF_INET6) {
+        struct in6_addr* a6 = &((struct sockaddr_in6*)ifap->ifa_addr)->sin6_addr;
+        if (IN6_IS_ADDR_LINKLOCAL(a6) || IN6_IS_ADDR_LOOPBACK(a6) || IN6_IS_ADDR_UNSPECIFIED(a6)) return FALSE;
+    }
+    else {
+        unsigned char* ch = (unsigned char*)&((struct sockaddr_in*)ifap->ifa_addr)->sin_addr;
+        if ((ch[0]==169 && ch[1]==254) || ch[0]==127) return FALSE;
+        if (ch[0]==0 && ch[1]==0 && ch[2]==0 && ch[3]==0) return FALSE;
+        if ((ch[0] & 0xf0)==0xe0) return FALSE;         // multi cast
+    }
+    return TRUE;
+}
+
 
 char*  get_myipaddr(int family) 
 {
@@ -1992,26 +1948,12 @@ char*  get_myipaddr(int family)
     flg  = OFF;
     ifap = if_addr;
     while(ifap!=NULL) {
-        if (ifap->ifa_addr!=NULL && family==ifap->ifa_addr->sa_family) {
+        if (_is_usable_ifaddr(ifap, family)) {
             memset(htemp, 0, LNAME);
             err = getnameinfo(ifap->ifa_addr, len, htemp, LNAME, NULL, 0, NI_NUMERICHOST);
             if (err==0) {
-                if (family==AF_INET) {
-                    if (strncmp(htemp, "127.0.0.1", 9) && strncmp(htemp, "169.254.", 8)) {
-                        struct sockaddr_in* sa = (struct sockaddr_in*)(ifap->ifa_addr);
-                        unsigned char check = ((unsigned char*)&(sa->sin_addr))[0] & 0xf0;
-                        if (check != 0xe0) { // not multi cast
-                            flg = ON;
-                            break;
-                        }
-                    }
-                }
-                else {
-                    if (strncmp(htemp, "::1", 3) && strncasecmp(htemp, "fe80:", 5)) {
-                        flg = ON;
-                        break;
-                    }
-                }
+                flg = ON;
+                break;
             }
         }
         ifap=ifap->ifa_next;
@@ -2114,18 +2056,18 @@ char*  _get_localip_bydest(const char* dest, int family)
     hints.ai_socktype = SOCK_DGRAM;
     if (getaddrinfo(dest, "9999", &hints, &remote)!=0 || remote==NULL) return NULL;
 
-    int sock = (int)socket(remote->ai_family, remote->ai_socktype, remote->ai_protocol);
-    if (sock<0) {
-        freeaddrinfo(remote);
-        return NULL;
-    }
-    int connected = connect(sock, remote->ai_addr, (int)remote->ai_addrlen);
-    freeaddrinfo(remote);
-
+    // 経路の無い候補は connect() に失敗するので，次の候補を試す．UDP なので相手には何も送らない
     struct sockaddr_storage local;
-    socklen_t length = sizeof(local);
-    int named = connected==0 ? getsockname(sock, (struct sockaddr*)&local, &length) : -1;
-    socket_close(sock);
+    int named = -1;
+    struct addrinfo* ap;
+    for (ap=remote; ap!=NULL && named!=0; ap=ap->ai_next) {
+        int sock = _open_socket(ap->ai_family, ap->ai_socktype, ap->ai_protocol);
+        if (sock<0) continue;
+        socklen_t length = sizeof(local);
+        if (connect(sock, ap->ai_addr, (int)ap->ai_addrlen)==0) named = getsockname(sock, (struct sockaddr*)&local, &length);
+        socket_close(sock);
+    }
+    freeaddrinfo(remote);
     if (named!=0) return NULL;
 
     const void* binary;
@@ -2225,7 +2167,9 @@ unsigned char*  get_mynetaddr_num(int family)
 /**
 int  is_same_sockaddr(struct sockaddr* addr1, struct sockaddr* addr2) 
 
-addr1 と addr2が格納する IPアドレスとポート番号が同じかどうか検査する
+addr1 と addr2が格納する IPアドレスとポート番号が同じかどうか検査する．@n
+IPv6 のリンクローカルアドレス (fe80::/10) とリンクローカル以下のマルチキャストアドレス (ff01::/16，ff02::/16 等) の場合は，
+スコープID も検査する．0 は「任意のゾーン」ではなく，0 と 0以外は異なるものとみなす．
 
 @param  addr1  比較する sockaddr 構造体へのポインタ
 @param  addr2  比較する sockaddr 構造体へのポインタ
@@ -2272,6 +2216,11 @@ int  is_same_sockaddr(struct sockaddr* addr1, struct sockaddr* addr2)
             if (p1[i]!=p2[i]) return FALSE;
         }
 
+        // スコープIDに意味があるアドレス
+        if ((p1[0]==0xfe && (p1[1]&0xc0)==0x80) || (p1[0]==0xff && ((p1[1]&0x0f)==0x01 || (p1[1]&0x0f)==0x02))) {
+            if (sa61->sin6_scope_id!=sa62->sin6_scope_id) return FALSE;
+        }
+
         p1  = (unsigned char*)&(sa61->sin6_port);
         p2  = (unsigned char*)&(sa62->sin6_port);
         len = sizeof(sa61->sin6_port);
@@ -2288,7 +2237,7 @@ int  is_same_sockaddr(struct sockaddr* addr1, struct sockaddr* addr2)
 int  is_same_network(char* addr1, char* addr2, char* mask)
 
 文字型アドレス addr1 と addr2が同じネットワークに属しているかどうかチェックする．@n
-addr1, addr2 は FQDNでも可．
+addr1, addr2, mask は全て同じアドレスファミリーの数値のアドレスでなければならない．名前解決はしない．
 
 @param  addr1  比較するアドレス（文字型）．FQDN は不可
 @param  addr2  比較するアドレス（文字型）．FQDN は不可
@@ -2369,79 +2318,188 @@ int  is_same_network_num(unsigned char* addr1, unsigned char* addr2, unsigned ch
 
 
 /**
+static void  _prefix_to_netmask(int prefix, unsigned char* mask, int len)
+
+プレフィックス長からバイナリのネットマスクを作る．
+
+@param      prefix  プレフィックス長．0 - len*8
+@param[out] mask    ネットマスクを格納するバッファ．len Byte
+@param      len     ネットマスクの長さ．4/16Byte
+*/
+static void  _prefix_to_netmask(int prefix, unsigned char* mask, int len)
+{
+    int i, bits;
+
+    for (i=0; i<len; i++) {
+        bits = prefix - i*8;
+        if      (bits>=8) mask[i] = 0xff;
+        else if (bits<=0) mask[i] = 0;
+        else              mask[i] = (unsigned char)((0xff<<(8-bits)) & 0xff);
+    }
+}
+
+
+/**
+static int  _parse_netmask(const char* str, unsigned char* mask, int family)
+
+ネットマスク（文字列）をバイナリに変換する．to_address_num() の下請け．
+空白，又は ',' 以降は無視する（アドレスのリストのコメント等）．
+
+次の形式を受け付ける．それ以外は失敗とする．
+- 数字だけ：プレフィックス長（IPv4: 0-32，IPv6: 0-128）．@n
+  IPv4 の場合は，最初のオクテットだけのネットマスクも受け付ける（128，192，224，240，248，252，254，255）．例：255 → 255.0.0.0
+- IPv4：'.' 区切りの 1-4個のオクテット．省略された場所は 0とみなす．例：255.255 → 255.255.0.0
+- IPv6：IPv6 アドレスの表記．後ろを省略した場合は 0とみなす．例：ffff:ffff → ffff:ffff::
+
+'.' や ':' で書かれたネットマスクのビットが連続しているかどうかはチェックしない．
+
+@param      str     ネットマスク（文字列）
+@param[out] mask    ネットマスクを格納するバッファ．4/16Byte
+@param      family  アドレスファミリー (AF_INET/AF_INET6)
+
+@retval TRUE   成功
+@retval FALSE  形式が正しくない．
+*/
+static int  _parse_netmask(const char* str, unsigned char* mask, int family)
+{
+    char buf[LNAME];
+    int  i, n, len, val, digit;
+
+    // 空白，',' の前まで
+    len = 0;
+    while (len<LNAME && str[len]!='\0' && str[len]!=',' && !isspace((unsigned char)str[len])) len++;
+    if (len==0 || len>LNAME-3) return FALSE;        // 後で "::" を付けることがある
+    memcpy(buf, str, len);
+    buf[len] = '\0';
+
+    digit = TRUE;
+    for (i=0; i<len; i++) {
+        if (buf[i]<'0' || buf[i]>'9') digit = FALSE;
+    }
+
+    // 数字だけ
+    if (digit) {
+        val = 0;
+        for (i=0; i<len; i++) {
+            val = val*10 + (buf[i]-'0');
+            if (val>255) return FALSE;
+        }
+        if (family==AF_INET6) {
+            if (val>128) return FALSE;
+            _prefix_to_netmask(val, mask, 16);
+            return TRUE;
+        }
+        if (val<=32) {
+            _prefix_to_netmask(val, mask, 4);
+            return TRUE;
+        }
+        if ((((~val & 0xff) + 1) & (~val & 0xff))!=0) return FALSE;     // 上位ビットから連続していない
+        memset(mask, 0, 4);
+        mask[0] = (unsigned char)val;
+        return TRUE;
+    }
+
+    if (family==AF_INET6) {
+        if (inet_pton(AF_INET6, buf, mask)==1) return TRUE;
+        // 後ろが省略された場合
+        if (strstr(buf, "::")!=NULL) return FALSE;
+        if (buf[len-1]==':') memcpy(buf+len, ":",  2);
+        else                 memcpy(buf+len, "::", 3);
+        if (inet_pton(AF_INET6, buf, mask)==1) return TRUE;
+        return FALSE;
+    }
+
+    // IPv4
+    memset(mask, 0, 4);
+    i = 0;
+    for (n=0; n<4 && i<len; n++) {
+        val = 0;
+        digit = 0;                          // 桁数
+        while (buf[i]>='0' && buf[i]<='9') {
+            val = val*10 + (buf[i]-'0');
+            if (val>255) return FALSE;
+            i++;
+            digit++;
+        }
+        if (digit==0) return FALSE;
+        mask[n] = (unsigned char)val;
+        if (buf[i]=='.') i++;
+        else if (buf[i]!='\0') return FALSE;
+    }
+    if (i<len) return FALSE;                // オクテットが多い
+    if (n==4 && buf[len-1]=='.') return FALSE;
+    return TRUE;
+}
+
+
+/**
 unsigned char*  to_address_num(char* addr, int mode, int mask, int family)
 
 文字型のアドレス [IPアドレス]/[ネットマスク] (例：202.26.159.140/255.255.255.0）を
 数字型のアドレス（unsigned char* num）8/32Byte へ変換する．
 
-省略された場所は 0とみなされる（例：202.26/255 → 202.26.0.0/255.0.0.0） @n
-ネットマスク部全体が省略された場合は IPアドレス部に依存する．(202.26. → 202.26.0.0/255.255.0.0) @n
-CIDER形式にも対応．ただし，ネットマスク部の妥当性はチェックしない．
+ネットマスク部の省略された場所は 0とみなされる（例：202.26.0.0/255 → 202.26.0.0/255.0.0.0） @n
+ネットマスク部全体が省略された場合は IPアドレス部に依存する．(202.26.0.0 → 202.26.0.0/255.255.0.0) @n
+CIDER形式（プレフィックス長．IPv4: 0-32，IPv6: 0-128）にも対応．@n
+ネットマスク部の形式が正しくない場合（範囲外のプレフィックス長，数値以外，'/' が複数ある等）は NULL を返す．@n
+ただし '.' や ':' で書かれたネットマスクのビットが連続しているかどうかはチェックしない．
 
-@param  addr   変換する文字型のIPアドレス または FQDN
-@param  mode   @b 0:     IPアドレス以外のもの（英字）は NULL を返す．
+@param  addr   変換する文字型のIPアドレス または FQDN．変更しない．
+@param  mode   @b 0:     数値のIPアドレス以外は NULL を返す．名前解決はしない．
 @param  mode   @b 0以外: FQDNはIPアドレスに変換して返す（時間がかかる）
 @param  mask   @b 0:     サブネットマスクの処理をしない．
 @param  mask   @b 0以外: サブネットマスクの処理を行う．
 @param  family アドレスファミリー (AF_INET/AF_INET6)
 
-@return [IPv4/IPv6 アドレス],[ネットマスク] の長さ8/32Byteのバイナリ．要 free
+@return [IPv4/IPv6 アドレス],[ネットマスク] の長さ8/32Byteのバイナリ．要 free．mask が 0 の場合もネットマスク部（全て 0）を含む．
+@retval NULL  変換できない．またはメモリ不足．
 */
 unsigned char*  to_address_num(char* addr, int mode, int mask, int family)
 {
     unsigned char* num;
-    char  deli;
+    unsigned char* uc;
     char* ps;
-    char* pc;
-    char* uc = NULL;
-    int   i, len;
+    char* mk;
+    int   i, len, ok;
 
     if (addr==NULL) return NULL;
 
-    deli = ':';
-    len  = 16;
+    len = 16;
     if (family!=AF_INET6) {
-        deli = '.';
         len  = 4;
         family = AF_INET;
     }
 
-    // mode チェック
-    if (mode==0) {
-        i = (int)strlen(addr) - 1;
-        while (i>0 && addr[i]==deli) i--;
-        if (i>=0) {
-            if (isalpha(addr[i])) return NULL;
-        }   
-    }
-
-    num = (unsigned char*)malloc(len*2);
-    if (num==NULL) return NULL;
-    memset(num, 0, len*2);
-
     // IPアドレス部の変換
     ps = awk(addr, '/', 1);
-    if (ps==NULL) {
-        free(num);
+    if (ps==NULL) return NULL;
+    if (ps[0]=='\0') {
+        free(ps);
         return NULL;
     }
 
-    uc = (char*)get_ipaddr_byname_num(ps, family); 
+    // mode==0 の場合と，':' を含む（ホスト名ではあり得ない）場合は，数値のアドレスとしてだけ解析し，名前解決はしない
+    if (mode==0 || strchr(ps, ':')!=NULL) uc = _get_ipaddr_num(ps, family, AI_NUMERICHOST);
+    else                                  uc = _get_ipaddr_num(ps, family, 0);
     free(ps);
-    if (uc==NULL) {
-        free(num);
+    if (uc==NULL) return NULL;
+
+    num = (unsigned char*)malloc(len*2);
+    if (num==NULL) {
+        free(uc);
         return NULL;
     }
+    memset(num, 0, len*2);
     memcpy(num, uc, len);
     free(uc);
 
     if (mask==0) return num;
 
     // 以下，サブネットマスク処理
-    ps = awk(addr, '/', 2);
+    mk = strchr(addr, '/');
 
     // サブネットマスク部が省略された場合の処理 
-    if (ps==NULL) {
+    if (mk==NULL || mk[1]=='\0') {
         int f = OFF;
         for (i=len-1; i>=0; i--) {
             if (num[i]!=0 || f==ON) {
@@ -2456,40 +2514,10 @@ unsigned char*  to_address_num(char* addr, int mode, int mask, int family)
     }
 
     // サブネットマスク部の処理
-    if (family==AF_INET) {
-        for (i=0; i<len; i++) {
-            pc = awk(ps, deli, i+1);
-            if (pc==NULL) break;
-            num[i+len] = (unsigned char)atoi(pc);
-            free(pc);
-        }
-    }
-    else {
-        for (i=0; i<len/2; i++) {
-            pc = awk(ps, deli, i+1);
-            if (pc==NULL) break;
-            int nn = strtol(pc, NULL, 16);
-            num[len+i*2]   = (unsigned char)(nn/256);
-            num[len+i*2+1] = (unsigned char)(nn%256);
-            free(pc);
-        }
-    }
-    free(ps);
-
-    // CIDER形式対応
-    if (family==AF_INET && num[4]<=32) {
-        int nn, cl = (int)num[4];
-        for (i=0; i<4; i++) {
-            nn = 8 - Max(0, Min(8, cl-8*i));
-            num[i+4] = 0xff<<nn;
-        }
-    }
-    else if (family==AF_INET6 && num[16]<16) {
-        int nn, cl = num[16]%16*100 + num[17]/16*10 + num[17]%16;
-        for (i=0; i<16; i++) {
-            nn = 8 - Max(0, Min(8, cl-8*i));
-            num[i+16] = 0xff<<nn;
-        }
+    ok = _parse_netmask(mk+1, num+len, family);
+    if (!ok) {
+        free(num);
+        return NULL;
     }
 
     return num;
@@ -2576,8 +2604,9 @@ int  udp_client_socket_sockaddr_in(char* hostname, int port, struct sockaddr_in*
     struct hostent* shost = NULL; 
  
     if (sv_addr==NULL) return JBXL_NET_INFO_ERROR;
+    if (port<0 || port>USHRT_MAX) return JBXL_NET_INFO_ERROR;
 
-    sofd = (int)socket(AF_INET, SOCK_DGRAM, 0);
+    sofd = _open_socket(AF_INET, SOCK_DGRAM, 0);
     if (sofd<0) return JBXL_NET_SOCKET_ERROR;
 
     shost = gethostbyname(hostname); 
@@ -2588,7 +2617,7 @@ int  udp_client_socket_sockaddr_in(char* hostname, int port, struct sockaddr_in*
 
     memset(sv_addr, 0, sizeof(*sv_addr));
     sv_addr->sin_family = AF_INET;
-    sv_addr->sin_port   = htons(port);
+    sv_addr->sin_port   = htons((unsigned short)port);
     memcpy(&(sv_addr->sin_addr), shost->h_addr, shost->h_length);
    
     return sofd;

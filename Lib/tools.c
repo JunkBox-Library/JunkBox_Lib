@@ -4042,26 +4042,39 @@ int  put_mstream(mstream* sb, unsigned char* mesg)
 メッセージ（文字列）ストリーム sb へメッセージ（の一部）を格納する．@n
 ここで，メッセージとは @\r@\n, @\r または @\n で区切られている文字列でのことである．
 
+mesg の最後の @\r は，その時点でメッセージの区切りとみなす．次の mesg が @\n で始まる場合は，@\r@\n が分かれて届いたものとして
+扱う（余分な空行にしない）．
+
 @param[in]  sb    メッセージストリームへのポインタ
 @param[out] sb    @b state  JBXL_NORMAL: ストリームは正常状態．JBXL_ERROR: ストリームは異常な状態にある．
 @param      mesg  格納するメッセージ，またはその一部
 
-@retval 0以上  書き込んだバイト数（CRLFを含む）
+@retval 0以上  書き込んだバイト数（CRLFを含む．捨てた @\n も数える）
 @retval JBXL_ARGS_ERROR         引数にNULLのデータがある．
 @retval JBXL_TOOLS_BUF_ERROR    バッファ（データ格納）部の領域がない．
 @retval JBXL_TOOLS_BUFSZ_ERROR  バッファ（データ格納）部の大きさがたりない．
 */
 int  put_mstream(mstream* sb, unsigned char* mesg)
 {
-    int  i, n, m, cc, np=0, len;
+    int  i, n, m, cc, np=0, len, skip=0, cont=0, last;
 
     if (sb==NULL)   return JBXL_ARGS_ERROR;
     sb->state = JBXL_NORMAL;
     if (mesg==NULL) return JBXL_ARGS_ERROR;
     if (sb->buf==NULL) return JBXL_TOOLS_BUF_ERROR;
 
+    // 前回の最後が CR なら，先頭の LF はその続き．読み出した後も，最後に格納したデータは epoint の直前に残っている
+    last = sb->epoint>0 ? sb->epoint-1 : sb->bufsz-1;
+    if (mesg[0]==CHAR_LF && sb->bufsz>0 && sb->buf[last]==CHAR_CR) {
+        if (sb->datasz>0) cont = 1;         // CR はまだ読み出されていない．LF を続けて格納し，CR+LF で 1つの改行とする
+        else {                              // CR の行は読出し済み．LF を捨てる
+            skip = 1;
+            mesg++;
+        }
+    }
+
     len = (int)strlen((const char*)mesg);
-    for (i=0, n=0, m=-1; i<len; i++) {
+    for (i=cont, n=0, m=-1; i<len; i++) {
         if (mesg[i]==CHAR_LF || (mesg[i]==CHAR_CR && mesg[i+1]!=CHAR_LF)) {
             if (m<0) m = i;
             n++;
@@ -4072,11 +4085,16 @@ int  put_mstream(mstream* sb, unsigned char* mesg)
     cc = put_ringBuffer(sb, mesg, len);
     if (cc>=0) {
         if (sb->datano==0 && n>=1) sb->npoint = np;
+        else if (cont && sb->datano==1) sb->npoint = (last + 2) % sb->bufsz;     // CR の次の LF の直後
         sb->datano += n;
     }
 
-    if (cc<0) sb->state = JBXL_ERROR;
-    return cc;
+    if (cc<0) {
+        sb->state = JBXL_ERROR;
+        return cc;
+    }
+    if (skip && cc==0) sb->buf[last] = '\0';         // 次の LF は別の改行なので，続きとみなさないようにする
+    return cc + skip;
 }
 
 
@@ -4103,7 +4121,10 @@ unsigned char*  get_mstream(mstream* sb)
     if (sb->datano==0) return NULL;
 
     len = sb->npoint - sb->spoint;
-    if (len==0) return NULL;
+    if (len==0) {
+        if (sb->datasz!=sb->bufsz) return NULL;
+        len = sb->bufsz;                    // 1つのメッセージでバッファが一杯になっている
+    }
     else if (len<0) len += sb->bufsz;
 
     pp = get_ringBuffer(sb, len);
@@ -4121,7 +4142,7 @@ unsigned char*  get_mstream(mstream* sb)
         n = sb->spoint;
         while (n!=sb->epoint) {
             m = (n + 1) % sb->bufsz;
-            if (sb->buf[n]==CHAR_LF || (sb->buf[n]==CHAR_CR && sb->buf[m]!=CHAR_LF)) {
+            if (sb->buf[n]==CHAR_LF || (sb->buf[n]==CHAR_CR && (m==sb->epoint || sb->buf[m]!=CHAR_LF))) {
                 sb->npoint = m;
                 break;
             }

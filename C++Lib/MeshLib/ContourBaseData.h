@@ -235,7 +235,7 @@ T は浮動小数点型 (float，double 等) に限る．
 inline bool  _unit_direction(double x, double y, double z, double& ux, double& uy, double& uz)
 {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
-    double mx = std::max(fabs(x), std::max(fabs(y), fabs(z)));
+    double mx = (std::max)(fabs(x), (std::max)(fabs(y), fabs(z)));
     if (!(mx>0.0)) return false;
     double ax = x/mx, ay = y/mx, az = z/mx;
     double ln = sqrt(ax*ax + ay*ay + az*az);        // 1 以上 sqrt(3) 以下

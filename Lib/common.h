@@ -61,6 +61,12 @@
     #define  mkdir(d, m) _mkdir(d)
     #define  rmdir(d)    _rmdir(d)
     #define  mode_t      int
+    #ifndef  S_IRUSR
+        #define  S_IRUSR 0400           // _S_IREAD
+    #endif
+    #ifndef  S_IWUSR
+        #define  S_IWUSR 0200           // _S_IWRITE
+    #endif
     #define  bzero(p, n)    ZeroMemory((p), (n))
     #define  bcopy(f, t, n) CopyMemory((t), (f), (n))
 

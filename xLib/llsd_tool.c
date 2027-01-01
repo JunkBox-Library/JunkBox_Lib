@@ -519,10 +519,78 @@ allocation_failed:
 #ifndef  DISABLE_ZLIB
 
 
+/*
+llmesh のヘッダから，ブロックの位置と長さを取り出すためのデータ
+*/
+typedef struct _llmesh_block
+{
+    const char* key;            // ブロックのキー
+    int  found;                 // キーが見つかった
+    int  inside;                // キーの map の中を処理している
+    int  offset;                // ヘッダの直後からの位置．-1 は未設定
+    int  size;                  // 圧縮データの長さ．-1 は未設定
+} llmesh_block;
+
+
+static int  _llmesh_same_key(const LLSDCheckEvent* ev, const char* key)
+{
+    return ev->key!=NULL && strlen(key)==(size_t)ev->key_len && !memcmp(ev->key, key, (size_t)ev->key_len);
+}
+
+
+/*
+llsd_bin_check() のコールバック．{ key: { "offset": integer, "size": integer } } を探す．
+key，offset，size が重複している場合や，型が違う場合は，どのデータを指すのか決められないのでエラーにする．他のキーの値は調べない．
+*/
+static int  _llmesh_header_event(const LLSDCheckEvent* ev, void* ctx)
+{
+    llmesh_block* blk = (llmesh_block*)ctx;
+
+    if (ev->event==LLSD_CHECK_EV_END) {
+        if (ev->depth==1) blk->inside = FALSE;
+    }
+    else if (ev->depth==1 && _llmesh_same_key(ev, blk->key)) {
+        if (blk->found || ev->event!=LLSD_CHECK_EV_MAP) return JBXL_ERROR;
+        blk->found = blk->inside = TRUE;
+    }
+    else if (ev->depth==2 && blk->inside) {
+        int  val;
+        int* pos = NULL;
+        if      (_llmesh_same_key(ev, "offset")) pos = &blk->offset;
+        else if (_llmesh_same_key(ev, "size"))   pos = &blk->size;
+        if (pos==NULL) return JBXL_NORMAL;
+
+        if (*pos>=0 || ev->event!=LLSD_CHECK_EV_VALUE || ev->marker!=LLSD_MAKER_INT) return JBXL_ERROR;
+        val = (int)llsd_read_u32(ev->data);
+        if (val<0) return JBXL_ERROR;
+        *pos = val;
+    }
+    return JBXL_NORMAL;
+}
+
+
+/*
+llsd_bin_check() のコールバック．値とキーの数が残り（*ctx）を超えたら中止する．
+*/
+static int  _llmesh_count_event(const LLSDCheckEvent* ev, void* ctx)
+{
+    int* rest = (int*)ctx;
+    int  num  = ev->key!=NULL ? 2 : 1;
+
+    if (ev->event==LLSD_CHECK_EV_END) return JBXL_NORMAL;
+    if (*rest<num) return JBXL_ERROR;
+    *rest -= num;
+    return JBXL_NORMAL;
+}
+
+
 /**
 tXML*  llsd_bin_get_block_data(uByte* buf, int sz, const char* key)
 
 llmeshファイルのヘッダ部分の keyを参照し，圧縮されたボディデータから該当ブロックデータを取り出してXML形式に変換する．
+
+ヘッダとブロックは，変換する前に llsd_bin_check() で検査する．array/map の宣言された要素数と実際の要素数が違うもの，
+途中で切れているもの，key やその offset/size が重複しているもの，解凍したブロックの LLSD の後に余分なデータがあるもの，ルートが map でも array でもないものは受け付けない．
 
 @param buf  llmeshファイルのヘッダ部分のバイナリデータ
 @param sz   buf のサイズ
@@ -530,29 +598,58 @@ llmeshファイルのヘッダ部分の keyを参照し，圧縮されたボデ�
 @sa https://wiki.secondlife.com/wiki/LLSD
 
 @return  指定された keyのデータの XML形式．
+@return  NULL: key が無い，位置や長さが buf に収まらない，圧縮データが壊れている，解凍後のサイズが LLMESH_BLOCK_MAX_SIZE を超える，
+         値とキーの数が LLMESH_BLOCK_MAX_VALUES を超える，
+         ヘッダまたはブロックが LLSD として正しくない，またはメモリ不足．
+
+@attention 変換した XML の大きさは，解凍後のサイズと，値とキーの数で間接的に制限している．
 */
 tXML*  llsd_bin_get_block_data(uByte* buf, int sz, const char* key)
 {
-    int hdsz  = llsd_bin_get_length(buf, sz);
-    tXML* xml = llsd_bin_parse(buf, hdsz);
+    LLSDBinChecker chk;
+    llmesh_block   blk;
 
-    int ofst = -1, size = -1;
-    if (llsd_xml_contain_key(xml, key)){
-        ofst = llsd_xml_get_content_int(xml, key, "offset");
-        size = llsd_xml_get_content_int(xml, key, "size");
+    if (buf==NULL || sz<=0 || key==NULL) return NULL;
+
+    // ヘッダ．後に圧縮データが続く
+    memset(&blk, 0, sizeof(blk));
+    blk.key    = key;
+    blk.offset = blk.size = -1;
+    llsd_bin_init_checker(&chk, 0);
+    chk.max_depth = 128;                // llsd_bin_get_length() と同じ
+    chk.callback  = _llmesh_header_event;
+    chk.ctx       = &blk;
+    if (*buf!=LLSD_MAKER_MAP || llsd_bin_check(buf, sz, &chk)!=JBXL_NORMAL) {
+        PRINT_MESG("ERROR: llsd_bin_get_block_data: invalid header (%s)\n", chk.error!=NULL ? chk.error : "not a map");
+        return NULL;
     }
-    del_all_xml(&xml);
-    if (hdsz<=0 || ofst<0 || size<=0 || ofst>sz-hdsz || size>sz-hdsz-ofst) return NULL;
+    int hdsz = chk.used;
+    if (blk.offset<0 || blk.size<=0 || blk.offset>sz-hdsz || blk.size>sz-hdsz-blk.offset) return NULL;
 
     //
-    Buffer enc = set_Buffer(buf+ofst+hdsz, size);
-    Buffer dec = gz_decode_data(enc);
+    Buffer enc = set_Buffer(buf+hdsz+blk.offset, blk.size);
+    Buffer dec = gz_decode_data_limit(enc, (size_t)LLMESH_BLOCK_MAX_SIZE);      // 失敗した場合は dec.buf==NULL
     free_Buffer(&enc);
+    if (dec.buf==NULL) {
+        PRINT_MESG("ERROR: llsd_bin_get_block_data: cannot decode the block [%s] (%d)\n", key, dec.state);
+        return NULL;
+    }
 
-    hdsz = dec.state>=0 ? llsd_bin_get_length(dec.buf, dec.vldsz) : 0;
-    if (dec.vldsz!=hdsz) PRINT_MESG("Warning: llsd_bin_get_block_data:i mismarch of data size (%d != %d)\n", hdsz, dec.vldsz);
-    xml = hdsz>0 ? llsd_bin_parse(dec.buf, hdsz) : NULL;
+    // ブロック．全体で 1つの map または array
+    int rest = LLMESH_BLOCK_MAX_VALUES;
+    llsd_bin_init_checker(&chk, LLSD_CHECK_WHOLE);
+    chk.max_depth = 128;
+    chk.callback  = _llmesh_count_event;
+    chk.ctx       = &rest;
+    if (dec.vldsz<=0 || (*dec.buf!=LLSD_MAKER_MAP && *dec.buf!=LLSD_MAKER_ARRAY) || llsd_bin_check(dec.buf, dec.vldsz, &chk)!=JBXL_NORMAL) {
+        PRINT_MESG("ERROR: llsd_bin_get_block_data: invalid data in the block [%s] (%s)\n", key, chk.error!=NULL ? chk.error : "not a map or an array");
+        free_Buffer(&dec);
+        return NULL;
+    }
+
+    tXML* xml = llsd_bin_parse(dec.buf, dec.vldsz);
     free_Buffer(&dec);
+    if (xml!=NULL && xml->state!=JBXL_XML_PARSED) del_all_xml(&xml);            // 途中までの結果は返さない
 
     return xml;
 }
@@ -596,6 +693,10 @@ uWord*  llsd_bin_get_skin_weight(uByte* buf, int sz, int vertex_num, int* joints
         else {
             if ((int)joint>jnum) jnum = (int)joint;
             invrtx++;
+            if (sz-pos<2) {         // 途中で切れている
+                pos = -1;
+                break;
+            }
             pos += 2;
             if (invrtx%max_joints==0) {
                 invrtx = 0;

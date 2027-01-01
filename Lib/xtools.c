@@ -12,6 +12,8 @@
 @see Buffer, _tList
 */
 
+#include <limits.h>
+
 #include "xtools.h"
 
 
@@ -292,6 +294,20 @@ int  tcp_recv_Buffer(int sock, Buffer* str)
 }
 
 
+/*
+Buffer の文字列の長さを返す．バッファ部 (bufsz) を超えて '\0' を探さない．
+*/
+static int  _buffer_strlen(Buffer* str)
+{
+    unsigned char* pp;
+
+    if (str->bufsz<=0) return 0;
+    pp = (unsigned char*)memchr(str->buf, '\0', str->bufsz);
+    if (pp==NULL) return str->bufsz;
+    return (int)(pp - str->buf);
+}
+
+
 /**
 int  tcp_send_Buffer(int sock, Buffer* str)
 
@@ -301,6 +317,7 @@ TCP経由でデータを送信する．
 @param  str   送信用データバッファ．
 
 @retval 0以上  送信したバイト数．
+@retval JBXL_ARGS_ERROR      引数に NULLのデータがある．または str の長さが不正（bufsz<0，vldsz>bufsz）．
 @retval JBXL_NET_SEND_ERROR  送信失敗
 */
 int  tcp_send_Buffer(int sock, Buffer* str)
@@ -309,7 +326,8 @@ int  tcp_send_Buffer(int sock, Buffer* str)
 
     if (str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    if (str->vldsz<0) str->vldsz = (int)strlen((const char*)str->buf);
+    if (str->bufsz<0 || str->vldsz>str->bufsz) return JBXL_ARGS_ERROR;
+    if (str->vldsz<0) str->vldsz = _buffer_strlen(str);
     cc = send(sock, (char*)str->buf, str->vldsz, 0);
 
     if (cc<0) cc = JBXL_NET_SEND_ERROR;
@@ -521,7 +539,8 @@ int  tcp_send_sBuffer(int sock, Buffer* str)
 
     if (str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    cc = send(sock, (char*)str->buf, (int)strlen((const char*)str->buf), 0);
+    if (str->bufsz<0 || str->vldsz>str->bufsz) return JBXL_ARGS_ERROR;
+    cc = send(sock, (char*)str->buf, _buffer_strlen(str), 0);
     return cc;
 }
 
@@ -530,24 +549,34 @@ int  tcp_send_sBuffer(int sock, Buffer* str)
 int  tcp_send_sBufferln(int sock, Buffer* str)
 
 TCPメッセージ(文字列)に改行(@\r@\n)を付け加えて送信する．
+文字列の途中（vldsz が 0以上の場合はその範囲）に '@\0' があれば，その前までを送信する．
 
 @param  sock    ソケット記述子
 @param  str     送信用メッセージバッファ．
 
 @retval  0以上  送信バイト数（改行を含む）．
+@retval JBXL_ARGS_ERROR    引数に NULLのデータがある．または str の長さが不正（bufsz<0，vldsz>bufsz，長すぎる）．
+@retval JBXL_MALLOC_ERROR  メモリ不足
 @retval - 1     失敗 (send()の戻り値)．
 */
 int  tcp_send_sBufferln(int sock, Buffer* str)
 {
-    int   cc;
-    Buffer buf;
+    int   cc, sz;
+    char* buf;
 
     if (str==NULL || str->buf==NULL) return JBXL_ARGS_ERROR;
 
-    buf = dup_Buffer(*str);
-    cat_s2Buffer("\r\n", &buf);
-    cc = send(sock, (char*)buf.buf, (int)strlen((const char*)buf.buf), 0);
-    free_Buffer(&buf);
+    if (str->bufsz<0 || str->vldsz>str->bufsz) return JBXL_ARGS_ERROR;
+    sz = _buffer_strlen(str);
+    if (str->vldsz>=0 && str->vldsz<sz) sz = str->vldsz;
+    if (sz>INT_MAX-2) return JBXL_ARGS_ERROR;
+
+    buf = (char*)malloc((size_t)sz+2);
+    if (buf==NULL) return JBXL_MALLOC_ERROR;
+    memcpy(buf, str->buf, sz);
+    memcpy(buf+sz, "\r\n", 2);
+    cc = send(sock, buf, sz+2, 0);
+    free(buf);
 
     return cc;
 }
@@ -582,6 +611,7 @@ mesgに格納される時，行中の改行コードは削除され，行末に�
 @retval  JBXL_MALLOC_ERROR      メッセージバッファ部が無いので確保しようとしたが，確保に失敗した．
 @retval  JBXL_NET_BUF_ERROR     メッセージバッファにデータは存在するはずだが，原因不明の理由により獲得に失敗した．
 @retval  JBXL_NET_RECV_TIMEOUT  タイムアウト．
+@retval  JBXL_TOOLS_BUFSZ_ERROR 受信データをストリームバッファに格納できなかった（バッファの空きが足りない）．
 */
 int  tcp_recv_mstream_Buffer(int sock, Buffer* mesg, mstream* sb, int tm)
 {
@@ -590,10 +620,14 @@ int  tcp_recv_mstream_Buffer(int sock, Buffer* mesg, mstream* sb, int tm)
 
     if (mesg==NULL || sb==NULL) return JBXL_ARGS_ERROR;
     *mesg = make_Buffer(LBUF);
+    if (mesg->buf==NULL) return JBXL_MALLOC_ERROR;
 
     if (sb->buf==NULL) {
         *sb = make_mstream(RECVBUFSZ);
-        if (sb->buf==NULL) return JBXL_MALLOC_ERROR;
+        if (sb->buf==NULL) {
+            free_Buffer(mesg);
+            return JBXL_MALLOC_ERROR;
+        }
     }
 
     while (sb->datano==0) {
@@ -602,14 +636,25 @@ int  tcp_recv_mstream_Buffer(int sock, Buffer* mesg, mstream* sb, int tm)
             free_Buffer(mesg);
             return cc;
         }
-        put_mstream(sb, mesg->buf);
+        cc = put_mstream(sb, mesg->buf);
+        if (cc<0) {                 // ストリームに格納できなかった（データは格納されていない）
+            free_Buffer(mesg);
+            return cc;
+        }
         clear_Buffer(mesg);
     }
 
     pp = get_mstream(sb);
-    if (pp==NULL) return JBXL_NET_BUF_ERROR;
-    copy_s2Buffer((char*)pp, mesg);
+    if (pp==NULL) {
+        free_Buffer(mesg);
+        return JBXL_NET_BUF_ERROR;
+    }
+    cc = copy_s2Buffer((char*)pp, mesg);
     free(pp);
+    if (cc<0) {
+        free_Buffer(mesg);
+        return JBXL_MALLOC_ERROR;
+    }
 
     return mesg->vldsz;
 }

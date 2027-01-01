@@ -6,6 +6,9 @@
 // 出力は初期化済みの Buffer を渡す．戻り値にかかわらず呼出し側で解放する．
 int prepare_http_file_message(tList* pl, const char* fname, Buffer* header, Buffer* body);
 
+// 受信したデータを呼出し側の fp に全て書き込む．fp が NULL なら何もしない．0: 成功，JBXL_FILE_WRITE_ERROR: 失敗
+int write_http_file(const unsigned char* data, int size, FILE* fp);
+
 typedef int (*http_chunk_reader)(int sock, void* context, Buffer* buf, int tm);
 int read_http_body_length(tList* list, int* length);
 int read_http_chunks(int sock, void* context, http_chunk_reader read_chunk, Buffer* buf, int tm, FILE* fp, int* state);
