@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    Linden の .llm メッシュファイルのモーフを適用した形状を，アスキー形式の STL に変換する試験プログラム
+@file     llm2stl.c
+
+ソースで指定した 1つのジョイントに属する面だけを出力する．
+*/
+
 #include <stdio.h>
 
 #include "xtools.h"

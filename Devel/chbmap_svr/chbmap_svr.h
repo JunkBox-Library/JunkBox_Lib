@@ -1,4 +1,9 @@
 ﻿/**
+@brief    地図画像の TCP サーバ chbmap_svr の定数，グローバル変数，関数の宣言
+@file     chbmap_svr.h
+*/
+
+/**
 */
 
 

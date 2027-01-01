@@ -1,7 +1,9 @@
 ﻿/**
-@brief    Mesh Facet Node用 ツール
+@brief    メッシュの 1つの面のポリゴンデータを保持する MeshFacetNode の実装と，法線・スキンの重みの補完
 @file     MeshFacetNode.cpp
 @author   Fumi.Iseki (C)
+
+頂点データの重複の整理，UV 座標の変換と生成，長さ 0 の法線の補完，重みの無い頂点への近くの重みの複写を行う．
 */
 
 #include  "MeshFacetNode.h"
@@ -44,6 +46,8 @@ void  MeshFacetNode::init(void)
 
 /**
 @brief ノードにマテリアルパラメータを設定し，他のノードに同じマテリアルが存在するかチャックする．
+
+@param  mparam  設定するマテリアルのパラメータ．複製して設定する
 */
 void  MeshFacetNode::setMaterialParam(MaterialParam mparam)
 {
@@ -521,6 +525,12 @@ void  jbxl::freeMeshFacetList(MeshFacetNode*& node)
 
 
 //
+/**
+node をリストから外して解放する．
+
+@param  node  削除するノード
+@return 次のノード．無い場合は NULL
+*/
 MeshFacetNode*  jbxl::DelMeshFacetNode(MeshFacetNode* node)
 {
     if (node==NULL) return NULL;
@@ -539,6 +549,13 @@ MeshFacetNode*  jbxl::DelMeshFacetNode(MeshFacetNode* node)
 // inline void  freeMeshFacetNode(MeshFacetNode*& node) { if(node!=NULL) { node->free(); delete node; node=NULL;} }
 
 
+/**
+node をリストの list の直後に追加する．
+
+@param  list  追加する位置のノード．NULL の場合は node を返す
+@param  node  追加するノード．NULL の場合は list を返す
+@return 追加したノード
+*/
 MeshFacetNode*  jbxl::AddMeshFacetNode(MeshFacetNode* list, MeshFacetNode* node)
 {
     if (list==NULL) return node;
@@ -570,9 +587,11 @@ static inline bool  _finite_vertex(const Vector<double>& v)
 
 /**
 辺 b - a の単位方向ベクトルを u に求める (FillZeroNormals())．a, b は有限の座標．
-- 差がオーバーフローする場合（正負の極大座標）は，両方を 1/2 にしてから差を取る．
-- 差を最大の成分が [0.5, 1) になるように 2 のべき乗で縮尺してから長さを計算する（極小・極大の辺でも 2乗が
-  アンダーフロー・オーバーフローしない．縮尺は辺ごとに独立に行うので，辺の長さが極端に違っても短い辺は消えない）．
+<ul>
+<li>差がオーバーフローする場合（正負の極大座標）は，両方を 1/2 にしてから差を取る．</li>
+<li>差を最大の成分が [0.5, 1) になるように 2 のべき乗で縮尺してから長さを計算する（極小・極大の辺でも 2乗が
+  アンダーフロー・オーバーフローしない．縮尺は辺ごとに独立に行うので，辺の長さが極端に違っても短い辺は消えない）．</li>
+</ul>
 
 @return 長さが 0 の辺は false
 */
@@ -600,17 +619,21 @@ static bool  _edge_direction(const Vector<double>& a, const Vector<double>& b, d
 int  jbxl::FillZeroNormals(const Vector<double>* vertex, Vector<double>* normal, int num_vertex, const int* index, int num_index)
 
 零ベクトルの法線を補う．OBJData, FBXData の出力の処理と同じ規則を，変換前の座標で行う．
-- 零ベクトルの法線の頂点は，その頂点を含む（index の順で）最初の退化していない三角形の面の法線（単位ベクトル）にする．
-- そのような三角形が無い頂点（面積 0 の三角形だけに使われる頂点等）は (0,0,1) にする．
-- 補った法線の n（ノルムのキャッシュ）は 1.0 にする．c, d は変更しない．
-- 零でない法線（長さが 1 でないもの，有限でないものを含む）は n, c, d も含めて変更しない（有限でない値の検査は呼出し側で行う）．
+<ul>
+<li>零ベクトルの法線の頂点は，その頂点を含む（index の順で）最初の退化していない三角形の面の法線（単位ベクトル）にする．</li>
+<li>そのような三角形が無い頂点（面積 0 の三角形だけに使われる頂点等）は (0,0,1) にする．</li>
+<li>補った法線の n（ノルムのキャッシュ）は 1.0 にする．c, d は変更しない．</li>
+<li>零でない法線（長さが 1 でないもの，有限でないものを含む）は n, c, d も含めて変更しない（有限でない値の検査は呼出し側で行う）．</li>
+</ul>
 
 三角形の扱い
-- index は 3頂点の三角形の並び．num_index が 3 の倍数でない場合，末尾の余り（1 又は 2個）は使わない．
-- 範囲外（負又は num_vertex 以上）の index を含む三角形，有限でない座標の頂点を含む三角形は使わない（エラーにはしない）．
-- 退化の判定は OBJData, FBXData と同じく |e1 x e2| <= Zero_Eps*|e1|*|e2|．ただし，辺 e1, e2 をそれぞれ単位ベクトルにしてから
+<ul>
+<li>index は 3頂点の三角形の並び．num_index が 3 の倍数でない場合，末尾の余り（1 又は 2個）は使わない．</li>
+<li>範囲外（負又は num_vertex 以上）の index を含む三角形，有限でない座標の頂点を含む三角形は使わない（エラーにはしない）．</li>
+<li>退化の判定は OBJData, FBXData と同じく |e1 x e2| <= Zero_Eps*|e1|*|e2|．ただし，辺 e1, e2 をそれぞれ単位ベクトルにしてから
   |u1 x u2| <= Zero_Eps で判定する（数学的に同じ．辺の長さの桁が極端に違う場合や極大・極小の座標でも，
-  オーバーフロー・アンダーフローで判定が変わらない）．面の法線は u1 x u2 を正規化したもの（e1 x e2 と同じ向き）．
+  オーバーフロー・アンダーフローで判定が変わらない）．面の法線は u1 x u2 を正規化したもの（e1 x e2 と同じ向き）．</li>
+</ul>
 
 @param  vertex      頂点の座標．要素数は num_vertex．index が NULL の場合は使わない（NULL でもよい）．
 @param  normal      法線．要素数は num_vertex．零ベクトルの要素が変更される．
@@ -914,6 +937,8 @@ FillEmptyWeights() の補完元の選択だけを行う．SHELL（facet のリ�
 最も近い（メッシュ座標で）重みを持つ頂点を sources に返す (補完先の順番は FACET と頂点の順)．重みは変更しない．
 補完後の重みの総量を，複製する前に呼出し側で検査するために使う (FBXData)．
 
+@param      facet    SHELL の FACET のリスト
+@param[out] sources  補完先と補完元の頂点の組の格納先
 @retval  0  正常．補完する頂点が無い場合は sources は空．
 @retval  1  SHELL の中に重みを持つ頂点が無い．sources は空．
 @retval -1  作業領域を確保できない，頂点の数が int の範囲を超える，頂点の座標が有限でない，又は頂点の領域が無い．sources は空．
@@ -937,6 +962,7 @@ int  jbxl::CopyEmptyWeights(const std::vector<EmptyWeightSource>& sources)
 FindEmptyWeightSources() の結果に従って，補完元の頂点の重みの配列を補完先の頂点に複製する．
 補完先の FACET の weight_value が NULL の場合は確保する．補完した頂点の数を表示する (従来の FillEmptyWeights() と同じ)．
 
+@param  sources  FindEmptyWeightSources() の結果
 @retval  0  正常
 @retval -1  確保に失敗した．エラーを表示する．重みは一部だけ書き換えられている．
 */

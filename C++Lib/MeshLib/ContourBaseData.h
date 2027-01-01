@@ -2,7 +2,7 @@
 #define  __JBXL_CONTOUR_BASE_H_
 
 /**
-@brief    3D Contour（3角ポリゴン）用基本データ ヘッダ
+@brief    三角形ポリゴンの頂点，法線，UV，インデックス，スキンの重みとジョイントを保持する基本データのクラス定義
 @file     ContourBaseData.h
 
 
@@ -234,7 +234,7 @@ inline bool  _unit_direction(double x, double y, double z, double& ux, double& u
 
 
 /**
-`template <typename T> int  FillZeroGridNormals(std::vector<Vector<T> >& normals, int xs, int ys, int offset=0, int* invalid=NULL)`
+<code>template &lt;typename T&gt; int  FillZeroGridNormals(std::vector&lt;Vector&lt;T&gt; &gt;&amp; normals, int xs, int ys, int offset=0, int* invalid=NULL)</code>
 
 格子状に並んだ頂点 (xs x ys 個．行優先で normals[offset] から) の法線のうち，零ベクトルのもの (面積 0 の面にしか使われない頂点，
 面の法線が打ち消し合った頂点等で，Vector::normalize() が零ベクトルにしたもの) を，格子で隣接する (8近傍) 頂点の法線の単位方向の和の

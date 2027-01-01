@@ -2,7 +2,7 @@
 #define  __JBXL_MATH_LIBRARY_H_
 
 /**
-@brief 数学関数ヘッダ     mt.h
+@brief 階乗，順列，組合せ，べき乗の計算と，ニュートン法の関数の宣言
 @file    mt.h
 @author  Fumi.Iseki (C)
 */ 

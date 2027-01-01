@@ -2,7 +2,7 @@
 #define  __JBXL_NETWORK_H_
 
 /** 
-@brief   ネットワーク用ライブラリヘッダ
+@brief   IPv4 専用のネットワーク用関数の旧版のヘッダ（現在は使用していない記録用のファイル）
 @file
 @author  Fumi.Iseki (C)
 

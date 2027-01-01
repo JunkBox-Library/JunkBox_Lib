@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    入れ子になった配列を含む JSON の解析と逆変換を確認する試験プログラム
+@file     json_test5.c
+*/
+
+/*
     JSON TEST Program 
 */
 

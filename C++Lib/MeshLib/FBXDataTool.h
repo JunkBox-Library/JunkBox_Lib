@@ -2,14 +2,14 @@
 #define  __JBXL_CPP_FBX_TOOL_H_
 
 /**
-@brief    FBX ファイル用ツール ヘッダ
+@brief    メッシュデータを FBX 形式で出力するクラス FBXData と，面，骨格，形状のデータのクラスの宣言
 @file     FBXDataTool.h
 
   FBX ファイル用ツール
 
   FBX 7.4 のバイナリ形式のファイルを出力する（Autodesk FBX SDK は使用しない）．
   形状（頂点，法線，UV，インデックス），マテリアル（拡散色，不透明度，発光色）及び拡散テクスチャ（外部ファイルの参照）を出力する．
-  --joint の場合は，リグ付きメッシュのスケルトン（LimbNode）とスキン（Deformer の Skin と Cluster，BindPose）を出力する．
+  <code>\--joint</code> の場合は，リグ付きメッシュのスケルトン（LimbNode）とスキン（Deformer の Skin と Cluster，BindPose）を出力する．
   アニメーションは出力しない．
 */
 
@@ -166,7 +166,7 @@ public:
     AffineTrans<double>  skeleton;
 
     std::vector<FBXShellData> shells;   ///< 出力する SHELL のデータ
-    std::vector<FBXSkeleton>  skeletons;///< スケルトン（--joint の場合）
+    std::vector<FBXSkeleton>  skeletons;///< スケルトン（<code>\--joint</code> の場合）
     std::vector<FBXJointsTemplate> joints_templates;    ///< setJointsHierarchy() で設定された正規の階層
     int     joints_template_no;         ///< 以後の addShell() で使う joints_templates のインデックス．不明な場合は -1
     bool    affine_done;                ///< execAffineTrans() が正常に終わったか

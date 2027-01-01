@@ -1,7 +1,9 @@
 ﻿/**
-@brief    FBX用 ツール
+@brief    メッシュデータを FBX 7.4 のバイナリ形式で出力するクラス FBXData の実装
 @file     FBXDataTool.cpp
 @author   Fumi.Iseki (C)
+
+FBX のノードの組み立てと書き出しを自前で行う．複数のメッシュの骨格の統合も行う．
 */
 
 #include  "FBXDataTool.h"
@@ -192,11 +194,13 @@ static int  _fbx_replace_file(const char* src, const char* dst)
 ファイル src (出力の一時ファイル) の名前を dst に変える．dst が既にあれば置き換える．置き換えに失敗した場合は，
 src も dst も削除しない（呼出し側が自分で作った src だけを削除する）．dst が置き換えないファイル (_fbx_replaceable()) の場合は失敗する．
 
-- POSIX: rename()．同じディレクトリ内の名前の変更で，dst が既にあれば置き換える．
-- Windows: rename() は dst が存在すると失敗するので，MoveFileExA(MOVEFILE_REPLACE_EXISTING) を使う（JunkBox_Libpp の
+<ul>
+<li>POSIX: rename()．同じディレクトリ内の名前の変更で，dst が既にあれば置き換える．</li>
+<li>Windows: rename() は dst が存在すると失敗するので，MoveFileExA(MOVEFILE_REPLACE_EXISTING) を使う（JunkBox_Libpp の
   gz_tool.cpp の replace_file() と同じ API）．同じディレクトリ内なので MOVEFILE_COPY_ALLOWED は付けない（コピーと削除に
   ならないように）．MOVEFILE_WRITE_THROUGH は移動が終わるまで戻らないようにする．事前に dst を削除しない．
-  パスは ANSI 文字列 (fopen() 等と同じ) なので A 版を明示する．
+  パスは ANSI 文字列 (fopen() 等と同じ) なので A 版を明示する．</li>
+</ul>
 
 @retval 0  成功
 @retval -1 失敗
@@ -715,16 +719,18 @@ static bool  _fbx_merge_hierarchy(const std::vector<FBXSkeletonJoint>& joints, c
 joints_list の親は，テンプレートの木で joints_list にある最も近い祖先である (selectJointsFromXMLTemplate() は，選ばれなかった
 ジョイントの子を格上げする: del_tTree_node())．
 
-- 正規の階層 tmpl (間引く前のテンプレートの木) がある場合: ジョイント j の親は，tmpl での j の祖先のうち，スケルトンの
-  ジョイントの集合にある最も近いもの (無い場合は根)．tmpl に無いジョイントがある場合は false．
-- tmpl が無い場合: ジョイント j の親の候補は，j を含む各 SHELL での j の親．候補のうち，他の全ての候補を祖先に持つもの
+<ul>
+<li>正規の階層 tmpl (間引く前のテンプレートの木) がある場合: ジョイント j の親は，tmpl での j の祖先のうち，スケルトンの
+  ジョイントの集合にある最も近いもの (無い場合は根)．tmpl に無いジョイントがある場合は false．</li>
+<li>tmpl が無い場合: ジョイント j の親の候補は，j を含む各 SHELL での j の親．候補のうち，他の全ての候補を祖先に持つもの
   (最も深いもの) を親にする．祖先の関係は，全ての SHELL の親子の関係を合わせて推移的に辿る (異なる SHELL にまたがる関係も使う)．
   例: SHELL が A→B, B→C, C→D, A→D の場合，D の候補 C, A のうち C が (C→B→A で) A を祖先に持つので，D の親は C．
-  そのような候補が無い場合 (祖先の関係が分からない異なる親) は false．関係が分からないものは推測しない．
-- どちらの場合も，作った木が循環する場合，作った木を各 SHELL のジョイントの集合に制限したときの最も近い祖先が，その SHELL
+  そのような候補が無い場合 (祖先の関係が分からない異なる親) は false．関係が分からないものは推測しない．</li>
+<li>どちらの場合も，作った木が循環する場合，作った木を各 SHELL のジョイントの集合に制限したときの最も近い祖先が，その SHELL
   での親と一致しない場合は，矛盾として false を返す．
-  例: 同じ A, B, C を持つ SHELL 1 が A→B, A→C，SHELL 2 が A→B→C の場合は矛盾．
-- view の要素数の不一致，範囲外のインデックス，自己参照，重複，親が同じ SHELL に無い場合も false．
+  例: 同じ A, B, C を持つ SHELL 1 が A→B, A→C，SHELL 2 が A→B→C の場合は矛盾．</li>
+<li>view の要素数の不一致，範囲外のインデックス，自己参照，重複，親が同じ SHELL に無い場合も false．</li>
+</ul>
 
 @retval true   parent に統合した親のインデックス (-1 は根) を返す．
 @retval false  矛盾がある．
@@ -853,17 +859,19 @@ static bool  _fbx_register_skin(std::vector<FBXSkeleton>& skeletons, const std::
 
 SHELL のジョイントをスケルトンに登録し，shell.skeleton, shell.joints, shell.skin を設定する（行列は GLTFData::registerSkinJoints() と同じ方法）．
 
-- 最初に bind_shape と trans が有限のアフィン変換で，bind_shape が正則であることを検査する（新しいスケルトンと共有の両方）．
-- ジョイント j のバインド時の行列（SHELL のバインド空間）を B(j) = inverse_bind[j]^-1 とする．
-- 共通するすべてのジョイントで G(j) = X * B(j) となる定数行列 X (= G(r) * inverse_bind(r)) が存在し，正規の階層 (tmpl_no．
+<ul>
+<li>最初に bind_shape と trans が有限のアフィン変換で，bind_shape が正則であることを検査する（新しいスケルトンと共有の両方）．</li>
+<li>ジョイント j のバインド時の行列（SHELL のバインド空間）を B(j) = inverse_bind[j]^-1 とする．</li>
+<li>共通するすべてのジョイントで G(j) = X * B(j) となる定数行列 X (= G(r) * inverse_bind(r)) が存在し，正規の階層 (tmpl_no．
   tmpls のインデックス．不明な場合は -1) が同じで，かつ階層が矛盾しない (_fbx_merge_hierarchy()) スケルトンがあれば，それを使う（誤差は FBX_JOINT_EPS．スケルトンに無いジョイントは X * B(j) として追加する）．
-  行列は一致するが階層が矛盾する場合は，警告を表示して次の候補を調べる．
-- 無ければ新しいスケルトンを作る．Armature = trans * bind_shape^-1 (trans は SHELL の変換．ワールド座標)，X = I．
+  行列は一致するが階層が矛盾する場合は，警告を表示して次の候補を調べる．</li>
+<li>無ければ新しいスケルトンを作る．Armature = trans * bind_shape^-1 (trans は SHELL の変換．ワールド座標)，X = I．
   SL のボーンが共有する inverse_bind の線形部分 L に対して Armature * L^-1 が相似変換でない（rez された形状が歪んでいる）場合は，
-  Armature の線形部分を「極分解の回転 * L」に置き換え，bind_shape の並進（メッシュの中心）の位置を保つ．
-- SHELL の頂点の変換は skin = Armature * X * bind_shape．X，追加するジョイントの行列，skin が有限で正則であることを検査する．
+  Armature の線形部分を「極分解の回転 * L」に置き換え，bind_shape の並進（メッシュの中心）の位置を保つ．</li>
+<li>SHELL の頂点の変換は skin = Armature * X * bind_shape．X，追加するジョイントの行列，skin が有限で正則であることを検査する．
   バインドポーズのジョイント j の行列 Armature * G(j) と逆バインド行列 inverse_bind(j) * bind_shape から，
-  Armature * G(j) * inverse_bind(j) * bind_shape = skin となり，スキンの変形の前後で頂点が一致する．
+  Armature * G(j) * inverse_bind(j) * bind_shape = skin となり，スキンの変形の前後で頂点が一致する．</li>
+</ul>
 
 skeletons は全ての検査が成功した場合だけ変更する（作業用の複製で検査し，最後に確定する．例外 (std::bad_alloc) の場合も変更しない）．
 
@@ -1079,13 +1087,15 @@ static bool  _fbx_merge_skeletons(std::vector<FBXSkeleton>& skeletons, std::vect
 スケルトン b (a < b) を a に統合できる場合は統合する（後から登録した SHELL が，別々に作られたスケルトンの橋渡しになる場合）．
 
 統合の条件は SHELL の共有の条件 (_fbx_register_skin()) と同じ:
-- 正規の階層 (tmpl) が同じで，共通するジョイントがあり，共通する全てのジョイントで Ga(j) = Y * Gb(j) となる定数行列
-  Y (= Ga(r) * Gb(r)^-1) が存在する（誤差は FBX_JOINT_EPS）．名前が同じだけでは統合しない．
-- 両方の SHELL の階層 (views) を _fbx_merge_hierarchy() で統合できる．
-- Y，追加するジョイントの行列 Y * Gb(j)，Armature_a * G(j)，b の SHELL の新しい skin が有限で正則である．
+<ul>
+<li>正規の階層 (tmpl) が同じで，共通するジョイントがあり，共通する全てのジョイントで Ga(j) = Y * Gb(j) となる定数行列
+  Y (= Ga(r) * Gb(r)^-1) が存在する（誤差は FBX_JOINT_EPS）．名前が同じだけでは統合しない．</li>
+<li>両方の SHELL の階層 (views) を _fbx_merge_hierarchy() で統合できる．</li>
+<li>Y，追加するジョイントの行列 Y * Gb(j)，Armature_a * G(j)，b の SHELL の新しい skin が有限で正則である．
 b を使っていた SHELL は，a の Armature に対して置かれる (b の SHELL を後から共有で登録した場合と同じ)．
 skin' = Armature_a * Y * Armature_b^-1 * skin．shell.joints は a のインデックスにする．b を削除し，b より後のスケルトンの
-インデックスを 1 減らす．
+インデックスを 1 減らす．</li>
+</ul>
 
 全ての検査と確保を作業用のデータで行い，最後に例外を投げない処理だけで確定する．std::bad_alloc を投げる場合がある (何も変更しない)．
 
@@ -1434,6 +1444,7 @@ hierarchy は joints_list と同じ形式のリスト（先頭はアンカー．
 階層が分かると，SHELL の joints_list で途中のジョイントが省略されていても，正しい親でスケルトンを統合できる
 (_fbx_merge_hierarchy())．正規の階層が違う (又は不明と既知の) SHELL は，同じスケルトンを共有しない．
 
+@param  hierarchy  ジョイントの階層のリスト
 @retval false  ID や名前の重複，親子の循環がある．警告を表示して，以後の SHELL の正規の階層を不明にする．
               std::bad_alloc の場合は data_error にする．
 */
@@ -1490,16 +1501,23 @@ void  FBXData::addShell(MeshObjectData* meshdata, bool collider, SkinJointData* 
 
 SHELL を追加する．データは全て複製する（呼び出し側は addShell() の後で meshdata と joints_data を解放する）．
 
-- joints_template (selectJointsFromXMLTemplate() の結果) の所有権はこのオブジェクトに移り，addShell() の中で解放する
-  （SHELL を追加しない場合も解放する．this->joints_list 自体が渡された場合は解放しない）．joints_data は解放しない．
-- joints_data と joints_template が有効な場合は，スキンを持つ SHELL にする（_fbx_get_shell_joints()，_fbx_register_skin()）．
+<ul>
+<li>joints_template (selectJointsFromXMLTemplate() の結果) の所有権はこのオブジェクトに移り，addShell() の中で解放する
+  （SHELL を追加しない場合も解放する．this->joints_list 自体が渡された場合は解放しない）．joints_data は解放しない．</li>
+<li>joints_data と joints_template が有効な場合は，スキンを持つ SHELL にする（_fbx_get_shell_joints()，_fbx_register_skin()）．
   重みは FBX 用の作業領域 (FBXWeightFacets) で選別し (正の値と SHELL のジョイントの添字だけ)，有効な重みの無い頂点は
   jbxl::FillEmptyWeights() で最も近い有効な重みを持つ頂点の重みにする（joints_data の FACET の weight_value は変更しない）．
-  スキンのデータが不正な場合と，有効な重みを持つ頂点が無い場合は，警告を表示して静的な SHELL として追加する（不完全なスキンは出力しない）．
-- 重みは SHELL のジョイントの順番の番号と，合計が 1 になるように正規化した値で保持する．作業領域は有効な影響の数に比例する．
-- setJointsHierarchy() で正規の階層が設定されている場合は，SHELL の階層がその部分集合として妥当なら正規の階層でスケルトンを統合する．
-- 登録後，この SHELL が別々に作られたスケルトンの橋渡しになる場合は，共有と同じ条件でスケルトンを統合する (_fbx_merge_skeletons())．
-  登録と統合の途中で例外が発生した場合は，スケルトンと SHELL のスキンを元に戻してから SHELL を取り除く．
+  スキンのデータが不正な場合と，有効な重みを持つ頂点が無い場合は，警告を表示して静的な SHELL として追加する（不完全なスキンは出力しない）．</li>
+<li>重みは SHELL のジョイントの順番の番号と，合計が 1 になるように正規化した値で保持する．作業領域は有効な影響の数に比例する．</li>
+<li>setJointsHierarchy() で正規の階層が設定されている場合は，SHELL の階層がその部分集合として妥当なら正規の階層でスケルトンを統合する．</li>
+<li>登録後，この SHELL が別々に作られたスケルトンの橋渡しになる場合は，共有と同じ条件でスケルトンを統合する (_fbx_merge_skeletons())．
+  登録と統合の途中で例外が発生した場合は，スケルトンと SHELL のスキンを元に戻してから SHELL を取り除く．</li>
+</ul>
+
+@param  meshdata         SHELL のデータ
+@param  collider         コライダーを付けるか
+@param  joints_data      ジョイントのデータ．無い場合は NULL
+@param  joints_template  ジョイントの連結情報．無い場合は NULL
 */
 void  FBXData::addShell(MeshObjectData* meshdata, bool collider, SkinJointData* joints_data, tList* joints_template)
 {
@@ -1890,16 +1908,18 @@ Vector<double>  FBXData::execAffineTrans(void)
 FBXデータの 原点縮退変換を行う．
 no_offset が trueの場合，データの中心を原点に戻し，実際の位置をオフセットで返す．
 
-- 頂点に SHELL の変換を焼き込む．法線は _fbx_normal_trans() で変換する（平行移動は適用しない）．
+<ul>
+<li>頂点に SHELL の変換を焼き込む．法線は _fbx_normal_trans() で変換する（平行移動は適用しない）．
   スキンを持つ SHELL は，SHELL の変換の代わりに skin (Armature * X * bind_shape) を焼き込み，法線は余因子行列で変換する
   (_fbx_normal_matrix())．スケルトンの Armature と skin も中心を引いた座標にする．
-  鏡映 (det(S)<0) の場合は三角形の頂点の順番を逆にする（glTF の読み込み側と同じく，面の表を法線の側にする）．
-- 有効な法線が無い頂点は，その頂点を含む最初の退化していない三角形の面の法線にする．それも無い場合は (0,0,1)．
-- 変換後の頂点が有限でない (UE 用の 100倍も含む) FACET は取り除く．FACET が無くなった SHELL も取り除く．
-- 途中で例外 (メモリ不足等) が起きた場合は，データが途中まで変換されているので，data_error と output_error を設定して
+  鏡映 (det(S)<0) の場合は三角形の頂点の順番を逆にする（glTF の読み込み側と同じく，面の表を法線の側にする）．</li>
+<li>有効な法線が無い頂点は，その頂点を含む最初の退化していない三角形の面の法線にする．それも無い場合は (0,0,1)．</li>
+<li>変換後の頂点が有限でない (UE 用の 100倍も含む) FACET は取り除く．FACET が無くなった SHELL も取り除く．</li>
+<li>途中で例外 (メモリ不足等) が起きた場合は，データが途中まで変換されているので，data_error と output_error を設定して
   (0,0,0) を返す．その後の outputFile() は失敗を返し，途中まで変換したデータを出力しない．execAffineTrans() を再び
-  呼んでも変換しない (二重の変換をしない)．affine_done は正常に終わった場合だけ true になる．
-- data_error が既に設定されている場合は何もしない．
+  呼んでも変換しない (二重の変換をしない)．affine_done は正常に終わった場合だけ true になる．</li>
+<li>data_error が既に設定されている場合は何もしない．</li>
+</ul>
 
 @return no_offset が true の場合は中心の位置 (オフセット)．それ以外と失敗した場合は (0,0,0)
 */
@@ -2355,16 +2375,23 @@ bool  FBXData::output_fbx(FILE* fp, const char* tex_dirn)
 
 FBX 7.4 のバイナリ形式でデータを書き出す．
 
-- 頂点はワールド座標（execAffineTrans() の後）．エンジン毎に OBJData と同じ座標変換を行い，GlobalSettings に軸と単位を設定する．
-  - Unity: (x, z, -y)，Y-up，メートル（UnitScaleFactor = 100）
-  - UE:    (x*100, y*100, z*100)，Z-up，センチメートル（UnitScaleFactor = 1）
-  - その他: (x, y, z)，Z-up，メートル（UnitScaleFactor = 100）
-- SHELL 毎に Model と Geometry を作る．Geometry には SHELL の全ての FACET を入れ，FACET のマテリアルを
-  LayerElementMaterial (ByPolygon) で指定する．法線は ByPolygonVertex，UV は ByPolygonVertex (IndexToDirect)．
-- マテリアルは ID 毎に1つ，テクスチャはファイル名毎に1つ作る（Texture と Video）．
+<ul>
+<li>頂点はワールド座標（execAffineTrans() の後）．エンジン毎に OBJData と同じ座標変換を行い，GlobalSettings に軸と単位を設定する．
+  <ul>
+  <li>Unity: (x, z, -y)，Y-up，メートル（UnitScaleFactor = 100）</li>
+  <li>UE:    (x*100, y*100, z*100)，Z-up，センチメートル（UnitScaleFactor = 1）</li>
+  <li>その他: (x, y, z)，Z-up，メートル（UnitScaleFactor = 100）</li>
+  </ul>
+</li>
+<li>SHELL 毎に Model と Geometry を作る．Geometry には SHELL の全ての FACET を入れ，FACET のマテリアルを
+  LayerElementMaterial (ByPolygon) で指定する．法線は ByPolygonVertex，UV は ByPolygonVertex (IndexToDirect)．</li>
+<li>マテリアルは ID 毎に1つ，テクスチャはファイル名毎に1つ作る（Texture と Video）．</li>
 
-- データの大きさは，ノードを作る前に見積もり，ノードを作った後に正確に検査する．上限を越える場合は何も書き込まない．
+<li>データの大きさは，ノードを作る前に見積もり，ノードを作った後に正確に検査する．上限を越える場合は何も書き込まない．</li>
+</ul>
 
+@param  fp        出力先．この関数では閉じない
+@param  tex_dirn  テクスチャのディレクトリ（FBX ファイルからの相対パス）
 @retval true   成功
 @retval false  失敗．output_error に理由（FBXDATA_ERR_SIZE: 上限超過，FBXDATA_ERR_MEMORY: メモリ不足，FBXDATA_ERR_WRITE: 書き込みエラー）
 */

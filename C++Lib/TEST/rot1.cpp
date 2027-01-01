@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    Vector，Vector4 の代入と演算を確認する試験プログラム
+@file     rot1.cpp
+*/
+
 #include "common++.h"
 #include "Rotation.h"
 

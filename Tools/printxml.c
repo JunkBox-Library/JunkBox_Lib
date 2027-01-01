@@ -1,4 +1,9 @@
-﻿#include "txml.h"
+﻿/**
+@brief    標準入力の XML を解析し，整形して表示するツール
+@file     printxml.c
+*/
+
+#include "txml.h"
 
 /**
     XMLパース&表示プログラム

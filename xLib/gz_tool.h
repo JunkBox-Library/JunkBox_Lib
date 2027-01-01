@@ -2,7 +2,7 @@
 #define  __JBXL_GZPACKING_TOOL_H_
 
 /**
-@brief   gzツールプログラム ヘッダ  (-lz)
+@brief   zlib を使った gzip 形式の圧縮・展開の関数の宣言 (リンクには -lz が必要)
 @file    gz_tool.h
 @author  Fumi.Iseki (C)
 */

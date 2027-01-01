@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    オイラー角と回転行列の相互変換で，得られる 2組の解が同じ回転を表すことを確認する試験プログラム
+@file     rot3.cpp
+*/
+
 #include "common++.h"
 #include "Rotation.h"
 

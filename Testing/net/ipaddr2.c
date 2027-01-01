@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ネットマスク付きの IPv4/IPv6 アドレスの変換と，自分のアドレスの取得を確認する試験プログラム
+@file     ipaddr2.c
+*/
+
 #include "network.h"
 
 

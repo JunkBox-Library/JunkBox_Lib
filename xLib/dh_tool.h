@@ -19,12 +19,12 @@
 
 
 /**
-@brief   Diffie-Hellman用 ライブラリヘッダ
+@brief   Diffie-Hellman 鍵交換の関数の宣言と，OpenSSL の版の違いを吸収する鍵の型 JBXL_DH の定義
 @file    dh_tool.h
 @author  Fumi.Iseki (C)
 
 @par コンパイルオプション
---I/usr/local/ssl/include -L/usr/local/ssl/lib -lcrypto
+<code>-I/usr/local/ssl/include -L/usr/local/ssl/lib -lcrypto</code>
 
 @attention
 このプログラムは OpenSSL を使用しています．@n

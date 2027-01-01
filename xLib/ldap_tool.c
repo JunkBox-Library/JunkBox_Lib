@@ -1,10 +1,10 @@
 ﻿/**
-@brief   LDAP用ライブラリ
+@brief   OpenLDAP を使った，設定ファイルの読み込み，LDAP サーバへの接続，利用者のパスワードの照合
 @file    ldap_tool.c
 @author  Fumi.Iseki (C)
 
 @par ライブラリ
---L/usr/lib -lldap 
+<code>-L/usr/lib -lldap</code>
 
 @attention
 このプログラムは OpenLDAP を使用しています．@n
@@ -375,7 +375,11 @@ void  close_ldap_connection(LDAP* ld, JBXL_LDAP_Host** p_ldap_host, JBXL_LDAP_Dn
 
 ////////////////////////////////////////////////////////////////////////
 
-/// LDAP サーバの情報を初期化する．既に持っているデータは解放しない．
+/**
+LDAP サーバの情報を初期化する．既に持っているデータは解放しない．
+
+@param[out] host  初期化するデータ．NULL なら何もしない
+*/
 void  init_LDAP_Host(JBXL_LDAP_Host* host)
 {
     if (host==NULL) return;
@@ -387,7 +391,11 @@ void  init_LDAP_Host(JBXL_LDAP_Host* host)
 }
 
 
-/// LDAP の DN の情報を初期化する．既に持っているデータは解放しない．
+/**
+LDAP の DN の情報を初期化する．既に持っているデータは解放しない．
+
+@param[out] dn  初期化するデータ．NULL なら何もしない
+*/
 void  init_LDAP_Dn(JBXL_LDAP_Dn* dn)
 {
     if (dn==NULL) return;
@@ -398,7 +406,11 @@ void  init_LDAP_Dn(JBXL_LDAP_Dn* dn)
 }
 
 
-/// LDAP サーバの情報の中のデータを解放し，初期化する．host 自体は解放しない．
+/**
+LDAP サーバの情報の中のデータを解放し，初期化する．host 自体は解放しない．
+
+@param[in,out] host  対象のデータ．NULL なら何もしない
+*/
 void  free_LDAP_Host(JBXL_LDAP_Host* host)
 {
     if (host==NULL) return;
@@ -408,7 +420,11 @@ void  free_LDAP_Host(JBXL_LDAP_Host* host)
 }
 
 
-/// LDAP の DN の情報の中のデータを解放する．dn 自体は解放しない．
+/**
+LDAP の DN の情報の中のデータを解放する．dn 自体は解放しない．
+
+@param[in,out] dn  対象のデータ．NULL なら何もしない
+*/
 void  free_LDAP_Dn(JBXL_LDAP_Dn* dn)
 {
     if (dn==NULL) return;
@@ -441,7 +457,11 @@ JBXL_LDAP_Dn*  new_LDAP_Dn(void)
 }
 
 
-/// LDAP サーバの情報を中のデータを含めて解放し，*p_host を NULL にする．
+/**
+LDAP サーバの情報を中のデータを含めて解放し，*p_host を NULL にする．
+
+@param[in,out] p_host  対象のデータへのポインタのアドレス．NULL なら何もしない
+*/
 void  del_LDAP_Host(JBXL_LDAP_Host** p_host)
 {
     if (p_host==NULL) return;
@@ -452,7 +472,11 @@ void  del_LDAP_Host(JBXL_LDAP_Host** p_host)
 }
 
 
-/// LDAP の DN の情報を中のデータを含めて解放し，*p_dn を NULL にする．
+/**
+LDAP の DN の情報を中のデータを含めて解放し，*p_dn を NULL にする．
+
+@param[in,out] p_dn  対象のデータへのポインタのアドレス．NULL なら何もしない
+*/
 void  del_LDAP_Dn(JBXL_LDAP_Dn** p_dn)
 {
     if (p_dn==NULL) return;

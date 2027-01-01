@@ -2,7 +2,7 @@
 #define  __JBXL_OPENNI2_DEV_H_
 
 /**
-@brief    OpenNI2/NiTE デバイス ヘッダ
+@brief    OpenNI2/NiTE2 のデバイスを扱うクラス COpenNi2Device の宣言と，ライブラリの初期化・終了の関数
 @file     OpenNi2Device.h
 */
 
@@ -48,11 +48,11 @@ public:
     COpenNi2Device(void);
     virtual ~COpenNi2Device(void) { free();}
 
-    ONI_EnuDev  m_enu_dev;
+    ONI_EnuDev  m_enu_dev;   ///< 開いているデバイスの種類
 
-    int      m_state;
-    BOOL     m_has_camera;
-    Buffer   m_err_mesg;
+    int      m_state;   ///< 状態 (NI_STATE_...)
+    BOOL     m_has_camera;   ///< カラー画像を使用するか．FALSE の場合，create_Image() は失敗する
+    Buffer   m_err_mesg;   ///< エラーの理由
     Buffer   m_dev_name;
 
     int      m_xsize;
@@ -61,34 +61,34 @@ public:
 
 public:
     BOOL    init(BOOL use_image);
-    BOOL    init(char* fname, BOOL use_image);
-    void    free(void);
+    BOOL    init(char* fname, BOOL use_image);   ///< ONI ファイル fname を開いて再生する．失敗した場合は FALSE で，理由は m_err_mesg に入る
+    void    free(void);   ///< 録画，検出，ストリーム，デバイスを全て解放する
 
     // Generators
     BOOL    create_Context(char* fname=NULL);
     BOOL    create_Recorder(char* fname, BOOL use_image);
 
-    BOOL    create_Image(void);
-    BOOL    create_Depth(void);
-    BOOL    create_User(void);
+    BOOL    create_Image(void);   ///< カラー画像のストリームを作って開始する．既にあるストリームは作り直す．失敗した場合は FALSE
+    BOOL    create_Depth(void);   ///< 深度のストリームを作って開始する．既にあるストリームは作り直す．失敗した場合は FALSE
+    BOOL    create_User(void);   ///< ユーザの検出（NiTE の UserTracker）を作る．失敗した場合は FALSE
 
-    void    delete_Context(void);
-    void    delete_Recorder(void);
+    void    delete_Context(void);   ///< デバイスを閉じて解放する
+    void    delete_Recorder(void);   ///< 録画を止めて解放する
 
-    void    delete_Image(void);
-    void    delete_Depth(void);
-    void    delete_User(void);
+    void    delete_Image(void);   ///< カラー画像のストリームを止めて解放する
+    void    delete_Depth(void);   ///< 深度のストリームを止めて解放する
+    void    delete_User(void);   ///< ユーザの検出を解放する
 
 public:
     BOOL    wait_StreamData(void);      // 全てのストリームのフレームが揃ったら TRUE．期限 (NI_STREAM_WAIT_TIME) 切れ・エラーは FALSE
 
-    BOOL    set_ImageData(void); 
-    BOOL    set_DepthData(void);
+    BOOL    set_ImageData(void);   ///< wait_StreamData() で読んだカラー画像が有効なら TRUE
+    BOOL    set_DepthData(void);   ///< wait_StreamData() で読んだ深度が有効なら TRUE
     BOOL    set_SceneData(void);
 
-    uByte*  get_ImageData(void) { if (imageFrame.isValid()) return (uByte*)imageFrame.getData(); else return NULL;}
-    uByte*  get_DepthData(void) { if (depthFrame.isValid()) return (uByte*)depthFrame.getData(); else return NULL;}
-    uByte*  get_SceneData(void) { if (userFrame.isValid())  return (uByte*)userFrame.getUserMap().getPixels(); else return NULL;}
+    uByte*  get_ImageData(void) { if (imageFrame.isValid()) return (uByte*)imageFrame.getData(); else return NULL;}   ///< カラー画像（RGB 各 8bit）へのポインタ．解放しない．無い場合は NULL
+    uByte*  get_DepthData(void) { if (depthFrame.isValid()) return (uByte*)depthFrame.getData(); else return NULL;}   ///< 深度（16bit，mm）へのポインタ．解放しない．無い場合は NULL
+    uByte*  get_SceneData(void) { if (userFrame.isValid())  return (uByte*)userFrame.getUserMap().getPixels(); else return NULL;}   ///< 画素毎のユーザの番号の配列へのポインタ．解放しない．無い場合は NULL
 
 public:
     openni::Device*         context;
@@ -123,18 +123,18 @@ private:
 
 public:
     //
-    BOOL     setup_Tracking(int profile, double smooth);
+    BOOL     setup_Tracking(int profile, double smooth);   ///< 骨格の平滑化の強さ smooth を設定する．profile は使用しない．失敗した場合は FALSE
 
     // File
-    BOOL     start_Recorde(char* file_name, BOOL use_image);
-    void     stop_Recorde(void);
+    BOOL     start_Recorde(char* file_name, BOOL use_image);   ///< ONI ファイル file_name に録画を始める．同じ名前のファイルは削除する．失敗した場合は FALSE
+    void     stop_Recorde(void);   ///< 録画を止める
 
 public:
     // USB
-    BOOL    open_USB_Device (void)  { return FALSE;}
-    void    close_USB_Device(void)  {}
-    void    set_LED_Color (int col) {}
-    void    set_Tilt_Motor(int ang) {}
+    BOOL    open_USB_Device (void)  { return FALSE;}   ///< OpenNI2 では未対応．常に FALSE
+    void    close_USB_Device(void)  {}   ///< OpenNI2 では未対応．何もしない
+    void    set_LED_Color (int col) {}   ///< OpenNI2 では未対応．何もしない
+    void    set_Tilt_Motor(int ang) {}   ///< OpenNI2 では未対応．何もしない
 };
 
 
@@ -142,11 +142,11 @@ public:
 ////////////////////////////////////////////////////////////////////////////////////
 //
 
-Buffer  initialize_OpenNI2(void);
-void    shutdown_OpenNI2(void);
+Buffer  initialize_OpenNI2(void);   ///< OpenNI2 を初期化する．成功した場合は buf が NULL，失敗した場合はエラーの文字列（要 free_Buffer()）
+void    shutdown_OpenNI2(void);   ///< OpenNI2 を終了する
 
-Buffer  initialize_NiTE2(void);
-void    shutdown_NiTE2(void);
+Buffer  initialize_NiTE2(void);   ///< NiTE2 を初期化する．成功した場合は buf が NULL，失敗した場合はエラーの文字列（要 free_Buffer()）
+void    shutdown_NiTE2(void);   ///< NiTE2 を終了する
 
 
 }       // namespace

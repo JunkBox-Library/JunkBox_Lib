@@ -2,9 +2,11 @@
 #define  __JBXL_CPP_NETWORK_H_
 
 /**
-@brief    ネットワーク用C++ライブラリ
+@brief    UDP と TCP のソケット通信を行うクラス UDP，TCP_Socket の宣言
 @file     network++.h
 @author   Fumi.Iseki (C)
+
+受信したデータは，クラスのメンバの固定長バッファ recvBuf に格納する．
 */
 
 #include "tools++.h"

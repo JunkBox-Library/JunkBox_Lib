@@ -18,7 +18,7 @@
 #ifndef DISABLE_X11
 
 /**
-@brief    X-Winow 表示用関数ヘッダ
+@brief    画像を X Window に表示する関数の宣言
 @file     openX.h
 @version  2.0
 @author   Fumi.Iseki (C)

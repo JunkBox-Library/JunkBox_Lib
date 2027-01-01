@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    SSL/TLS でサーバに接続し，GET 要求の応答を表示する試験プログラム（サーバ証明書の検証は行わない）
+@file     ssl_client.c
+*/
+
+/*
     SSL Client TEST Program     ssl_client v 1.0
 */
 

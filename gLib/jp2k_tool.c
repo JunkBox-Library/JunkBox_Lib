@@ -1,5 +1,7 @@
 ﻿/**
-@brief    JP2K TOOL with OpenJpeg-1.5
+@brief    OpenJPEG 1.5 を使った JPEG 2000 画像の読み込みと，BSGraph への変換 (C 言語用)
+
+ENABLE_OPENJPEG が定義されている場合だけ有効になる．OpenJPEG 2.x 用は jp2k_tool2 にある．
 
 @file
 @version  0.9

@@ -1,8 +1,10 @@
 ﻿/**
-@brief    2D & 3D グラフィックライブラリ
+@brief    2D/3D の画像への図形の描画，塗りつぶし，物体の切り出し，拡大・縮小，複写 (C 言語用)
 @file
 @version  3.0
 @author   Fumi.Iseki (C)
+
+直線，三角形，箱，円，球，円柱，円環を描画する．塗りつぶしには，走査線を使う方法と再帰を使う方法がある．
 */
 
 #include "graph.h"
@@ -366,7 +368,18 @@ int  paint_scanline(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 }
 
 
-/// 従来の公開関数は走査線方式を使用する．
+/**
+従来の公開関数は走査線方式を使用する．
+
+@param  vp  対象の画像．vp.gp の内容を直接書き換える
+@param  x   塗りつぶしを始める点の x座標
+@param  y   塗りつぶしを始める点の y座標
+@param  mn  塗りつぶされる輝度値の最小値
+@param  mx  塗りつぶされる輝度値の最大値
+@param  c   塗りつぶしの輝度値．mn～mx の範囲外であること
+@param  m   8 または -8: 8近傍の塗りつぶし，その他: 4近傍の塗りつぶし
+@return paint_scanline() の戻り値（JBXL_NORMAL または負のエラー番号）
+*/
 int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 {
     return paint_scanline(vp, x, y, mn, mx, c, m);
@@ -403,6 +416,13 @@ static int paint_recursive_visit(WSGraph* vp, int x, int y, int z, int zs,
 JBXL_PAINT_RECURSIVE_MAX_SIDE（既定 1024）を超える場合は変更せずに拒否する．
 既定の上限内でも，実行するスレッドに十分なスタックを確保すること．
 
+@param  vp  対象の画像．vp.gp の内容を直接書き換える
+@param  x   塗りつぶしを始める点の x座標
+@param  y   塗りつぶしを始める点の y座標
+@param  mn  塗りつぶされる輝度値の最小値
+@param  mx  塗りつぶされる輝度値の最大値
+@param  c   塗りつぶしの輝度値．mn～mx の範囲外であること
+@param  m   8 または -8: 8近傍の塗りつぶし，その他: 4近傍の塗りつぶし
 @retval JBXL_NORMAL 正常終了（塗る画素がない場合を含む）．
 @retval JBXL_GRAPH_NODATA_ERROR vp.gp が NULL．
 @retval JBXL_GRAPH_IVDARG_ERROR 画像サイズ，始点，または塗りつぶしの輝度値が無効．
@@ -427,6 +447,15 @@ int  paint_recursive(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 Z 方向の寸法には固有の上限を設けない．再帰深さが JBXL_PAINT3D_RECURSIVE_MAX_DEPTH
 （既定 4096）を超えると JBXL_GRAPH_MEMORY_ERROR で打ち切る．この場合，塗った部分は残る．
 深さの上限内でも実行スレッドに十分なスタックが必要．
+
+@param  vp  対象の画像．vp.gp の内容を直接書き換える
+@param  x   塗りつぶしを始める点の x座標
+@param  y   塗りつぶしを始める点の y座標
+@param  z   塗りつぶしを始める点の z座標
+@param  mn  塗りつぶされる輝度値の最小値
+@param  mx  塗りつぶされる輝度値の最大値
+@param  c   塗りつぶしの輝度値．mn～mx の範囲外であること
+@param  m   8 または -8: 8近傍の塗りつぶし，その他: 4近傍の塗りつぶし
 @return JBXL_NORMAL または負のエラーコード．
 */
 int  paint3d_recursive(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
@@ -482,7 +511,19 @@ int  paint3d_scanline(WSGraph vp, int x, int y, int z, int mn, int mx, int c, in
 }
 
 
-/// 従来の公開関数は走査線方式を使用する．
+/**
+従来の公開関数は走査線方式を使用する．
+
+@param  vp  対象の画像．vp.gp の内容を直接書き換える
+@param  x   塗りつぶしを始める点の x座標
+@param  y   塗りつぶしを始める点の y座標
+@param  z   塗りつぶしを始める点の z座標
+@param  mn  塗りつぶされる輝度値の最小値
+@param  mx  塗りつぶされる輝度値の最大値
+@param  c   塗りつぶしの輝度値．mn～mx の範囲外であること
+@param  m   8 または -8: 8近傍の塗りつぶし，その他: 4近傍の塗りつぶし
+@return paint3d_scanline() の戻り値（JBXL_NORMAL または負のエラー番号）
+*/
 int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 {
     return paint3d_scanline(vp, x, y, z, mn, mx, c, m);
@@ -675,6 +716,14 @@ int  isinctri(int x1, int y1, int x2, int y2, int x3, int y3, int xx, int yy)
 
 点(xx, yy) が三角形の中に含まれているか判定する
 
+@param  x1  頂点1 の x座標
+@param  y1  頂点1 の y座標
+@param  x2  頂点2 の x座標
+@param  y2  頂点2 の y座標
+@param  x3  頂点3 の x座標
+@param  y3  頂点3 の y座標
+@param  xx  調べる点の x座標
+@param  yy  調べる点の y座標
 @retval TRUE   (xx,yy) は三角形 (x1,y1)-(x2,y2)-(x3,y3)の内部にある．
 @retval FALSE  (xx,yy) は三角形 (x1,y1)-(x2,y2)-(x3,y3)の内部にない．
 */

@@ -1,5 +1,5 @@
 ﻿/**
-@brief    JPEGグラフィックデータ ツール for C++ 
+@brief    libjpeg を使った JPEG 画像の読み込みと書き出し (ファイル，メモリ) と，共通画像ヘッダ CmnHead との変換
 @file     JpegTool.cpp
 @version  0.9
 @date     2009/03/08
@@ -39,6 +39,9 @@ void  JPEGImage::init(void)
 bool  JPEGImage::isNull(void) 
 
 グラフィックデータを持いないか？
+
+@retval true   持っていない
+@retval false  持っている
 */
 bool  JPEGImage::isNull(void) 
 {   
@@ -60,6 +63,9 @@ void  JPEGImage::clear(void)
 
 /**
 void  JPEGImage::fill(JSAMPLE v) 
+
+全ての画素の全成分を v にする．データが無い場合は何もしない．
+@param  v  設定する値
 */
 void  JPEGImage::fill(JSAMPLE v) 
 {
@@ -87,6 +93,11 @@ void  JPEGImage::free(void)
 
 /**
 void   JPEGImage::set(int x, int y, int c) 
+
+x*y*c のグラフィックデータ領域を確保し，0 にする．既に持っているデータは解放しない．失敗した場合は gp が NULL で，state にエラー番号が入る．
+@param  x  横の画素数
+@param  y  縦の画素数
+@param  c  成分の数．1 以外は 3 とする
 */
 void   JPEGImage::set(int x, int y, int c) 
 { 
@@ -110,6 +121,10 @@ void   JPEGImage::set(int x, int y, int c)
 void   JPEGImage::getm(int x, int y, int c)
 
 x*y*c のグラフィックデータ領域を確保し，0 にする．既に持っているデータは解放しない．
+
+@param  x  横の画素数
+@param  y  縦の画素数
+@param  c  成分の数
 */
 void   JPEGImage::getm(int x, int y, int c)
 {
@@ -663,6 +678,10 @@ int  jbxl::isJPEGHeader(Buffer buf);
 
 ファイルヘッダの一部から Jpegデータかどうか判断する．@n
 head は 10Byte 以上必要
+
+@param  buf  ファイルの先頭のデータ
+@retval TRUE   JPEG の識別子 (0xff 0xd8 0xff) で始まる
+@retval FALSE  JPEG ではない，またはデータが 10Byte より短い
 */
 int  jbxl::isJPEGHeader(Buffer buf)
 {

@@ -1,5 +1,5 @@
 ﻿/**
-@brief    OBJ用 ツール
+@brief    メッシュデータを Wavefront OBJ (.obj) とマテリアル (.mtl) のファイルに出力するクラス OBJData の実装
 @file     OBJDataTool.cpp
 @author   Fumi.Iseki (C)
 */
@@ -78,6 +78,12 @@ void  OBJData::delete_next(void)
 }
 
 
+/**
+SHELL を新しい OBJData としてリストの最後に追加する．
+
+@param  shelldata  SHELL のデータ．所有権は移らない．NULL なら何もしない
+@param  collider   コライダーを付けるか
+*/
 void  OBJData::addShell(MeshObjectData* shelldata, bool collider)
 {
     if (shelldata==NULL) return;
@@ -205,9 +211,11 @@ Vector<double>  OBJData::execAffineTrans(void)
 
 no_offset が trueの場合，データの中心を原点に戻し，実際の位置をオフセットで返す．
 
-- 法線は _obj_normal_trans() で変換する（平行移動は適用しない）．
-  鏡映 (det(S)<0) の場合は三角形の頂点の順番を逆にする（glTF の読み込み側と同じく，面の表を法線の側にする）．
-- 有効な法線が無い頂点は，その頂点を含む最初の退化していない三角形の面の法線にする．それも無い場合は (0,0,1)（FBX と同じ）．
+<ul>
+<li>法線は _obj_normal_trans() で変換する（平行移動は適用しない）．
+  鏡映 (det(S)<0) の場合は三角形の頂点の順番を逆にする（glTF の読み込み側と同じく，面の表を法線の側にする）．</li>
+<li>有効な法線が無い頂点は，その頂点を含む最初の退化していない三角形の面の法線にする．それも無い場合は (0,0,1)（FBX と同じ）．</li>
+</ul>
 
 @retval データのオフセット．
 */
@@ -313,6 +321,10 @@ OBJ ファイル (out_dirn + 正規化した fname + ".obj"．Unity 用に分割
 どれかが失敗した場合は，自分で作った一時ファイル又は新規のファイルを削除し，既存のファイルは変更しない．
 確定の途中で失敗した場合は，先に確定したファイルは元に戻らない (複数のファイルを原子的には置き換えない)．
 
+@param  fname     ファイル名
+@param  out_dirn  出力するディレクトリ
+@param  tex_dirn  テクスチャのディレクトリ
+@param  mtl_dirn  MTL ファイルのディレクトリ（out_dirn からの相対パス）
 @retval true   全てのファイルを出力した
 @retval false  出力に失敗した
 */
@@ -362,6 +374,13 @@ bool  OBJData::outputFile(const char* fname, const char* out_dirn, const char* t
 bool  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
 
 MTL ファイルだけを出力する．ファイルの作成と確定は outputFile() と同じ．失敗した場合は false．
+
+@param  fname     ファイル名
+@param  out_dirn  出力するディレクトリ
+@param  tex_dirn  テクスチャのディレクトリ
+@param  mtl_dirn  MTL ファイルのディレクトリ（out_dirn からの相対パス）
+@retval true   出力した
+@retval false  失敗した
 */
 bool  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
 {
@@ -381,6 +400,13 @@ bool  OBJData::output_mtl(char* fname, char* out_dirn, char* tex_dirn, char* mtl
 bool  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
 
 OBJ ファイル (Unity 用に分割した場合は全て) だけを出力する．ファイルの作成と確定は outputFile() と同じ．失敗した場合は false．
+
+@param  fname     ファイル名
+@param  out_dirn  出力するディレクトリ
+@param  tex_dirn  テクスチャのディレクトリ
+@param  mtl_dirn  MTL ファイルのディレクトリ（out_dirn からの相対パス）
+@retval true   出力した
+@retval false  失敗した
 */
 bool  OBJData::output_obj(char* fname, char* out_dirn, char* tex_dirn, char* mtl_dirn)
 {

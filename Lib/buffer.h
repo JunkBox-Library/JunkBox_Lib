@@ -2,7 +2,7 @@
 #define  __JBXL_BUFFER_H_
 
 /** 
-@brief   Buffer型サポートヘッダ
+@brief   可変長のバイト列・文字列を扱う Buffer 型の定義と，操作用の関数・マクロの宣言
 @file    buffer.h
 @version 1.3
 @author  Fumi.Iseki (C)

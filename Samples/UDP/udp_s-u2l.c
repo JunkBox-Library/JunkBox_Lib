@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    受信した英大文字を小文字に変換して返す UDP サーバのサンプルプログラム (ポート 9000)
+@file     udp_s-u2l.c
+
+英大文字以外の文字にも同じ計算を行う．
+*/
+
 #include "network.h"
 
 #define  BUFMAX 2048

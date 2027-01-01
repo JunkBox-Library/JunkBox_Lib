@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    udp_c-0.c の接続先を引数で指定できるようにしたサンプルプログラム
+@file     udp_c-0_check.c
+*/
+
 #include "network.h"
 
 #define MLEN 128

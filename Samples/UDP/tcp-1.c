@@ -1,4 +1,9 @@
-﻿#include "network.h"
+﻿/**
+@brief    Web サーバに GET 要求を送り，応答をそのまま表示するクライアントのサンプルプログラム
+@file     tcp-1.c
+*/
+
+#include "network.h"
 
 int main(int argc, char** argv)
 {

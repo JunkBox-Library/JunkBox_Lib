@@ -1,4 +1,9 @@
-﻿#include "network.h"
+﻿/**
+@brief    接続した相手に固定の文字列を送る TCP サーバのサンプルプログラム
+@file     tcp-s.c
+*/
+
+#include "network.h"
 
 int main(int argc, char** argv)
 {

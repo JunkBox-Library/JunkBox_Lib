@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ディレクトリの作成 mkdirp() と，文字列の分割・結合の関数を確認する試験プログラム
+@file     awk.c
+*/
+
 #include "tlist.h"
 #include "xtools.h"
 

@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    受信した各バイトの上位 4bit と下位 4bit を入れ替えて返す UDP サーバのサンプルプログラム (ポート 9003)
+@file     udp_s-23.c
+*/
+
 #include "network.h"
 #include <crypt.h>
 

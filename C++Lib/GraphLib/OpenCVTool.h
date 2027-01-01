@@ -6,11 +6,13 @@
 #endif
 
 /**
-@brief    OpenCV用ヘッダ  
+@brief    MSGraph と OpenCV の Mat との相互変換と，OpenCV の分類器による物体検出のテンプレート関数
 @file     OpenCVTool.h
 @version  0.9
 @date     2012/10/03
 @author   Fumi.Iseki (C)
+
+ENABLE_OPENCV が定義されている場合だけ有効になる．
 
 @attention
 this software uses OpenCV
@@ -96,7 +98,7 @@ template <typename T>  rectangle*  cvDetectObjects(cv::CascadeClassifier cascade
 
 
 /**
-`template <typename R, typename T>  cv::Mat  copyMSGraph2CvMat(MSGraph<T>* vp)`
+<code>template &lt;typename R, typename T&gt;  cv::Mat  copyMSGraph2CvMat(MSGraph&lt;T&gt;* vp)</code>
 
 MSGraph<T> vp から OpenCV用の Matデータ（型R）を作り出す．@n
 型 T, R の整合性は呼び出し側の責任．
@@ -170,7 +172,7 @@ template <typename R, typename T>  cv::Mat  copyMSGraph2CvMat(MSGraph<T>* vp)
 
 
 /**
-`template <typename T>  MSGraph<T>*  getMSGraphFromCvMat(cv::Mat mat)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;*  getMSGraphFromCvMat(cv::Mat mat)</code>
 
 OpenCV の Mat から MSGraph<T> を作る．
 対象は 2次元または3次元で，チャンネル数が1または3の Mat．

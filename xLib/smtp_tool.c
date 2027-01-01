@@ -1,5 +1,5 @@
 ﻿/**
-@brief   SMTPツールプログラム
+@brief   SMTP のコマンドからの宛先とメールアドレスの取り出しと，メール本文の終わり (ピリオドだけの行) の検出
 @file    smtp_tool.c
 @author  Fumi.Iseki (C)
 @date    2005/12/25
@@ -19,6 +19,9 @@ char*  get_smtp_rcpt(char* mesg)
 
 mesg から RCPT TO: コマンドを検索し，配送先のメールアドレスを返す．要 free()
 mesg が NULL，RCPT TO: コマンドでない場合，またはメモリ不足の場合は NULL を返す．
+
+@param  mesg  受信したコマンドの行
+@return メールアドレス．要 free()．得られない場合は NULL
 */
 char*  get_smtp_rcpt(char* mesg)
 {
@@ -61,6 +64,9 @@ RFC821の @<mailbox> とは，通常のメールアドレスのこと．
 
 後ろの文字から探索し，(':' || '<' || ' ') 〜 !(' ' && '>' && CR && LF) を取り出す．要 free()
 mesg が NULL，またはメモリ不足の場合は NULL を返す．
+
+@param  mesg  メールアドレスを含む文字列
+@return メールアドレス．要 free()．失敗した場合は NULL
 */
 char*   get_smtp_mailbox(char* mesg)
 {
@@ -99,6 +105,11 @@ int   is_smtp_onecommand(char* mesg, char* com)
 DATA, RSETなどの空白無し，引数なしのコマンドを識別する．
 mesg の最初の単語（行末の CR LF を除く）が com と一致すれば TRUE を返す（大文字小文字は区別しない）．
 mesg または com が NULL の場合は FALSE を返す．
+
+@param  mesg  受信したコマンドの行
+@param  com   比較するコマンド
+@retval TRUE   一致した
+@retval FALSE  一致しない
 */
 int   is_smtp_onecommand(char* mesg, char* com)
 {

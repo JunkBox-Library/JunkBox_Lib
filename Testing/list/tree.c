@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    tTree の生成と表示を確認する試験プログラム
+@file     tree.c
+*/
+
 
 #include "ttree.h"
 

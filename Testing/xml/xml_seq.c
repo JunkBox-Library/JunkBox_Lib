@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    分割した XML の文字列を，xml_parse_seq() で順に解析する試験プログラム
+@file     xml_seq.c
+*/
+
 #include "txml.h"
 
 

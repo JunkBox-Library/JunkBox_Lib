@@ -1,8 +1,10 @@
 ﻿/**
-@brief   SIP用ライブラリ
+@brief   SIP のヘッダ (Via，Record-Route，Contact，Max-Forwards) と SDP の本文の解析，変更と，RTP/RTCP 用ソケットの確保
 @file    sip_tool.c
 @author  Fumi.Iseki (C)
 @date    2009/02/15
+
+ヘッダは protocol ライブラリで分解したリストを使用する．
 
 @par Example) How to use header decompose and compose functions.
 @code
@@ -48,6 +50,9 @@ or
 void  set_sip_contents(tList* lp, Buffer sdp)
 
 SDPボディをSIPのヘッダリストに再登録する．サイズの設定も行う．
+
+@param[in,out] lp   SIPヘッダの情報のリスト形式
+@param         sdp  登録する SDPボディ．複製して登録する
 */
 void  set_sip_contents(tList* lp, Buffer sdp)
 {
@@ -78,6 +83,8 @@ Buffer  get_sip_via_address(tList* lp, int no)
 
 no番目の Viaヘッダから有効なレスポンスアドレスを獲得する．received=,rport= 対応．
 
+@param  lp  SIPヘッダの情報のリスト形式
+@param  no  何番目の Viaヘッダか．1から数える．0以下は 1 とみなす
 @return host:port 形式のアドレス．
 */
 Buffer  get_sip_via_address(tList* lp, int no)
@@ -126,6 +133,12 @@ Buffer  get_sip_via_address(tList* lp, int no)
 void  insert_sip_via(tList* lp, char* host, unsigned short port, char* branch, int add_mode)
 
 Viaヘッダを追加する．received=,rport= 未対応．
+
+@param[in,out] lp  SIPヘッダの情報のリスト形式．NULL なら何もしない
+@param         host  ホスト名またはIPアドレス．NULL なら何もしない
+@param         port  ポート番号．0 の場合はホストだけを使う
+@param         branch    branch パラメータの値．前に z9hG4bK を付ける．NULL の場合は branch を付けない
+@param         add_mode  TRUE: Viaヘッダが無い場合も，1行目の後に追加する
 */
 void  insert_sip_via(tList* lp, char* host, unsigned short port, char* branch, int add_mode)
 {
@@ -168,6 +181,10 @@ void   del_sip_via(tList* lp, char* host, unsigned short port)
 
 Viaヘッダでアドレス部が host:port (port==0の場合は host) で始まるものを全て削除する．
 アドレス部（2番目のフィールド）が無い Viaヘッダは削除しない．
+
+@param[in,out] lp  SIPヘッダの情報のリスト形式．NULL なら何もしない
+@param         host  ホスト名またはIPアドレス．NULL なら何もしない
+@param         port  ポート番号．0 の場合はホストだけを使う
 */
 void   del_sip_via(tList* lp, char* host, unsigned short port)
 {
@@ -203,6 +220,11 @@ void  insert_sip_record_route(tList* lp, char* host, unsigned short port, int ad
 
 Record-Route ヘッダを追加する．
 既存の Record-Route ヘッダに ftag があればそれを引き継ぐ．ftag は最大 LBUF-1 文字で切り詰める．
+
+@param[in,out] lp  SIPヘッダの情報のリスト形式．NULL なら何もしない
+@param         host  ホスト名またはIPアドレス．NULL なら何もしない
+@param         port  ポート番号．0 の場合はホストだけを使う
+@param         add_mode  TRUE: Record-Routeヘッダが無い場合も追加する
 */
 void  insert_sip_record_route(tList* lp, char* host, unsigned short port, int add_mode)
 {
@@ -254,6 +276,10 @@ void  insert_sip_record_route(tList* lp, char* host, unsigned short port, int ad
 void   del_sip_record_route(tList* lp, char* host, unsigned short port)
 
 Record-Routeヘッダでアドレス部が host:port (port==0の場合は host) で始まるものを全て削除する．
+
+@param[in,out] lp  SIPヘッダの情報のリスト形式．NULL なら何もしない
+@param         host  ホスト名またはIPアドレス．NULL なら何もしない
+@param         port  ポート番号．0 の場合はホストだけを使う
 */
 void   del_sip_record_route(tList* lp, char* host, unsigned short port)
 {
@@ -286,6 +312,8 @@ void   del_sip_record_route(tList* lp, char* host, unsigned short port)
 void  del_sip_record_route_all(tList* lp)
 
 全ての Record-Routeヘッダを削除する．余計な情報を中継しないように．
+
+@param[in,out] lp  SIPヘッダの情報のリスト形式．NULL なら何もしない
 */
 void  del_sip_record_route_all(tList* lp)
 {
@@ -317,6 +345,10 @@ host:port (port==0の場合は host) に書き換える．アドレス部は '>'
 
 書き換えは URIの位置ごとに行うので，同じ文字列がヘッダの他の場所にあっても書き換えない．
 メモリ確保に失敗した場合は，ヘッダを変更しない．
+
+@param[in,out] lp  SIPヘッダの情報のリスト形式．NULL なら何もしない
+@param         host  ホスト名またはIPアドレス．NULL なら何もしない
+@param         port  ポート番号．0 の場合はホストだけを使う
 */
 void  replace_sip_contact(tList* lp, char* host, unsigned short port)
 {
@@ -369,7 +401,9 @@ Buffer  get_sip_contact_uri(tList* lp)
 
 Contactヘッダの内容から SIP URI部分を抜き出す． 
 
+@verbatim
     Contact: <sip:ABCDEFG@WWW.XXX.YYY.ZZZ:12345>;...... の <sip:ABCDEFG@WWW.XXX.YYY.ZZZ:12345> 部分を得る．
+@endverbatim
 
 @param  lp  SIPヘッダの情報のリスト形式
 @return SIP URI
@@ -396,7 +430,9 @@ Buffer  get_sip_domain(Buffer sipuri)
 
 SIP URI からドメイン情報を抜き出す．
 
-    　<sip:ABCDEFG@WWW.XXX.YYY.ZZZ:12345> のドメイン部分 WWW.XXX.YYY.ZZZ:12345 を得る．
+@verbatim
+    <sip:ABCDEFG@WWW.XXX.YYY.ZZZ:12345> のドメイン部分 WWW.XXX.YYY.ZZZ:12345 を得る．
+@endverbatim
 
 @param  sipuri  SIP URI　例：<sip:ABCDEFG@WWW.XXX.YYY.ZZZ:12345>
 @return SIP URIのドメイン部分．
@@ -432,6 +468,9 @@ Buffer  get_sip_domain(Buffer sipuri)
 int  get_max_forwards(tList* lp)
 
 Max-Forwardsヘッダの値を得る．ヘッダが無い場合，または値が空の場合は SIP_NOMAXFORWARDS が返る．
+
+@param  lp  SIPヘッダの情報のリスト形式
+@return Max-Forwardsヘッダの値．無い場合は SIP_NOMAXFORWARDS
 */
 int  get_max_forwards(tList* lp)
 {
@@ -452,6 +491,9 @@ int  get_max_forwards(tList* lp)
 void  set_max_forwards(tList* lp, int nm)
 
 Max-Forwardsヘッダがあれば，nmを設定する．
+
+@param[in,out] lp  SIPヘッダの情報のリスト形式．NULL なら何もしない
+@param         nm  設定する値
 */
 void  set_max_forwards(tList* lp, int nm)
 {
@@ -481,6 +523,8 @@ tList*  get_sdp_body_list(tList* lp)
 
 SDPボディをリスト構造に分解する．
 
+@param  lp  SIPヘッダの情報のリスト形式
+@return SDP の行のリスト．要 del_tList()
 */
 tList*  get_sdp_body_list(tList* lp)
 {
@@ -496,6 +540,9 @@ tList*  get_sdp_body_list(tList* lp)
 Buffer  restore_sdp_body(tList* ls)
 
 リストからSDPボディを復元する．最後の行末の CR LF は取り除く．
+
+@param  ls  get_sdp_body_list() で得たリスト
+@return SDPボディ．要 free_Buffer()．失敗した場合は buf==NULL
 */
 Buffer  restore_sdp_body(tList* ls)
 {
@@ -642,6 +689,10 @@ Buffer  replace_sip_via(tList* lp, char* host, unsigned short port, int no)
 
 Viaヘッダーの IP:Port情報を書き換える
 
+@param[in,out] lp  SIPヘッダの情報のリスト形式．NULL なら何もしない
+@param         host  新しいホスト名またはIPアドレス．NULL は不可
+@param         port  新しいポート番号．0 は不可
+@param         no    何番目の Viaヘッダか．1から数える．0以下は 1 とみなす
 @return 書き換えられた "IP:Port" or "FQDN:Port"
 */
 Buffer  replace_sip_via(tList* lp, char* host, unsigned short port, int no)
@@ -671,6 +722,13 @@ Buffer  replace_sip_via(tList* lp, char* host, unsigned short port, int no)
 
 /**
 int   replace_sip_contact_dstipport(tList* lp, char* ipaddr, unsigned short port)
+
+Contactヘッダの dstip= と dstport= の値を書き換える．
+@param[in,out] lp      SIPヘッダの情報のリスト形式
+@param         ipaddr  新しいIPアドレス．NULL は不可
+@param         port    新しいポート番号．0 は不可
+@retval TRUE   書き換えた
+@retval FALSE  書き換えなかった
 */
 int   replace_sip_contact_dstipport(tList* lp, char* ipaddr, unsigned short port)
 {

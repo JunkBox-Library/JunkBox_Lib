@@ -1,5 +1,5 @@
 ﻿/** 
-@brief   数学用ライブラリ
+@brief   階乗，順列，組合せ，整数のべき乗の計算と，ニュートン法による方程式の解法
 @file
 @author  Fumi.Iseki (C)
 */
@@ -13,6 +13,10 @@ double   EPS = 1.0e-6;
 double  power(double x, double y)
 
 xの y乗 x^yを計算する．
+
+@param  x  底．y が 0 でない場合，負の値は不可
+@param  y  指数
+@return x の y乗．y が 0 の場合は 1.0，x が 0 の場合は 0.0
 */
 double  power(double x, double y)
 {
@@ -26,6 +30,9 @@ double  power(double x, double y)
 double  fact(int n)
 
 nの階乗 n! を計算する．n>0 でない場合は 1.0 を返す． 
+
+@param  n  階乗を計算する数
+@return n!
 */
 double  fact(int n)
 {
@@ -41,6 +48,10 @@ double  fact(int n)
 double  perm(int n, int m)
 
 パームテーション nPm を計算する．
+
+@param  n  全体の数
+@param  m  選ぶ数
+@return nPm．m>n，n<=0，m<=0 の場合は 0.0
 */
 double  perm(int n, int m)
 {
@@ -60,6 +71,10 @@ double  perm(int n, int m)
 double  comb(int n, int m)
 
 コンビネーション nCm を計算する． 
+
+@param  n  全体の数
+@param  m  選ぶ数
+@return nCm．m>n，n<=0，m<=0 の場合は 0.0
 */
 double  comb(int n, int m)
 {

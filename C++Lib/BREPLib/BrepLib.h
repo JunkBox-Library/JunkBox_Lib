@@ -2,11 +2,13 @@
 #define  __JBXL_BREPLIB_H_
 
 /**
-@brief    BREP (Boundary REPresentation model) Library
+@brief    BREP (Boundary REPresentation model) の Solid のリストを扱うクラス BrepSolidList の宣言
 @file     BrepLib.h
 @version  2.2.0
 @author   Fumi.Iseki
 @date     2026/12/29
+
+メッシュデータを Solid として集め，まとめて STL ファイルに出力するために使用する．BREPLib の版番号もここで定義する．
 
 @attention
 注：Octreeのポリゴンの衝突検出は高速化が不十分．

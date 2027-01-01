@@ -1,4 +1,9 @@
 ﻿/**
+@brief    OAR のオブジェクトの XML ファイルからプリムの形状を作り，COLLADA 形式で標準出力に出力する試験プログラム
+@file     oarprim.c
+*/
+
+/**
 OAR の objects / *.xml の処理テスト用
 
 プリムデータに対して Colladaデータを出力する

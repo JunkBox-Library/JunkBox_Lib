@@ -2,7 +2,7 @@
 #define  __JBXL_CIPHER_H_
 
 /** 
-@brief   暗号用ライブラリヘッダ
+@brief   旧 DES API を使った暗号化関数の宣言（互換用に残しているヘッダ）
 @file    cipher.h
 @author  Fumi.Iseki (C)
 */

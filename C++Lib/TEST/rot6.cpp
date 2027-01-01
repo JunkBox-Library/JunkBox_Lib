@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    クォータニオンから作った回転行列によるベクトルの回転を確認する試験プログラム
+@file     rot6.cpp
+*/
+
 #include "common++.h"
 #include "Rotation.h"
 

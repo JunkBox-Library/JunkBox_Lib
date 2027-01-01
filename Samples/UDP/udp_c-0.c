@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    固定のサーバに UDP で文字列を送り，空行を受け取るまで応答を表示するクライアントのサンプルプログラム
+@file     udp_c-0.c
+*/
+
 #include "network.h"
 
 #define MLEN 128

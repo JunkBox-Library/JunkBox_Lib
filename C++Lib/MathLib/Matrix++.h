@@ -2,9 +2,11 @@
 #define  __JBXL_CPP_MATRIX_H_
 
 /**
-@brief    マトリックス ライブラリヘッダ for C++ 
+@brief    任意次元の行列 (多次元配列) のテンプレートクラス Matrix と，行列・ベクトルの演算，4x4 行列の積と逆行列
 @file     Matrix++.h
 @author   Fumi.Iseki (C)
+
+添字は 1 から始まる．
 */
 
 
@@ -23,29 +25,39 @@ namespace jbxl {
 
 
 /**
-`template <typename T=double> class  Matrix`
+<code>template &lt;typename T=double&gt; class  Matrix</code>
 
 @par 多次元マトリックス型  Matrix 
-- 注: Matrix型の引数は (行, 列, ....)となるので，直接メモリにアクセスする場合は注意が必要である．
-- 2次元(3x3)の場合...., (1,1), (1,2), (1,3), (2,1), (2,2), (2,3), (3,1), ....
-- 3次元(2x2x2)の場合... (1,1,1), (1,1,2), (1,2,1), (1,2,2), (2,1,1), ....
+<ul>
+<li>注: Matrix型の引数は (行, 列, ....)となるので，直接メモリにアクセスする場合は注意が必要である．</li>
+<li>2次元(3x3)の場合...., (1,1), (1,2), (1,3), (2,1), (2,2), (2,3), (3,1), ....</li>
+<li>3次元(2x2x2)の場合... (1,1,1), (1,1,2), (1,2,1), (1,2,2), (2,1,1), ....</li>
+</ul>
 
 @par メモリの所有権
-- 代入とコピーは浅いコピーで，バッファ (sz, mx) を共有する．デストラクタは解放しないので，free() を手動で呼ぶ．
-  共有しているどちらか一方だけを，最後に一度だけ free() すること．
-- 現在のバッファを解放する操作（free()，init(nn, ...)，getm()，成功した alloc()，成功した replace()）は，バッファの単独の所有者だけが
+<ul>
+<li>代入とコピーは浅いコピーで，バッファ (sz, mx) を共有する．デストラクタは解放しないので，free() を手動で呼ぶ．
+  共有しているどちらか一方だけを，最後に一度だけ free() すること．</li>
+<li>現在のバッファを解放する操作（free()，init(nn, ...)，getm()，成功した alloc()，成功した replace()）は，バッファの単独の所有者だけが
   行うこと．浅いコピーの一方でこれらを呼ぶと，もう一方は解放済みのバッファを指す．
-  - free()：sz, mx を解放して空にする．
-  - init(nn, ...)：先に現在のバッファを解放してから確保する（従来どおり）．大きさが不正，又は確保できない場合は空になる．
-  - getm(nn, size)：確保に成功すると現在のバッファを解放して入れ替える．失敗した場合も現在のバッファを解放して空になる．size が NULL なら何もしない．
-  - alloc(nn, size)：確保に成功した場合だけ現在のバッファを解放して入れ替える．失敗した場合は何も変更しない (false)．
-  - replace(a)：a の独立した複製を作り，成功した場合だけ現在のバッファを解放して入れ替える．失敗した場合は何も変更しない (false)．
-- 現在のバッファを解放しない操作
-  - init()（引数なし）：参照を切り離して空にする（解放しない）．共有している場合に，自分の側だけを空にするのに使う．
-  - dup(a)：a の独立した複製を持つ．現在のバッファは解放しない（*this = 他 の直後に呼ぶ使い方のため．自分が単独で所有していた
-    バッファはリークする）．単独で所有しているバッファを置き換える場合は replace(a) を使う．複製を確保できない場合は空になる．
-- n, r, sz は public だが，直接書き換えて不整合にしないこと．element() は添字の範囲と r を越えないことを検査するが，
-  sz, mx が不正なポインタ（解放済み，大きさの違う領域）であることは検出できない．
+  <ul>
+  <li>free()：sz, mx を解放して空にする．</li>
+  <li>init(nn, ...)：先に現在のバッファを解放してから確保する（従来どおり）．大きさが不正，又は確保できない場合は空になる．</li>
+  <li>getm(nn, size)：確保に成功すると現在のバッファを解放して入れ替える．失敗した場合も現在のバッファを解放して空になる．size が NULL なら何もしない．</li>
+  <li>alloc(nn, size)：確保に成功した場合だけ現在のバッファを解放して入れ替える．失敗した場合は何も変更しない (false)．</li>
+  <li>replace(a)：a の独立した複製を作り，成功した場合だけ現在のバッファを解放して入れ替える．失敗した場合は何も変更しない (false)．</li>
+  </ul>
+</li>
+<li>現在のバッファを解放しない操作
+  <ul>
+  <li>init()（引数なし）：参照を切り離して空にする（解放しない）．共有している場合に，自分の側だけを空にするのに使う．</li>
+  <li>dup(a)：a の独立した複製を持つ．現在のバッファは解放しない（*this = 他 の直後に呼ぶ使い方のため．自分が単独で所有していた
+    バッファはリークする）．単独で所有しているバッファを置き換える場合は replace(a) を使う．複製を確保できない場合は空になる．</li>
+  </ul>
+</li>
+<li>n, r, sz は public だが，直接書き換えて不整合にしないこと．element() は添字の範囲と r を越えないことを検査するが，
+  sz, mx が不正なポインタ（解放済み，大きさの違う領域）であることは検出できない．</li>
+</ul>
 
 @par 要素の型
 T は実数（浮動小数点型）を想定する．バッファを malloc/free で扱うので，C++ の非自明な型（コンストラクタ等を持つ型）は使えない．
@@ -84,7 +96,7 @@ public:
 
 
 /**
-`template <typename T>  Matrix<T>::Matrix(int nn, ...)`
+<code>template &lt;typename T&gt;  Matrix&lt;T&gt;::Matrix(int nn, ...)</code>
 
 コンストラクタ 
 
@@ -118,7 +130,7 @@ template <typename T>  Matrix<T>::Matrix(int nn, ...)
 
 
 /**
-`template <typename T>  void  Matrix<T>::init(int nn, ...)` 
+<code>template &lt;typename T&gt;  void  Matrix&lt;T&gt;::init(int nn, ...)</code>
 
 現在のバッファ部を解放して (free())，任意(n)次元の実数マトリックスのバッファ部をつくり出す．@n
 要素自体は (T)0に初期化される．現在のバッファ部を解放する以外は，コンストラクタと同じ．@n
@@ -148,7 +160,7 @@ template <typename T>  void  Matrix<T>::init(int nn, ...)
 
 
 /**
-`template <typename T>  void  Matrix<T>::getm(int nn, int* size)`
+<code>template &lt;typename T&gt;  void  Matrix&lt;T&gt;::getm(int nn, int* size)</code>
   
 現在のバッファ部を解放して，任意(n)次元の実数マトリックスのバッファ部をつくり出す．@n
 要素自体は (T)0に初期化される．init(nn, ...) とは引数の形が違うだけ．@n
@@ -167,7 +179,7 @@ template <typename T>  void  Matrix<T>::getm(int nn, int* size)
 
 
 /**
-`template <typename T>  bool  Matrix<T>::alloc(int nn, const int* size)`
+<code>template &lt;typename T&gt;  bool  Matrix&lt;T&gt;::alloc(int nn, const int* size)</code>
 
 nn次元，各次元の要素数 size[] のバッファ部を新しく確保し，成功した場合だけ現在のバッファ部を解放して入れ替える．@n
 次元数，各次元の要素数は 1以上で，全要素数が int に収まらなければならない．@n
@@ -207,7 +219,7 @@ template <typename T>  bool  Matrix<T>::alloc(int nn, const int* size)
 
 
 /**  
-`template <typename T>  T&  Matrix<T>::element(int i, ...)` 
+<code>template &lt;typename T&gt;  T&amp;  Matrix&lt;T&gt;::element(int i, ...)</code>
 
 Matrix の要素を返す．次元数に制限はない．インデックスは1から数える（0からではない）．@n
 データが無い場合や，どれかのインデックスが 1〜その次元の要素数 の範囲外の場合は err を返す．@n
@@ -251,7 +263,7 @@ template <typename T>  T&  Matrix<T>::element(int i, ...)
 
 
 /**
-`template <typename T> void   print_Matrix(FILE* fp, Matrix<T> a)`
+<code>template &lt;typename T&gt; void   print_Matrix(FILE* fp, Matrix&lt;T&gt; a)</code>
 
 実数マトリックスの要素を標準出力に書き出す．デバッグ用．
 
@@ -270,7 +282,7 @@ template <typename T> void   print_Matrix(FILE* fp, Matrix<T> a)
 
 
 /**
-`template <typename T>  bool  Matrix<T>::replace(Matrix<T> a)`
+<code>template &lt;typename T&gt;  bool  Matrix&lt;T&gt;::replace(Matrix&lt;T&gt; a)</code>
 
 自分が所有しているバッファを，a の独立した複製で置き換える．@n
 先に複製を作り，成功した場合だけ現在のバッファを解放するので，a が自分自身でも良い．
@@ -299,7 +311,7 @@ template <typename T>  bool  Matrix<T>::replace(Matrix<T> a)
 
 
 /**
-`template <typename T>  Matrix<T>  dup_Matrix(Matrix<T> a)`
+<code>template &lt;typename T&gt;  Matrix&lt;T&gt;  dup_Matrix(Matrix&lt;T&gt; a)</code>
 
 同じ Matrixデータを作り出す．ただしメモリ部は共有しない．@n
 メモリを確保できない場合は空のマトリックスを返す．@n
@@ -344,7 +356,7 @@ template <typename T>  bool  _MatrixValidShape(const Matrix<T>& a)
 
 
 /**
-`template <typename T>  Matrix<T> operator * (const Matrix<T> a, const Matrix<T> b)`
+<code>template &lt;typename T&gt;  Matrix&lt;T&gt; operator * (const Matrix&lt;T&gt; a, const Matrix&lt;T&gt; b)</code>
 
 マトリックスの掛け算．@n
 マトリックス a, bを掛け算して，結果のマトリックスを返す．
@@ -435,7 +447,7 @@ template <typename T>  Matrix<T> operator * (const Matrix<T> a, const Matrix<T> 
 
 
 /**
-`template <typename T>  Vector<T> operator * (const Matrix<T> a, const Vector<T> v)`
+<code>template &lt;typename T&gt;  Vector&lt;T&gt; operator * (const Matrix&lt;T&gt; a, const Vector&lt;T&gt; v)</code>
 
 マトリックスとベクトルの掛け算．@n
 マトリックス a と 3Dベクトル vを掛け算して，結果のベクトルを返す．@n
@@ -583,7 +595,7 @@ template <typename T> inline void  Matrix4Multiply(const T a[4][4], const T b[4]
 
 
 /**
-`template <typename T> bool  Matrix4Inverse(const T m[4][4], T inv[4][4])`
+<code>template &lt;typename T&gt; bool  Matrix4Inverse(const T m[4][4], T inv[4][4])</code>
 
 4x4 行列の逆行列を，部分ピボット選択付きの Gauss-Jordan 法で計算する．inv は m と同じでも良い．@n
 特異な場合 (ピボットの絶対値が JBXL_EPS 未満)，入力，演算の途中，結果のいずれかに有限でない値がある場合は false (inv は変更しない)．

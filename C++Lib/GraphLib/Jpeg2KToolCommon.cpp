@@ -1,4 +1,5 @@
 ﻿/**
+@brief    JPEG 2000 のデータの先頭部分の判定と，壊れたファイルの修復（OpenJPEG 1.5 用と 2.x 用で共通の関数）
 @file
 
 Jpeg20000 の v1, v2 の共通ライブラリ
@@ -33,6 +34,14 @@ int  jbxl::isJPEG2KHeader(Buffer buf)
 /**
 破損した JPEG 2000のファイルを修復して，writef の名前で保存．
 とは言っても修復すのは Title Part の Lost と EOC のみ．
+
+@param  fname   修復するファイル名
+@param  writef  保存するファイル名
+@retval JBXL_NORMAL              修復して保存した
+@retval JBXL_GRAPH_IVDARG_ERROR  引数が NULL
+@retval JBXL_GRAPH_RDFILE_ERROR  ファイルを読み込めない
+@retval JBXL_GRAPH_IVDDATA_ERROR 修復する箇所が見つからない（保存しない）
+@retval JBXL_GRAPH_WRFILE_ERROR  書き込みの失敗
 */
 int  jbxl::repairJPEG2KFile(const char* fname, const char* writef)
 {

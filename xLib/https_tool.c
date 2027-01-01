@@ -1,7 +1,9 @@
 ﻿/** 
-@brief   HTTPS ツールライブラリ
+@brief   SSL/TLS 接続を使った HTTP (HTTPS) のヘッダと本文の送受信
 @file
 @author  Fumi.Iseki (C)
+
+http_tool の各関数に対応する HTTPS 用の関数で，接続済みの SSL を引数に取る．ENABLE_SSL が定義されている場合だけ有効になる．
 */
 
 #ifdef CPLUSPLUS
@@ -168,7 +170,7 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
                     "Content-Length" が存在しなければ @b HTTP_HEADER_UNKNOWN_LEN (0未満)．
                     チャンク形式なら @b HTTP_HEADER_CHUNKED (0未満)．
                     引き続く1回のセッション内でボディを転送するのなら，@b HTTP_HEADER_CLOSED_SESSION (0未満)．
-                    受信データが HTTP でないなら @b HTTP_HEADER_NOT_HTTP @b (0未満)．
+                    受信データが HTTP でないなら @b HTTP_HEADER_NOT_HTTP (0未満)．
 @param       tm     タイムアウト秒数．
 @param       fp     受信した全てのデータを保存するためのファイルポインタ．NULLの場合は保存しない．
 @param[out]  state  サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．

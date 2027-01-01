@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    IP アドレスがアクセス許可リストのファイルに含まれるかを調べ，OK または NG を表示するツール
+@file     check_ip_allow.c
+*/
+
 /*  
      by Fumi Iseki '06 3/24
 */

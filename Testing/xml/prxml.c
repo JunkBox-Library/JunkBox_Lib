@@ -1,4 +1,9 @@
-﻿#include "txml.h"
+﻿/**
+@brief    標準入力の XML を解析し，整形して表示する試験プログラム
+@file     prxml.c
+*/
+
+#include "txml.h"
 #include "jbxl_state.h"
 
 /**

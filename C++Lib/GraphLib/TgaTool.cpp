@@ -1,9 +1,11 @@
 ﻿/**
-@brief    TGAグラフィックデータ ツール for C++ 
+@brief    TGA 画像の読み込みと書き出し (ファイル，メモリ)
 @file     TgaTool.cpp
 @version  0.9
 @date     2015/05/09
 @author   Fumi.Iseki (C)
+
+読み込みは，フルカラーとグレースケールの，無圧縮と RLE 圧縮 (画像タイプ 2, 3, 10, 11) に対応する．カラーマップ形式には対応しない．
 */
 
 #include "TgaTool.h"
@@ -41,6 +43,9 @@ void  TGAImage::init(void)
 bool  TGAImage::isNull(void) 
 
 グラフィックデータを持いないか？
+
+@retval true   持っていない
+@retval false  持っている
 */
 bool  TGAImage::isNull(void) 
 {   
@@ -65,6 +70,8 @@ void  TGAImage::clear(void)
 void  TGAImage::fill(uByte v) 
 
 全データを v にする．RLE 圧縮済みのデータには使用しないこと．
+
+@param  v  設定する値
 */
 void  TGAImage::fill(uByte v) 
 {
@@ -91,6 +98,10 @@ void  TGAImage::free(void)
 void   TGAImage::setzero(int x, int y, int c) 
 
 x*y*c のグラフィックデータ領域を確保し，0 にする．失敗した場合は gp が NULL になる．
+
+@param  x  横の画素数
+@param  y  縦の画素数
+@param  c  1画素のバイト数（成分の数）
 */
 void   TGAImage::setzero(int x, int y, int c) 
 { 
@@ -113,6 +124,10 @@ void   TGAImage::getm(int x, int y, int c)
 x*y*c のグラフィックデータ領域を確保し，0 にする．@n
 既に持っているグラフィックデータは解放しない (浅いコピーで共有している場合があるため)．必要なら先に free() を呼ぶこと．@n
 大きさが不正な場合やメモリを確保できない場合は，gp が NULL になり state にエラーが入る．
+
+@param  x  横の画素数
+@param  y  縦の画素数
+@param  c  1画素のバイト数（成分の数）
 */
 void   TGAImage::getm(int x, int y, int c)
 {

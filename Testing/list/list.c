@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    tList の生成と複製，状態番号の説明の表示を確認する試験プログラム
+@file     list.c
+*/
+
 #include "tlist.h"
 #include "jbxl_state.h"
 

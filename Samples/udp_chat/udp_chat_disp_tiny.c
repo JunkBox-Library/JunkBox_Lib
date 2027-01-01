@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    簡易 UDP チャットの表示クライアントを最小限にしたもの (ポート 9100 で固定)
+@file     udp_chat_disp_tiny.c
+*/
+
 #include "network.h"
 
 #define  MLEN  128

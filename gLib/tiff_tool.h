@@ -2,11 +2,13 @@
 #define  __JBXL_TIFF_TOOL_H_
 
 /**
-@brief    TIFF TOOL HEADER
+@brief    TIFF の IFD の型 TIFF_ifd とタグの定数の定義と，読み込み，検索，値の取得を行う関数の宣言
 @file     tiff_tool.h
 @version  0.9
 @date     2010/11/09
 @author   Fumi.Iseki (C)
+
+GeoTIFF のタグの番号も定義する．
 */
 
 #include "xtools.h"

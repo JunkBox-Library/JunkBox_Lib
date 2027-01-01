@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    通常の TCP で接続を受け，SSL/TLS でサーバに接続して通信を中継するプログラム
+@file     ssl_relay.c
+
+-d を指定すると，中継したデータを標準出力に表示する．
+*/
+
 /*  
   SSL Relay Program     ssl_relay v 1.0
 */

@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    zlib を直接使用して，gzip ファイル ZZ を展開する試験プログラム
+@file     zlib.c
+*/
+
 #include "gz_tool.h"
 
 

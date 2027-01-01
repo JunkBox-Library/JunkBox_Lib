@@ -1,5 +1,5 @@
 ﻿/**
-@brief    グラフィック用数学ライブラリ＆フィルタ
+@brief    WSGraph などの画像に対する微分 (Sobel)，曲率，エッジ強調，ガウス関数のマスク，メディアンフィルタ，ユークリッド距離変換
 @file
 @version  3.0
 @author   Fumi.Iseki (C)

@@ -1,5 +1,8 @@
 ﻿/**
+@brief    OpenNI 1/NITE によるデバイスの接続，カラー画像・深度・ユーザ情報の取得，録画，モータと LED の制御を行うクラス COpenNiDevice の実装
+@file     OpenNiDevice.cpp
 
+ENABLE_OPENNI が定義されている場合だけ有効になる．
 */
 
 #include  "OpenNiDevice.h"

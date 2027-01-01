@@ -2,7 +2,9 @@
 #define  __JBXL_CPP_JPEG2K_TOOl_H_
 
 /**
-@brief JPEG 2000グラフィックデータ定義用ヘッダ  
+@brief JPEG 2000 の画像データのクラス JPEG2KImage の定義と，読み込み・変換用の関数の宣言
+
+OpenJPEG 1.5 用の実装は Jpeg2KTool.cpp，2.x 用の実装は Jpeg2KTool2.cpp にある．
 
 現在は JPEG 2000の読み込みのみ．@n
 何枚もの画像が含まれていたり，オフセットが指定されている場合には未対応．
@@ -138,7 +140,7 @@ int       repairJPEG2KFile(const char* fname, const char* writef);
 
 
 /**
-`template <typename T>  MSGraph<T> JPEG2KImage2MSGraph(JPEG2KImage jp)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt; JPEG2KImage2MSGraph(JPEG2KImage jp)</code>
 
 JPEG 2000イメージデータを MSGraph型イメージデータに変換する
 
@@ -195,7 +197,7 @@ template <typename T>  MSGraph<T> JPEG2KImage2MSGraph(JPEG2KImage jp)
 
 
 /**
-`template <typename T>  JPEG2KImage  MSGraph2JPEG2KImage(MSGraph<T> vp)`
+<code>template &lt;typename T&gt;  JPEG2KImage  MSGraph2JPEG2KImage(MSGraph&lt;T&gt; vp)</code>
 
 MSGraph型イメージデータを JPEG 2000イメージデータに変換する
 

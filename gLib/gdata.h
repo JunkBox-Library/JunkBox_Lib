@@ -4,7 +4,7 @@
 
 
 /**
-@brief    グラフィックデータ定義用ヘッダ
+@brief    C 言語用の画像データの確保，初期化，型の変換を行う関数・マクロの宣言
 @file     gdata.h
 @version  3.0
 @author   Fumi.Iseki (C) 

@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    Berkeley DB の簡易データベースのデータの取得と削除を確認する試験プログラム
+@file     db2.c
+*/
+
 #include "buffer.h"
 #include "fdb.h"
 

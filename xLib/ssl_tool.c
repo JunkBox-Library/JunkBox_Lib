@@ -1,11 +1,15 @@
 ﻿/**
-@brief   SSL暗号用ライブラリ
+@brief   OpenSSL を使った SSL/TLS 接続の設定，接続，送受信と，共有鍵による Buffer の暗号化通信
 @file
 @author  Fumi.Iseki (C)
 
+ssl_tcp_... の関数は，引数の SSL が NULL の場合は通常の TCP で，NULL でない場合は SSL/TLS で送受信する．
+共有鍵による暗号化は，鍵交換で得た鍵を使って Buffer を暗号化・復号する独自の形式で，SSL/TLS とは別の機能である．
+ENABLE_SSL が定義されている場合だけ有効になる．
+
 @par ライブラリ
---L/usr/local/ssl/lib -lssl -lcrypto 
---L/usr/lib64 -lssl -lcrypto -lcrypt
+<code>-L/usr/local/ssl/lib -lssl -lcrypto</code>@n
+<code>-L/usr/lib64 -lssl -lcrypto -lcrypt</code>
 
 @par 転送データ（テキスト）形式
 @code
@@ -899,8 +903,10 @@ EVP_CIPHER* init_EVPAPI_Buffer(int type)
 /**
 共通鍵暗号のデータ形式（2026年12月以降）
 
+@verbatim
     暗号文 = VER(1Byte, SSL_EVP_FORMAT_VERSION) || IV(iv_size Byte, 乱数) || CBC暗号文 || MAC(32Byte)
     MAC    = HMAC-SHA256(MAC鍵, VER || IV || CBC暗号文)
+@endverbatim
 
 暗号鍵と MAC鍵は，共有鍵 shdkey から HMAC-SHA256(shdkey, ラベル) で別々に導出する．
 復号では，MAC を定数時間で比較し，一致した場合だけ復号する（改ざんされたデータは復号しない）．
@@ -1127,6 +1133,9 @@ Buffer  encode_EVPAPI_Buffer(Buffer buf, Buffer shdkey, EVP_CIPHER* cipher)
 
 /**
 void   free_EVP_CIPHER(EVP_CIPHER** p_cipher)
+
+暗号の種類へのポインタを NULL にする．EVP_CIPHER は OpenSSL が管理しているので，領域は解放しない．
+@param[in,out] p_cipher  暗号の種類へのポインタのアドレス．NULL なら何もしない
 */
 void   free_EVP_CIPHER(EVP_CIPHER** p_cipher)
 {

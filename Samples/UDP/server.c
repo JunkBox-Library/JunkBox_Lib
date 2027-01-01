@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    TCP で 1行受信してファイル tcp_server.log に記録し，OK を返すサーバのサンプルプログラム
+@file     server.c
+*/
+
 #include "network.h"
 #include <signal.h>
 #include <sys/time.h>

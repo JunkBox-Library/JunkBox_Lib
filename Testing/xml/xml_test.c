@@ -1,4 +1,9 @@
-﻿#include "txml.h"
+﻿/**
+@brief    XML の解析と，dup_merge_xml() によるツリーの併合を確認する試験プログラム
+@file     xml_test.c
+*/
+
+#include "txml.h"
 #include "jbxl_state.h"
 
 /*

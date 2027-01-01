@@ -2,7 +2,7 @@
 #define  __JBXL_HTTPS_TOOL_H_
 
 /** 
-@brief   HTTPS ツールライブラリ ヘッダ
+@brief   SSL/TLS 接続を使った HTTP (HTTPS) の送受信の関数の宣言
 @file    https_tool.h
 @author  Fumi.Iseki (C)
 */

@@ -1,10 +1,13 @@
 ﻿/**
-@brief   Buffer型サポートプログラム 
+@brief   可変長のバイト列・文字列を扱う Buffer 型の生成，解放，複写，連結，置換，変換，ファイル入出力
 @file
 @version 1.3
 @author  Fumi.Iseki (C)
 @date    2012/07/23
 @see     Buffer
+
+Base64 の符号化と復号，文字列の分割，漢字コードの変換，乱数文字列の生成も行う．
+Buffer の領域はこのライブラリの関数で確保し，使用後に free_Buffer() で解放する．
 */
 
 #include <limits.h>
@@ -191,6 +194,9 @@ Buffer  set_Buffer(void* dat, int len)
 Buffer  make_Buffer_randomstr(int n)
 
 ランダムな n文字から，Buffer型変数のバッファ部をつくり出す．
+
+@param  n  文字数
+@return 作成した Buffer．要 free_Buffer()．メモリ不足の場合は buf==NULL
 */
 Buffer  make_Buffer_randomstr(int n)
 {
@@ -258,6 +264,9 @@ void  expand_Buffer(Buffer* buf, int len)
 
 buf のデータ部を lenに拡張した新しい Buffer を返す．@n
 bug のデータ部は 解放される．free_Buffer()
+
+@param[in,out] buf  拡張する Buffer．NULL は不可
+@param         len  新しいバッファ部の大きさ（バイト）．現在の大きさより小さい場合は何もしない
 */
 void  expand_Buffer(Buffer* buf, int len)
 {
@@ -618,6 +627,10 @@ int  ins_b2Buffer(void* src, Buffer* dst, int len)
 int  copy_i2Buffer(int src, Buffer* dst)
 
 整数 srcを文字列に変換して，dstへ copyする．
+
+@param  src  変換する整数
+@param  dst  格納先．NULL は不可（copy_... と cat_... は JBXL_NULL_ERROR を返す）
+@return 変換後の dst のデータの長さ（バイト）．失敗した場合は負のエラー番号
 */
 int  copy_i2Buffer(int src, Buffer* dst)
 {
@@ -632,6 +645,10 @@ int  copy_i2Buffer(int src, Buffer* dst)
 int  cat_i2Buffer(int src, Buffer* dst)
 
 整数 srcを文字列に変換して，dstへ catする．
+
+@param  src  変換する整数
+@param  dst  格納先．NULL は不可（copy_... と cat_... は JBXL_NULL_ERROR を返す）
+@return 変換後の dst のデータの長さ（バイト）．失敗した場合は負のエラー番号
 */
 int  cat_i2Buffer(int src, Buffer* dst)
 {
@@ -646,6 +663,10 @@ int  cat_i2Buffer(int src, Buffer* dst)
 int  ins_i2Buffer(int src, Buffer* dst)
 
 整数 srcを文字列に変換して，dstの前に 挿入する．
+
+@param  src  変換する整数
+@param  dst  挿入先．NULL は不可
+@return 変換後の dst のデータの長さ（バイト）．失敗した場合は負のエラー番号
 */
 int  ins_i2Buffer(int src, Buffer* dst)
 {
@@ -660,6 +681,10 @@ int  ins_i2Buffer(int src, Buffer* dst)
 int  copy_r2Buffer(float src, Buffer* dst)
 
 実数 srcを文字列に変換して，dstへ copyする．
+
+@param  src  変換する実数．書式は "%f"（小数点以下 6桁）
+@param  dst  格納先．NULL は不可（copy_... と cat_... は JBXL_NULL_ERROR を返す）
+@return 変換後の dst のデータの長さ（バイト）．失敗した場合は負のエラー番号
 */
 int  copy_r2Buffer(float src, Buffer* dst)
 {
@@ -674,6 +699,10 @@ int  copy_r2Buffer(float src, Buffer* dst)
 int  cat_r2Buffer(float src, Buffer* dst)
 
 実数 srcを文字列に変換して，dstへ catする．
+
+@param  src  変換する実数．書式は "%f"（小数点以下 6桁）
+@param  dst  格納先．NULL は不可（copy_... と cat_... は JBXL_NULL_ERROR を返す）
+@return 変換後の dst のデータの長さ（バイト）．失敗した場合は負のエラー番号
 */
 int  cat_r2Buffer(float src, Buffer* dst)
 {
@@ -688,6 +717,10 @@ int  cat_r2Buffer(float src, Buffer* dst)
 int  ins_r2Buffer(float src, Buffer* dst)
 
 実数 srcを文字列に変換して，dstの前に 挿入する．
+
+@param  src  変換する実数．書式は "%f"（小数点以下 6桁）
+@param  dst  挿入先．NULL は不可
+@return 変換後の dst のデータの長さ（バイト）．失敗した場合は負のエラー番号
 */
 int  ins_r2Buffer(float src, Buffer* dst)
 {
@@ -834,6 +867,11 @@ Buffer  encode_base64_Buffer_bin(unsigned char* bin, unsigned int sz, int nopad)
 
 sz バイトの バイナリデータ binを Base64にエンコード する．
 nopad = TRUE の場合，データ末の パッド(=)は削除する．
+
+@param  bin    変換するデータ
+@param  sz     データの長さ（バイト）．0 の場合は bin を文字列とみなして長さを求める
+@param  nopad  TRUE: 末尾の '=' を取り除く
+@return Base64 の文字列．要 free_Buffer()．bin が NULL，またはメモリ不足の場合は buf==NULL
 */
 Buffer  encode_base64_Buffer_bin(unsigned char* bin, unsigned int sz, int nopad)
 {
@@ -862,6 +900,10 @@ Buffer  encode_base64_Buffer_bin(unsigned char* bin, unsigned int sz, int nopad)
 Buffer  encode_base64_filename_Buffer(Buffer buf, unsigned char cc)
 
 バイナリデータ bufを Base64で encodeしてファイル名を作る．ただし '/' は cc として扱う．
+
+@param  buf  変換するデータ．変更しない
+@param  cc   '/' の代わりに使う文字．0x00 を指定すると '-' を使う
+@return ファイル名に使える Base64 の文字列．要 free_Buffer()．失敗した場合は buf==NULL
 */
 Buffer  encode_base64_filename_Buffer(Buffer buf, unsigned char cc)
 {
@@ -882,6 +924,10 @@ Buffer  encode_base64_filename_Buffer(Buffer buf, unsigned char cc)
 Buffer  decode_base64_filename_Buffer(Buffer str, unsigned char cc)
 
 bufを Base64で decodeしてファイル名からバイナリデータを取り出す．ただし cc は '/' として扱う．
+
+@param  str  encode_base64_filename_Buffer() で作った文字列．str.buf の中の cc は '/' に書き換えられる
+@param  cc   '/' の代わりに使われている文字．0x00 を指定すると '-' とみなす
+@return 復元したデータ．要 free_Buffer()．失敗した場合は buf==NULL
 */
 Buffer  decode_base64_filename_Buffer(Buffer str, unsigned char cc)
 {
@@ -1832,6 +1878,9 @@ int  read_Buffer2_format_fp(Buffer* key, Buffer* buf, FILE* fp)
 char  pop_char_ringStack(Buffer* buf)
 
 簡易 char型 ringStack POP
+
+@param[in,out] buf  スタックとして使う Buffer．vldsz が次に書き込む位置，bufsz が容量を表す．NULL は不可
+@return 最後に積んだ文字．空かどうかは検査しない
 */
 char  pop_char_ringStack(Buffer* buf)
 {
@@ -1846,6 +1895,9 @@ char  pop_char_ringStack(Buffer* buf)
 void  push_char_ringStack(Buffer* buf, char cc)
 
 簡易 char型 ringStack PUSH
+
+@param[in,out] buf  スタックとして使う Buffer．NULL は不可．一杯になると先頭に戻って古いデータを上書きする
+@param         cc   積む文字
 */
 void  push_char_ringStack(Buffer* buf, char cc)
 {

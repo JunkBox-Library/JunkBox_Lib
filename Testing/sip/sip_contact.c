@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    SIP のメッセージの Contact ヘッダのアドレスの書き換えを確認する試験プログラム
+@file     sip_contact.c
+*/
+
 #include "sip_tool.h"
 
 

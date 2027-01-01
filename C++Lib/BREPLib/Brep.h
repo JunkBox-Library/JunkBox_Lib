@@ -2,9 +2,11 @@
 #define __JBXL_BREP_H_
 
 /**
-@brief    BREP Library Header
+@brief    BREP (境界表現) のデータ構造のクラス定義．立体を Solid，Shell，Facet，Contour，Wing，Edge，Vertex で表す
 @file     Brep.h
 @version  1.2.0
+
+頂点を空間的に管理する OctreeNode と，要素の生成・検索・接続を行う関数も宣言する．
 
 @sa "AN INTRODUCTION TO SOLID MODELING", M.MANTYLA, COMPUTER SCIENCE PRESS (1988), ISBN 0-88175-108-1
 @sa Modified BREPLIBRARY http://breplibrary.sourceforge.net/ 

@@ -1,7 +1,9 @@
 ﻿/**
-@brief    Log用 Ring Buffer ツール
+@brief    ログ表示用の行単位のリングバッファ CLogRingBuffer の実装
 @file     LogRingBuffer.cpp
 @author   Fumi.Iseki (C)
+
+テキストデータは行に分け，バイナリデータは 16進表示の行に変換して格納する．排他制御は行わない．
 */
 
 #include "LogRingBuffer.h"
@@ -219,6 +221,9 @@ void  CLogRingBuffer::rewriteBinHexRingBuffer(int n, int input)
 
 バッファ位置 nにあるデータを 16進表示で書き直す．
 主に，位置 nにあるデータがバイナリの場合に使用する．
+
+@param  n      バッファの位置
+@param  input  データの種類 (LOG_RB_*)
 */
 void  CLogRingBuffer::rewriteBinHexRingBuffer(int n, int input)
 {
@@ -255,6 +260,9 @@ void  CLogRingBuffer::rewriteBinHexRingBuffer(int n, int input)
 void  CLogRingBuffer::putRingFormat(int input, char* fmt, ...)
 
 可変数変数用の書き込み用関数．バッファの最後に生成された文字列を追加する．
+
+@param  input  データの種類 (LOG_RB_*)
+@param  fmt    printf() と同じ書式．NULL なら何もしない
 */
 void  CLogRingBuffer::putRingFormat(int input, char* fmt, ...)
 {
@@ -274,6 +282,10 @@ void  CLogRingBuffer::putRingFormat(int input, char* fmt, va_list args)
 
 可変数変数用の書き込み用関数．バッファの最後に生成された文字列を追加する．
 上位の関数から呼び出して使用する．
+
+@param  input  データの種類 (LOG_RB_*)
+@param  fmt    printf() と同じ書式．NULL なら何もしない
+@param  args   書式に対応する引数
 */
 void  CLogRingBuffer::putRingFormat(int input, char* fmt, va_list args)
 {
@@ -321,6 +333,7 @@ Buffer  CLogRingBuffer::getRingBuffer(int pos)
 
 バッファの位置を指定して読み込む．データポインタの移動無し．
 
+@param  pos  バッファの位置
 @return 指定した位置のデータ
 */
 Buffer  CLogRingBuffer::getRingBuffer(int pos)

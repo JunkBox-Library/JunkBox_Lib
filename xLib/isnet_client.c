@@ -1,3 +1,8 @@
+/**
+@brief    ISNET プロトコルのクライアント側の処理 (コマンドの送信，応答の受信，認証，鍵交換，暗号化通信の開始と終了)
+@file     isnet_client.c
+*/
+
 // このファイルは isnet.c の末尾から #include される（#ifdef ENABLE_SSL の中）．単独ではコンパイルしないこと．
 // Buffer などの定義は isnet.c でインクルードしたヘッダのものを使う．
 

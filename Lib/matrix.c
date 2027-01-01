@@ -1,7 +1,10 @@
 ﻿/** 
-@brief   マトリックス＆ベクトルライブラリ 
+@brief   C 言語用のベクトル (vector, ivector) と，任意次元の行列 (matrix, imatrix) の生成，解放，演算
 @file
 @author  Fumi.Iseki (C)
+
+行列の和，差，積，転置，QR 分解，最小二乗解，上三角行列の逆行列を計算する．
+行列は多次元の配列としても使用でき，添字は 1 から始まる．領域は free_matrix()，free_imatrix() で解放する．
 */
 
 #include "matrix.h"
@@ -409,6 +412,10 @@ Matrix の要素を返す．次元数に制限はない．インデックスは1
     4次元: (i,j,k,l)  (l-1) + sz[3]*(k-1) + sz[2]*sz[3]*(j-1) + sz[1]*sz[2]*sz[3]*(i-1)
     ...................
 @endcode
+
+@param  mtx  行列
+@param  ...  各次元のインデックス (int)．次元数 mtx.n と同じ個数を指定する
+@return 要素へのポインタ．行列の内部を指すので free() してはいけない．範囲外の場合とメモリ不足の場合は NULL
 */
 double*  get_matrix(matrix mtx, ...) 
 {
@@ -449,6 +456,10 @@ Matrix の要素を返す．次元数に制限はない．インデックスは1
     4次元: (i,j,k,l)  (l-1) + sz[3]*(k-1) + sz[2]*sz[3]*(j-1) + sz[1]*sz[2]*sz[3]*(i-1)
     ...................
 @endcode
+
+@param  mtx  行列
+@param  ...  各次元のインデックス (int)．次元数 mtx.n と同じ個数を指定する
+@return 要素へのポインタ．行列の内部を指すので free() してはいけない．範囲外の場合とメモリ不足の場合は NULL
 */
 int*  get_imatrix(imatrix mtx, ...) 
 {
@@ -849,9 +860,11 @@ matrix  decompQR(matrix xx, imatrix col)
 2次元行列 xxのQR分解を行い,R行列を返す．
 
 <b>xx = Q・R</b>
-- xxのQR分解を行った後,係数のマトリックス(上三角行列 R)を返す．
-- ピボット操作（列の入れ換え）をした場合は整数ベクトル colに Qの 基底ベクトルが入る．
-- colは予め make_imatrix()等によって確保されていなければならない．
+<ul>
+<li>xxのQR分解を行った後,係数のマトリックス(上三角行列 R)を返す．</li>
+<li>ピボット操作（列の入れ換え）をした場合は整数ベクトル colに Qの 基底ベクトルが入る．</li>
+<li>colは予め make_imatrix()等によって確保されていなければならない．</li>
+</ul>
 
 @param  xx  QR分解を行う2次元行列．
 @param  col メモリを確保し,初期化しておく．Qの基底ベクトルが入る．

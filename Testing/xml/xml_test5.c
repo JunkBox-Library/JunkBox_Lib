@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    XML-RPC の応答のファイルから，名前を指定して値を取り出す試験プログラム
+@file     xml_test5.c
+*/
+
 #include "txml.h"
 
 

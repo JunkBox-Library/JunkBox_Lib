@@ -1,4 +1,9 @@
-﻿#include <stdio.h>
+﻿/**
+@brief    SSL/TLS で接続を受け，固定の文字列を返す HTTPS サーバの試験プログラム
+@file     ssl_sample.c
+*/
+
+#include <stdio.h>
 #include <unistd.h>
 #include <string.h>
 #include <sys/socket.h>

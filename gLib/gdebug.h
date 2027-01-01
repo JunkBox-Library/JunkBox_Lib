@@ -2,7 +2,7 @@
 #define  __JBXL_GRAPHIC_DEBUG_H_
 
 /**
-@brief    グラフィック環境でのデバック用ヘッダ
+@brief    デバッグ中の画像を表示またはファイルに書き出す関数の宣言
 @file     gdebug.h
 @author   Fumi.Iseki (C) 
 */

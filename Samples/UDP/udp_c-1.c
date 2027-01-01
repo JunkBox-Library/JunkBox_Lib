@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    標準入力の各行を UDP で送り，応答を表示するクライアントのサンプルプログラム
+@file     udp_c-1.c
+*/
+
 #include "network.h"
 
 #define  BUFL  1024

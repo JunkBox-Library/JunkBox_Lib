@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ホスト名と IPv4/IPv6 アドレスの相互変換を確認する試験プログラム
+@file     ipaddr.c
+*/
+
 #include "network.h"
 
 

@@ -1,4 +1,11 @@
-﻿/*  
+﻿/**
+@brief    SSL/TLS の接続を 1つ受け，受信した内容を表示するサーバの試験プログラム
+@file     ssl_server.c
+
+カレントディレクトリの crt.pem と key.pem を使用する．
+*/
+
+/*
     SSL Server TEST Program     ssl_server v 1.0
 */
 

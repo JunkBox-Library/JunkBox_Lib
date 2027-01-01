@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_MATH_LIBRARY_H_
 
 /**
-@brief    数学ライブラリ
+@brief    MathLib のヘッダをまとめて取り込むヘッダ．MathLib の変更履歴を含む
 @file     MathLib.h
 @version  6.0
 @date     2020/11/23

@@ -2,7 +2,7 @@
 #define  __JBXL_BVH_TOOL_H_
 
 /**
-@brief   BVHツールプログラム ヘッダ
+@brief   BVH 形式のモーションデータの型 BVHData の定義と，読み書き用の関数の宣言
 @file    bvh_tool.h
 @author  Fumi.Iseki (C)
 */

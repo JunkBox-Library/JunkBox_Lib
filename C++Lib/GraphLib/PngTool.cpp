@@ -1,9 +1,11 @@
 ﻿/**
-@brief    PNGグラフィックデータ ツール for C++ 
+@brief    libpng を使った PNG 画像の読み込みと書き出し (ファイル，メモリ)
 @file
 @version  0.9
 @date     2024/07/21
 @author   Fumi.Iseki (C)
+
+画像の大きさなどの上限を指定して読み込む関数もある．
 
 @attention
 */
@@ -40,6 +42,9 @@ void  PNGImage::init(void)
 bool  PNGImage::isNull(void) 
 
 グラフィックデータを持いないか？
+
+@retval true   持っていない
+@retval false  持っている
 */
 bool  PNGImage::isNull(void) 
 {   
@@ -60,6 +65,9 @@ void  PNGImage::clear(void)
 
 /**
 void  PNGImage::fill(uByte v) 
+
+全ての画素の全成分を v にする．データが無い場合は何もしない．
+@param  v  設定する値
 */
 void  PNGImage::fill(uByte v) 
 {
@@ -85,6 +93,10 @@ void  PNGImage::free(void)
 void   PNGImage::getm(int x, int y, int c)
 
 x*y*c のグラフィックデータ領域を確保し，0 にする．既に持っているデータは解放しない．
+
+@param  x  横の画素数
+@param  y  縦の画素数
+@param  c  成分の数
 */
 void   PNGImage::getm(int x, int y, int c)
 {
@@ -379,6 +391,10 @@ PNGImage  jbxl::readPNGDataLimit(FILE* fp, const PNGCheckLimit* lim)
 
 PNGファイルを資源の制限 lim 付きで読み込んで，PNGImage Class へデータを格納する（PNGImage::readData(fp, lim)）．
 lim が NULL の場合は readPNGData() と同じ．
+
+@param  fp   PNG のファイル．この関数では閉じない
+@param  lim  読み込みの制限値．NULL も可
+@return 読み込んだ画像．要 free()．失敗した場合は state にエラー番号が入る
 */
 PNGImage  jbxl::readPNGDataLimit(FILE* fp, const PNGCheckLimit* lim)
 {

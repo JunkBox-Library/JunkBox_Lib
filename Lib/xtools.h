@@ -2,7 +2,7 @@
 #define  __JBXL_EXTEND_TOOLS_H_
  
 /** 
-@brief   汎用拡張ツールヘッダ 
+@brief   Buffer 型・tList 型を使った通信，URL 処理，文字列の分割，ファイル一覧の取得などの拡張ツールの関数の宣言
 @file    xtools.h
 @version 1.1
 @author  Fumi.Iseki (C)

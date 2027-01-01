@@ -2,7 +2,7 @@
 #define  __JBXL_LLSD_TOOL_H_
 
 /**
-@brief   LLSD用ライブラリヘッダ（サブセット版）
+@brief   LLSD のバイナリ形式・XML 形式を扱う関数と，データの検査用の型の宣言（サブセット版）
 @file    llsd_tool.h
 @author  Fumi.Iseki (C)
 @sa https://wiki.secondlife.com/wiki/LLSD

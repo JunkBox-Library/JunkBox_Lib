@@ -1,4 +1,11 @@
-﻿/*  
+﻿/**
+@brief    GeoTIFF の標高データから，要求された範囲を切り出して返す TCP サーバ
+@file     chbgeo_svr.c
+
+「GET 経度 緯度 高さ 幅」の形式の要求を受け，32bit 実数の標高の配列を返す．接続元の制限は現在無効である（許可リストを読み込まない）．
+*/
+
+/*
 
 */
 
@@ -138,7 +145,7 @@ int main(int argc, char** argv)
     if (depth==32 && dbyte==1) {
         data_type = 1;
     }
-    else if (depth=8 && dbyte==3) {
+    else if (depth==8 && dbyte==3) {
         data_type = 2;
     }
     else {
@@ -161,7 +168,7 @@ int main(int argc, char** argv)
     //
     DEBUG_MODE {
         print_message("CHB_SVR: start CHB Server Main Loop for TCP connection. Port = %d\n", vport);
-        print_message("CHB_SVR: wait... GET lon lat width height\n");
+        print_message("CHB_SVR: wait... GET lon lat height width\n");
     }
 
     Buffer buf = make_Buffer(RECVBUFSZ);

@@ -2,7 +2,7 @@
 #define  __JBXL_TINY_JSON_H_
 
 /** 
-@brief   Tiny JSON ライブラリヘッダ 
+@brief   JSON のツリー tJson の型とノードの種類の定義と，解析，検索，編集，出力の関数の宣言
 @file    tjson.h
 @version 1.3.0
 @author  Fumi.Iseki (C)
@@ -75,7 +75,7 @@ typedef  tTree  tJson;
 @b tJson  (@b tList, @b tTree, @b _tList と同じもの)
 @see tTree 
 
-1. ノードデータ tJson：
+@par 1. ノードデータ tJson：
 @code
     int     ldat.id     オブジェクトの種別． JSON_ANCHOR_NODE, JSON_BRACKET_NODE, JSON_DATA_NODE, JSON_ARRAY_NODE
     int     ldat.lv     属性値の形式． JSON_VALUE_NULL, JSON_VALUE_UNRESOLV, JSON_VALUE_INT, JSON_VALUE_STR など
@@ -100,7 +100,7 @@ typedef  tTree  tJson;
     int     state       ノードの状態  JBXL_JSON_DEFAULT_STATE, JBXL_JSON_PARSED, JBXL_JSON_PARSE_TERM, JBXL_JSON_MULTI_ROOT, ....
 @endcode
 
-2. パースしたJSON情報を格納するツリー構造
+@par 2. パースしたJSON情報を格納するツリー構造
 @code
     {"A":{"B":{"C":ABC, "DEFG"}, "E":"X"}} 
     
@@ -113,7 +113,7 @@ typedef  tTree  tJson;
                 -> "E":"X" (JSON_DATA_NODE, JSON_VALUE_STR)
 @endcode
 
-3, ノード（ノード）種別 (ldat.id)
+@par 3. ノード（ノード）種別 (ldat.id)
 @code
     JSON_ANCHOR_NODE            アンカーノード
     JSON_TEMP_NODE              一時的なノード．削除対象．
@@ -123,7 +123,7 @@ typedef  tTree  tJson;
     JSON_ARRAY_VALUE_NODE       配列の要素データのノード．
 @endcode
 
-4. 属性値(val)の形式（ldat.lv）
+@par 4. 属性値(val)の形式（ldat.lv）
 @code
     JSON_VALUE_UNRESOLV
     JSON_VALUE_NULL  
@@ -135,11 +135,11 @@ typedef  tTree  tJson;
     JSON_VALUE_ARRAY 
 @endcode
 
-5. 配列
+@par 5. 配列
   配列の要素ノードのノード種別（ldat.id）は JSON_ARRAY_VALUE_NODE, ldat.key.buf は "ARRAY_VALUE" となる．@n
   属性値は 現在 JSON_VALUE_INT, JSON_VALUE_REAL, JSON_VALUE_STR, JSON_VALUE_NULL（ldat.lv）のみサポート．
 
-6. 状態 (state)
+@par 6. 状態 (state)
 @code
     JBXL_JSON_DEFAULT_STATE     ノードは，正常にパースされたかどうかの判定はまだ行われていない．
     JBXL_JSON_PARSED            アンカーノードにのみ設定される．このJSONツリーは正常にパースされたことを示す．

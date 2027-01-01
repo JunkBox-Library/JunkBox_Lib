@@ -2,7 +2,7 @@
 #define  __JBXL_TOOLS_HEADER_
 
 /** 
-@brief   汎用ツールヘッダ
+@brief   文字列，数値変換，バイト順，ファイル，符号化，乱数，時刻などの汎用関数の宣言と，メッセージ出力用のマクロの定義
 @file    tools.h
 @author  Fumi.Iseki (C)
 @date    2020/10/27

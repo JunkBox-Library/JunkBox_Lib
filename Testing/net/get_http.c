@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    Web サーバに GET 要求を送り，応答をそのまま表示する試験プログラム
+@file     get_http.c
+*/
+
 #include "network.h"
 
 

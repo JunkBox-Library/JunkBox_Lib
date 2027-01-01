@@ -1,7 +1,9 @@
 ﻿/**
-@brief   ISNETプロトコル用ライブラリ
+@brief   ISNET プロトコルのコマンド行から，命令，オペランド，コメントを取り出す関数
 @file    isnet.c
 @author  Fumi.Iseki (C)
+
+末尾で isnet_server.c と isnet_client.c を取り込み，全体を 1つのファイルとしてコンパイルする．ENABLE_SSL が定義されている場合だけ有効になる．
 
 @attention
 make_Buffer() の確保チェックを行っていない．

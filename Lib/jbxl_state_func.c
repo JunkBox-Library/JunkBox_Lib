@@ -1,7 +1,9 @@
 ﻿/** 
-@brief   エラーメッセージ用ライブラリ
+@brief   状態番号 (エラーコード) と説明文の対応表の登録と，英語・日本語での説明の表示
 @file
 @author  Fumi.Iseki (C)
+
+番号は jbxl_state.h で定義する．全状態の登録を行う jbxl_state.c は make_state_c で生成される．
 */
 
 #include "tlist.h"

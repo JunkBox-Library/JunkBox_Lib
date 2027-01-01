@@ -1,8 +1,10 @@
 ﻿/**
-@brief   グラフィック用ワールド座標系サポート
+@brief   ワールド座標系で WSGraph の画像に点と線を描く関数の実装
 @file
 @version 2.1
 @author  Fumi.Iseki (C)
+
+setWindow() で座標の範囲を設定し，絶対座標または現在地点からの相対座標で描画する．
 */
 
 #include "window.h"

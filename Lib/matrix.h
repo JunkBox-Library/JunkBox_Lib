@@ -2,7 +2,7 @@
 #define  __JBXL_MATRIX_LIBRARY_H_
 
 /** 
-@brief   マトリックス＆ベクトルライブラリ ヘッダ
+@brief   C 言語用のベクトル・行列の型の定義と，演算関数・マクロの宣言
 @file    matrix.h
 @author  Fumi.Iseki (C)
 */

@@ -2,9 +2,11 @@
 #define  __JBXL_OPENNI2_TOOL_H_
 
 /**
-@brief    OpenNI2用 ツール ヘッダ
+@brief    OpenNI2/NiTE2 用の，ユーザの追跡とジョイントのデータの取得を行うクラス COpenNiTool の宣言
 @file     OpenNi2Tool.h
 @author   Fumi.Iseki (C)
+
+OpenNiTool.h の OpenNI 1 用のクラスと同じ名前で，使用する SDK によって切り替わる．
 */
 
 //
@@ -70,38 +72,38 @@ private:
     COpenNi2Device* dev_backup;
 
 public:
-    Buffer          m_err_mesg;
+    Buffer          m_err_mesg;   ///< エラーの理由
 
     unsigned int    tracking_user;
     unsigned int    tracking_deny;
 
 public:
     BOOL        init(BOOL use_camera);
-    void        free(void);
-    void        delete_Device(void);
+    void        free(void);   ///< デバイスと，退避したデバイスを解放する
+    void        delete_Device(void);   ///< 現在のデバイスを解放する
     
-    void        clear_JointsData(void);
-    void        clear_JointsPosData(void);
-    void        clear_JointsRotData(void);
+    void        clear_JointsData(void);   ///< ジョイントの位置と回転のデータを全て 0 にする
+    void        clear_JointsPosData(void);   ///< ジョイントの位置のデータを全て 0 にする
+    void        clear_JointsRotData(void);   ///< ジョイントの回転のデータを全て 0 にする
 
     nite::UserData* get_Avatar(unsigned int id);
 
 public:
     // Joints
     void        get_JointsPositionData(unsigned int nId);
-    void        get_JointsRotationData(unsigned int nId);
+    void        get_JointsRotationData(unsigned int nId);   ///< OpenNI2 では未対応．回転のデータを全て 0 にするだけ
 
     XnVector3D  joint_PositionData(int joint);
-    XnMatrix3X3 joint_RotationData(int joint);
+    XnMatrix3X3 joint_RotationData(int joint);   ///< ジョイントの回転を返す．OpenNI2 では未対応なので全て 0
     double      joint_PositionConfidence(int joint);
-    double      joint_RotationConfidence(int joint);
+    double      joint_RotationConfidence(int joint);   ///< ジョイントの回転の信頼度を返す．OpenNI2 では未対応なので 0
 
 public:
     // Detection
-    BOOL         start_Detection(int profile, double smooth);
+    BOOL         start_Detection(int profile, double smooth);   ///< 骨格の検出を始める．引数は COpenNi2Device::setup_Tracking() を参照．既に検出中の場合と失敗した場合は FALSE
     BOOL         stop_Detection(void);
 
-    unsigned int get_TrackingUser(void);
+    unsigned int get_TrackingUser(void);   ///< 追跡するユーザを探して，その ID を返す．新しいユーザの場合は骨格の追跡を始める．いない場合は 0
     void         set_DenyTrackingSearch(unsigned int user);
 
     // Device
@@ -125,8 +127,8 @@ public:
     BOOL    resetDevice(BOOL image) { deleteDepth(); deleteImage(); return initDevice(image);}
     BOOL    resetDevice(char* fname, BOOL image) { deleteDepth(); deleteImage(); return initDevice(fname, image);}
 
-    BOOL    hasBackupDev(void)     { if (dev_backup!=NULL) return TRUE; else return FALSE;}
-    void    deleteBackupDev(void)  { if (dev_backup!=NULL) { delete(dev_backup); dev_backup=NULL;}}
+    BOOL    hasBackupDev(void)     { if (dev_backup!=NULL) return TRUE; else return FALSE;}   ///< backupDevice() で退避したデバイスがあるか
+    void    deleteBackupDev(void)  { if (dev_backup!=NULL) { delete(dev_backup); dev_backup=NULL;}}   ///< 退避したデバイスを解放する
 
     int     getDevState(void)      { if (device!=NULL) return device->m_state; else return NI_STATE_UNKNOWN;}
     void    setDevState(int state) { if (device!=NULL) device->m_state = state;}
@@ -144,7 +146,7 @@ public:
     void    deleteDepth(void)  { if (device!=NULL) device->delete_Depth();}
 
     //
-    BOOL    waitStreamData(void) { if (device!=NULL) return device->wait_StreamData(); else return FALSE;}
+    BOOL    waitStreamData(void) { if (device!=NULL) return device->wait_StreamData(); else return FALSE;}   ///< COpenNi2Device::wait_StreamData() を呼ぶ．デバイスが無い場合は FALSE
 
     BOOL    setImageData(void) { if (device!=NULL) return device->set_ImageData(); else return FALSE;}
     BOOL    setDepthData(void) { if (device!=NULL) return device->set_DepthData(); else return FALSE;}
@@ -155,6 +157,7 @@ public:
     uByte*  getSceneData(void) { if (device!=NULL) return device->get_SceneData(); else return NULL; } 
 
     //
+    /// ユーザ user が検出されているか
     BOOL    isTracking(unsigned int user)
     {
         nite::UserData* avatar = get_Avatar(user);
@@ -163,7 +166,8 @@ public:
     }
 
     //
-    void    stopTracking(unsigned int user) 
+    /// ユーザ user の骨格の追跡を止める
+    void    stopTracking(unsigned int user)
     { 
         if (device!=NULL && device->user!=NULL) {
             device->user->stopSkeletonTracking((nite::UserId)user);
@@ -171,7 +175,8 @@ public:
     }
     
     //
-    void    setGlobalMirror(BOOL mirror) 
+    /// カラー画像と深度を左右反転するかを設定する
+    void    setGlobalMirror(BOOL mirror)
     {
         if (device!=NULL) {
             bool mirr = false;
@@ -187,9 +192,10 @@ public:
     int     getFPS(void)    { if (device!=NULL) return device->m_nfps;  else return 0;}
     
     //
-    void    setViewPoint(void) {}
+    void    setViewPoint(void) {}   ///< OpenNI2 では未対応．何もしない
 
     //
+    /// 深度の座標 (dx, dy) と深度 dz を，カラー画像の座標 (*ix, *iy) に変換する．ストリームが無い場合は何もしない
     void    convertDepth2Image(int dx, int dy, unsigned short dz, int* ix, int* iy)
     {
         if (device!=NULL && device->image!=NULL && device->depth!=NULL) {
@@ -198,7 +204,8 @@ public:
     }
 
     //
-    void    convert2Projective(unsigned int c, XnPoint3D* a, XnPoint3D* b) 
+    /// c 個の実空間の座標 a を，深度画像の座標 b に変換する．Z は設定しない．検出中でない場合は b を全て 0 にする
+    void    convert2Projective(unsigned int c, XnPoint3D* a, XnPoint3D* b)
     {
         if (device==NULL || device->user==NULL) {      // 以前は device==NULL のときに device->user を読んでいた
             memset(b, 0, c*sizeof(XnPoint3D));
@@ -226,8 +233,8 @@ public:
     void    stopRecorde(void) { if (device!=NULL) device->stop_Recorde();}
     
     //
-    void    playerSetRepeat(BOOL rep) {}
-    void    playerSetSeek(int tm) {}
+    void    playerSetRepeat(BOOL rep) {}   ///< OpenNI2 では未対応．何もしない
+    void    playerSetSeek(int tm) {}   ///< OpenNI2 では未対応．何もしない
 
     // USB
     BOOL    open_USBDevice(void)   { if (device!=NULL) return device->open_USB_Device(); else return FALSE;}

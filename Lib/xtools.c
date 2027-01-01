@@ -1,5 +1,5 @@
 ﻿/** 
-@brief   汎用拡張ツールプログラム 
+@brief   Buffer 型・tList 型を使った通信，URL とフォームデータの処理，ランレングス符号化，文字列の分割などの拡張ツール
 @file
 @version 1.1
 @author  Fumi.Iseki (C)
@@ -836,8 +836,10 @@ int  decomp_url(Buffer url, Buffer* srvurl, Buffer* protocol, Buffer* srvfqdn, u
 URLを分解する．
 
 分解できるURLの形式は
-- protocol://www.xxx.yyy.zzz:80/AA/BB
-- www.xxx.yyy.zzz:80/AA/BB
+<ul>
+<li>protocol://www.xxx.yyy.zzz:80/AA/BB</li>
+<li>www.xxx.yyy.zzz:80/AA/BB</li>
+</ul>
 
 必要ない情報には NULLを指定可能．
 
@@ -933,6 +935,13 @@ int  decomp_url(Buffer url, Buffer* srvurl, Buffer* protocol, Buffer* srvfqdn, u
 }                                           
 
 
+/**
+フォームのデータ key=val を作成する．
+
+@param  key  名前．URL エンコードしない．NULL の場合は空の Buffer を返す
+@param  val  値．URL エンコードする．NULL の場合は key= だけになる
+@return 作成した文字列．要 free_Buffer()
+*/
 Buffer  make_form_urlenc(const char* key, const char* val)
 {
     Buffer buf = init_Buffer();
@@ -953,6 +962,13 @@ Buffer  make_form_urlenc(const char* key, const char* val)
 }
 
 
+/**
+フォームのデータに &key=val を追加する．
+
+@param[in,out] buf  追加先．NULL なら何もしない
+@param         key  名前．URL エンコードしない．NULL なら何もしない
+@param         val  値．URL エンコードする．NULL の場合は &key= を追加する
+*/
 void   add_form_urlenc(Buffer* buf, const char* key, const char* val)
 {
     if (buf==NULL || key==NULL) return;
@@ -1247,6 +1263,14 @@ Buffer  decode_runlength(unsigned char* buf, int len, int sz)
 }
 
 
+/**
+0x00 の並びだけを連長圧縮する．
+
+0x00 の並びは，0x00 と個数 (1～255) の 2バイトに置き換える．他のデータはそのまま格納する．
+@param  buf  圧縮するデータ
+@param  len  データの長さ（バイト）
+@return 圧縮したデータ．長さは vldsz．要 free_Buffer()．メモリ不足の場合は buf==NULL
+*/
 Buffer  encode_runlength(unsigned char* buf, int len)
 {
     int    i, j, k;
@@ -1592,6 +1616,10 @@ Buffer*  decompline_Buffer_dim(Buffer buf, int mode)
 Buffer  join_Buffer_dim(Buffer* dim, const char* deli)
     
 Buffer配列の内容を繋げて一個のデータにする．
+
+@param  dim   Buffer の配列．要素の数は先頭の要素の state に入っていること（cawk_Buffer_dim() の戻り値など）
+@param  deli  区切りの文字列．NULL の場合は区切り無しで繋げる
+@return 繋げたデータ．要 free_Buffer()．dim が NULL の場合は buf==NULL
 */
 Buffer  join_Buffer_dim(Buffer* dim, const char* deli)
 {
@@ -1618,6 +1646,8 @@ Buffer  join_Buffer_dim(Buffer* dim, const char* deli)
 void  del_Buffer_dim(Buffer** dim)
 
 動的に確保された Bufferの配列を削除する．
+
+@param[in,out] dim  Buffer の配列へのポインタ．要素の数は先頭の要素の state に入っていること．削除後 *dim は NULL になる
 */
 void  del_Buffer_dim(Buffer** dim)
 {
@@ -1749,6 +1779,16 @@ int  set_item_tList(tList* list, char* key, int no, char deli, int nm, char* val
 }
 
 
+/**
+ノードの値 (ldat.val) を deli で区切った nm番目の項目を value に書き換える．
+
+@param  lp     対象のノード
+@param  deli   区切り文字
+@param  nm     項目の番号．1から数える．0以下は 1 とみなす
+@param  value  設定する文字列
+@retval TRUE   書き換えた
+@retval FALSE  引数が NULL，または nm番目の項目が無い
+*/
 int  set_item_tList_node(tList* lp, char deli, int nm, char* value)
 {
     int  rep = FALSE;
@@ -1825,6 +1865,17 @@ int  replace_item_tList(tList* list, char* key, int no, char deli, int nm, char*
 }
 
 
+/**
+ノードの値 (ldat.val) を deli で区切った nm番目の項目の中の srcval を value に置き換える．
+
+@param  lp      対象のノード
+@param  deli    区切り文字
+@param  nm      項目の番号．1から数える．0以下は 1 とみなす
+@param  srcval  置き換える文字列．NULL の場合は項目全体を置き換える
+@param  value   置き換え後の文字列
+@retval TRUE   nm番目の項目を処理した
+@retval FALSE  引数が NULL，または nm番目の項目が無い
+*/
 int  replace_item_tList_node(tList* lp, char deli, int nm, char* srcval, char* value)
 {
     int  rep = FALSE;
@@ -2085,6 +2136,7 @@ tList*  get_dir_files_rcsv(const char* dirn)
 
 指定されたディレクトリにあるファイル名の一覧を再帰的に取得．
 
+@param  dirn  ディレクトリのパス
 @return ファイル名を格納したリスト．空のディレクトリ，開けないディレクトリ，失敗した場合は NULL（途中までの一覧は返さない）．@n
         これらを区別する場合は get_dir_files_rcsv_checked() を使う．
 */
@@ -2126,6 +2178,12 @@ void  rm_dir_rcsv(const char* dirn)
 }
 
 
+/**
+ファイルの拡張子を削除する．
+
+最後の '.' 以降を取り除く．ディレクトリ名の中の '.' は対象にしない．
+@param[in,out] path  ファイルのパス．NULL なら何もしない
+*/
 void  del_file_extension_Buffer(Buffer* path)
 {
     if (path==NULL) return;
@@ -2146,6 +2204,9 @@ void  del_file_extension_Buffer(Buffer* path)
 
 /**
 ファイルの拡張子を extにする．ファイルに拡張子が無い場合は extを付加する．
+
+@param[in,out] path  ファイルのパス．NULL なら何もしない
+@param         ext   新しい拡張子．先頭の '.' は省略できる．NULL は不可
 */
 void  change_file_extension_Buffer(Buffer* path, const char* ext)
 {
@@ -2174,13 +2235,17 @@ void  change_file_extension_Buffer(Buffer* path, const char* ext)
 }
 
 
-/*
+/**
 Buffer  relative_path_Buffer(Buffer src, Buffer dst)
 
 src から dst への相対パスを返す．
 
-//// や \\\\\\ など，ディレクトリ区切り文字が連続した場合の処理は不正確になる．
+ディレクトリの区切り文字が連続した場合の処理は不正確になる．
 片方が絶対パスでもう片方が相対パスの場合，結果は不正確になる．
+
+@param  src  基準のディレクトリのパス．変更しない
+@param  dst  対象のディレクトリのパス．変更しない
+@return 相対パス．要 free_Buffer()．src または dst の buf が NULL の場合は buf==NULL
 */
 Buffer  relative_path_Buffer(Buffer src, Buffer dst)
 {
@@ -2248,9 +2313,11 @@ Buffer  relative_path_Buffer(Buffer src, Buffer dst)
 /**
 void  canonical_filename_Buffer(Buffer* fname, int dirn)
 
-fname 中の問題になりそうな ASCII文字を '_' に変換する．
-no_dir が TRUE なら, '\\' や '/' も _ に変換する．
+fname 中の問題になりそうな ASCII文字を <code>_</code> に変換する．
+no_dir が TRUE なら, '\\' や '/' も <code>_</code> に変換する．
 
+@param[in,out] fname   ファイル名．NULL なら何もしない
+@param         no_dir  TRUE: ディレクトリの区切り文字も変換する
 */
 void  canonical_filename_Buffer(Buffer* fname, int no_dir)
 {

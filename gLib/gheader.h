@@ -4,15 +4,14 @@
 
 
 /**
-@brief    グラフィックデータヘッダ定義
+@brief    C 言語用の画像データの型と，SUN Raster，CT，共通形式の画像ファイルのヘッダの構造体の定義
 @file     gheader.h
 @version  3.0
 @author   Fumi.Iseki (C)
 @date     2002/08/27
 
 
-ファイル形式とヘッダ種別
----
+@section gheader_file_format ファイル形式とヘッダ種別
 @par Common形式
 @code
     CmnHead_Entry   cmhd   : common header. 32Byte.
@@ -144,7 +143,12 @@ typedef struct _CmnHead {
     uByte*    grptr;            ///< Pointer to Data 
 } CmnHead;
 
-/** 寸法と画素深度から，パディングなしの画像データ長を計算する．不正な寸法や表現範囲外なら 0． */
+/**
+寸法と画素深度から，パディングなしの画像データ長を計算する．不正な寸法や表現範囲外なら 0．
+
+@param  hd  共通画像ヘッダ．xsize, ysize, zsize, depth を参照する
+@return 大きさ（バイト）．いずれかが 0以下の場合と，桁あふれする場合は 0
+*/
 static inline unsigned int cmn_image_data_size(const CmnHead* hd)
 {
     if (hd->xsize<=0 || hd->ysize<=0 || hd->zsize<=0 || hd->depth<=0) return 0;
@@ -165,7 +169,12 @@ static inline unsigned int cmn_image_data_size(const CmnHead* hd)
 }
 
 
-/** 完全な16ビット語だけをバイト交換する． */
+/**
+完全な16ビット語だけをバイト交換する．
+
+@param[in,out] data  16bit データの並び
+@param         size  data の長さ（バイト）
+*/
 static inline void cmn_swap_16bit_words(uByte* data, size_t size)
 {
     for (size_t i=0; i<size/2; i++) {

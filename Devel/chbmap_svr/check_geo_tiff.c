@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    TIFF ファイルの IFD (GeoTIFF のタグを含む) の内容を表示する確認用プログラム
+@file     check_geo_tiff.c
+*/
+
 #include "common.h"
 #include "tools.h"
 //#include "buffer.h"
@@ -82,7 +86,7 @@ int main(int argc, char** argv)
     if (depth==32 && dbyte==1) {
         // Mono
     }
-    else if (depth=8 && dbyte==3) {
+    else if (depth==8 && dbyte==3) {
         // RGB
         MSGraph* mp = (MSGraph*)((*ptr_ifd)->ex_value);
 

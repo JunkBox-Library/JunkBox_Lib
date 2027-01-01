@@ -2,7 +2,7 @@
 #define  __JBXL_TINY_XML_H_
 
 /** 
-@brief   Tiny XML ライブラリヘッダ 
+@brief   XML のツリー tXML の型とノードの種類の定義と，解析，検索，編集，出力，XML-RPC 用の関数の宣言
 @file    txml.h
 @version 1.1
 @author  Fumi.Iseki (C)
@@ -32,7 +32,7 @@ typedef  tTree  tXML;   ///<
 @b tXML  (@b tList, @b tTree, @b _tList と同じもの)
 @see tTree 
 
-1. ノードデータ tXML：
+@par 1. ノードデータ tXML：
 @code
     int     ldat.id     ノードの種別．XML_ANCHOR_NODE, XML_NAME_NODE, XML_CONTENT_NODE, ..........
     int     ldat.lv     種別がノード値である子ノードの個数
@@ -57,7 +57,7 @@ typedef  tTree  tXML;   ///<
     int     state       ノードの状態  JBXL_XML_PARSED, JBXL_XML_NODE_OPENED, JBXL_XML_NODE_CLOSES, JBXL_XML_PARSE_ERR, ....
 @endcode
 
-2. パースしたXML情報を格納するツリー構造
+@par 2. パースしたXML情報を格納するツリー構造
 @code
     <?xml version="1.0" ?><A><B><C>ABC</C><D />EFG</B><E /><!-- comment --></A> 
     
@@ -73,7 +73,7 @@ ABC    : コンテント
 
 @endcode
 
-3. ノード（ノード）種別 (ldat.id)
+@par 3. ノード（ノード）種別 (ldat.id)
 @code
     XML_ANCHOR_NODE            アンカーノード
     XML_NAME_NODE              ネームノード
@@ -84,7 +84,7 @@ ABC    : コンテント
     XML_PROCESS_NODE           XML_DOC_NODE 以外の <? ... ?>ノード
 @endcode
 
-4. 状態 (state)
+@par 4. 状態 (state)
 @code
     JBXL_XML_DEFAULT_STATE     ノードは，正常にパースされたかどうかの判定はまだ行われていない．
     JBXL_XML_PARSED            アンカーノードにのみ設定される．このXMLツリーは正常にパースされたことを示す．

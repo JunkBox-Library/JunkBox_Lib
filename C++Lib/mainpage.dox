@@ -1,0 +1,101 @@
+/**
+@mainpage JunkBox_Lib C++Lib
+
+Linux 用の C++ 静的ライブラリ <b>v2.0.0</b> のマニュアルです．C のライブラリ JunkBox_Lib を使用します．
+Windows では，同じクラスを JunkBox_Lib++ で提供しています．
+
+@section main_s1 フォルダ
+
+<ul>
+  <li><code>BasicLib</code>：基本のクラスと，C の関数（<code>Lib</code>）．
+  </li>
+  <li><code>ExtendLib</code>：BVH，ログ用のバッファと，C の拡張関数（<code>xLib</code>）．
+  </li>
+  <li><code>GraphLib</code>：画像と 3D ボリュームのデータ，ファイル入出力，フィルタ．C の関数は <code>gLib</code>．
+  </li>
+  <li><code>MathLib</code>：ベクトル，行列，クォータニオン，アフィン変換．
+  </li>
+  <li><code>BREPLib</code>：境界表現（B-Rep）による立体と STL．
+  </li>
+  <li><code>MeshLib</code>：3Dオブジェクトの作成と，DAE，OBJ，glTF/GLB，FBX 形式の出力．
+  </li>
+  <li><code>NiLib</code>：OpenNI/OpenNI2 による骨格の検出．
+  </li>
+</ul>
+
+C++ のクラスは <code>jbxl</code> 名前空間にあります．
+<code>BasicLib/Lib</code>，<code>ExtendLib/xLib</code>，<code>GraphLib/gLib</code> は，コンパイル時に JunkBox_Lib の C のソースへのリンクが作られる場所です．
+C の関数の説明は，JunkBox_Lib のマニュアルを見てください．リンクが作られた後でも，このマニュアルには C のソースを載せません．
+
+@section main_s2 やりたいこととファイル
+
+<ul>
+  <li>3次元，4次元のベクトル：@ref jbxl::Vector "Vector"，@ref jbxl::Vector4 "Vector4"，誤差付きは @ref jbxl::TVector "TVector"
+  </li>
+  <li>行列：@ref jbxl::Matrix "Matrix"
+  </li>
+  <li>回転とオイラー角：@ref jbxl::Quaternion "Quaternion"，@ref Rotation.h "Rotation.h"
+  </li>
+  <li>拡大縮小，回転，平行移動：@ref jbxl::AffineTrans "AffineTrans"
+  </li>
+  <li>画像，3D ボリューム：@ref jbxl::MSGraph "MSGraph"，@ref jbxl::ExMSGraph "ExMSGraph"
+  </li>
+  <li>画像ファイルの読み書き：@ref Gio.h "Gio.h"，@ref JpegTool.h "JpegTool.h"，@ref PngTool.h "PngTool.h"，@ref Jpeg2KTool.h "Jpeg2KTool.h"，@ref TgaTool.h "TgaTool.h"，@ref TiffTool.h "TiffTool.h"
+  </li>
+  <li>画像の処理，モルフォロジー，細線化：@ref Graph.h "Graph.h"，@ref Gmt.h "Gmt.h"，@ref Morph.h "Morph.h"，@ref Thinning.h "Thinning.h"
+  </li>
+  <li>3Dオブジェクトを作る：@ref jbxl::MeshObjectData "MeshObjectData"，@ref jbxl::MaterialParam "MaterialParam"
+  </li>
+  <li>3Dファイルに出力する：@ref jbxl::ColladaXML "ColladaXML"（DAE），@ref jbxl::OBJData "OBJData"，@ref jbxl::GLTFData "GLTFData"，@ref jbxl::FBXData "FBXData"，@ref jbxl::BrepSolidList "BrepSolidList"（STL）
+  </li>
+  <li>STL を読む：@ref STL.h "STL.h"
+  </li>
+  <li>モーションデータ（BVH）：@ref jbxl::CBVHTool "CBVHTool"
+  </li>
+  <li>処理の進み具合を表示する：@ref jbxl::CVCounter "CVCounter"
+  </li>
+  <li>ファイルを安全に書き出す：@ref jbxl::SafeOutputFile "SafeOutputFile"
+  </li>
+</ul>
+
+@section main_s3 忘れやすい約束
+
+<ul>
+  <li><b>浅いコピー</b>：@ref jbxl::Matrix "Matrix"，@ref jbxl::AffineTrans "AffineTrans"，@ref jbxl::ArrayParam "ArrayParam"，画像のクラスなどは，代入すると同じ領域を共有します．複製するには <code>dup()</code> を使います．
+  </li>
+  <li><b>デストラクタは解放しません</b>：上のクラスの多くは，使い終わったら自分で <code>free()</code> を呼びます．共有している場合は，どれか 1つだけで呼びます．
+  </li>
+  <li><b>オイラー角の成分は回転の順</b>：例えば <code>ExtEulerYZX</code> では x に Y軸，y に Z軸，z に X軸の回転角（ラジアン）を入れます．回転は固定座標で計算します．
+  </li>
+  <li><b>変換の合成は右から</b>：<code>A*B</code> は，先に B，次に A を適用します．
+  </li>
+  <li><b>信頼度 c が負の値は無効</b>：ベクトルやクォータニオンの計算に失敗すると，<code>c</code> が負になります．
+  </li>
+  <li><b>先に JunkBox_Lib をコンパイルします</b>：C の関数の約束（Buffer の解放，ソケットの負数など）も同じです．
+  </li>
+</ul>
+
+@section main_s4 このドキュメントの作り方
+
+ライブラリのフォルダ（<code>doxygen.conf</code> のある場所）で，次のように実行します．
+
+@verbatim
+doxygen doxygen.conf
+@endverbatim
+
+<ul>
+  <li><code>html</code> フォルダに HTML が出力されます．生成物は Git の管理には加えません．
+  </li>
+  <li>継承や呼び出しの図を作るには Graphviz の <code>dot</code> が必要です．無い場合は，図を無効にして実行します．
+
+@verbatim
+(cat doxygen.conf; echo "HAVE_DOT = NO") | doxygen -
+@endverbatim
+
+  </li>
+  <li>説明の足りない関数を調べるには <code>doxygen doxygen_check.conf</code> を実行します．結果は <code>doxygen_check.log</code> に出力されます（HTML は作りません）．
+  </li>
+  <li>SSL などの条件付きの関数も載せるため，<code>doxygen.conf</code> の <code>PREDEFINED</code> でマクロを有効にしています．ここに載っている関数が，手元の構成で使えるとは限りません．
+  </li>
+</ul>
+*/

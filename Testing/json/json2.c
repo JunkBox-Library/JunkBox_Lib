@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    JSON ファイルから，search_top_bracket_json() で指定した順番の最上位の要素を取り出して表示する試験プログラム
+@file     json2.c
+*/
+
+/*
     JSON TEST Program 
 */
 

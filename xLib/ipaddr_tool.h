@@ -2,7 +2,7 @@
 #define  __JBXL_IP_ADDRESS_TOOL_H_
 
 /**  
-@brief   IP Address Tool Header
+@brief   IP アドレスやドメイン名のアクセス許可リストの読み込みと照合を行う関数の宣言
 @file    ipaddr_tool.h
 @author  Fumi Iseki 
 @date    2005/09/21

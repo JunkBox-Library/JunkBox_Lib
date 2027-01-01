@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    TCP で 1行受信すると，現在の日時を返すサーバのサンプルプログラム
+@file     sample_server.c
+
+接続ごとに子プロセスを作る．
+*/
+
 #include "network.h"
 
 #include <time.h>

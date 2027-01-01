@@ -1,4 +1,9 @@
-﻿#include "network.h"
+﻿/**
+@brief    TCP サーバにファイルの内容を 1行ずつ送り，応答を表示するクライアントのサンプルプログラム
+@file     cl2.c
+*/
+
+#include "network.h"
 
 
 int main(int argc, char** argv)

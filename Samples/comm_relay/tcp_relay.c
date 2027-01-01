@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    TCP の接続を受け，指定したサーバとの通信を中継するプログラム
+@file     tcp_relay.c
+
+-d を指定すると，中継したデータを標準出力に表示する．
+*/
+
 /*  
   TCP Relay Program     tcp_relay v 1.5
 */

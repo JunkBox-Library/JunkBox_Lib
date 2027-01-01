@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    標準入力の XML に含まれる SIP の接続先を書き換える試験プログラム
+@file     vivox.c
+
+別のプログラム sl_relay の関数 transform_cap_xml() を必要とする．
+*/
+
 #include "txml.h"
 
 /**

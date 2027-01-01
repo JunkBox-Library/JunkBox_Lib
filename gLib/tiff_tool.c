@@ -1,9 +1,12 @@
 ﻿/**
-@brief    TIFF TOOL
+@brief    TIFF ファイルの IFD (タグ) の読み込み，検索，表示と，無圧縮の画像データの取り出し
 @file
 @version  0.9
 @date     2010/11/09
 @author   Fumi.Iseki (C)
+
+複数の画像を含むファイルは，IFD の配列として読み込む．画像データはストリップ形式とタイル形式に対応する．
+圧縮された画像と，カラーマップを使う画像のデータは取り出せない．書き出しの機能は無い．
 */
 
 #include <limits.h>
@@ -210,7 +213,12 @@ static TIFF_ifd* read_ifd(unsigned char* buf, size_t length, int num)
 }
 
 
-/// TIFF の IFD（エントリの配列）ptr を，ファイルの内容 buf を参照して処理する．buf の長さを検査できないので，信頼できないデータには使わないこと．
+/**
+TIFF の IFD（エントリの配列）ptr を，ファイルの内容 buf を参照して処理する．buf の長さを検査できないので，信頼できないデータには使わないこと．
+
+@param[in,out] ptr  処理する IFD の配列
+@param         buf  TIFF ファイル全体の内容
+*/
 void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
 {
     process_ifd(ptr, buf, SIZE_MAX);
@@ -428,6 +436,10 @@ void  print_tiff_ifd(FILE* fp, TIFF_ifd* ifd, int max_values)
 
 IFD の内容を fp に表示する．ifd が先頭の要素（tag==0）なら全てのエントリを，そうでなければそのエントリだけを表示する．
 max_values は，1つのエントリで表示する値の数の上限．
+
+@param  fp          出力先
+@param  ifd         表示する IFD．NULL は不可
+@param  max_values  1つのエントリで表示する値の数の上限
 */
 void  print_tiff_ifd(FILE* fp, TIFF_ifd* ifd, int max_values)
 {
@@ -449,7 +461,13 @@ void  print_tiff_ifd(FILE* fp, TIFF_ifd* ifd, int max_values)
 }
 
 
-/// IFD のエントリ 1つの内容を fp に表示する．max_values は，表示する値の数の上限．
+/**
+IFD のエントリ 1つの内容を fp に表示する．max_values は，表示する値の数の上限．
+
+@param  fp          出力先
+@param  ifd         表示するエントリ．NULL は不可
+@param  max_values  表示する値の数の上限
+*/
 void  print_tiff_ifd_indiv(FILE* fp, TIFF_ifd* ifd, int max_values)
 {
     int  i;
@@ -486,7 +504,11 @@ void  print_tiff_ifd_indiv(FILE* fp, TIFF_ifd* ifd, int max_values)
 }
 
 
-/// IFD（エントリの配列）を，各エントリの値の領域を含めて解放する．先頭の要素の ex_value にある画像の画素の領域は解放しない．
+/**
+IFD（エントリの配列）を，各エントリの値の領域を含めて解放する．先頭の要素の ex_value にある画像の画素の領域は解放しない．
+
+@param  ifd  解放する IFD の配列
+*/
 void  free_TIFF_ifd(TIFF_ifd* ifd)
 {
     if (ifd==NULL) return;
@@ -498,7 +520,11 @@ void  free_TIFF_ifd(TIFF_ifd* ifd)
 }
 
 
-/// NULL で終わる IFD の配列 ptr_ifd を，画像のデータも含めて全て解放する．
+/**
+NULL で終わる IFD の配列 ptr_ifd を，画像のデータも含めて全て解放する．
+
+@param  ptr_ifd  解放する配列．NULL なら何もしない
+*/
 void  free_TIFF_ifd_dem(TIFF_ifd** ptr_ifd)
 {
     if (ptr_ifd==NULL) return;
@@ -524,6 +550,10 @@ char*  get_tiff_ascii_field(TIFF_ifd* ifd, int offset)
 
 ASCII 型のエントリの文字列の，offset 番目の文字へのポインタを返す．型が違う，値が無い，範囲外の場合は NULL．
 戻り値は ifd の内部を指すので，free() しないこと．
+
+@param  ifd     ASCII 型のエントリ
+@param  offset  文字の位置．0から数える．負の場合は 0 とみなす
+@return 文字列へのポインタ
 */
 char*  get_tiff_ascii_field(TIFF_ifd* ifd, int offset)
 {
@@ -613,7 +643,12 @@ double  get_tiff_double_field(TIFF_ifd* ifd, int offset)
 }
 
 
-/// TIFF のデータ型 type の 1要素の長さ（バイト）を返す．不明な型は 0．
+/**
+TIFF のデータ型 type の 1要素の長さ（バイト）を返す．不明な型は 0．
+
+@param  type  TIFF のデータの型 (1～12)
+@return 1つの値の長さ（バイト）．範囲外の場合は 0
+*/
 int  get_tiff_type_length(short type)
 {
     int  byte_num[] = {0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8};
@@ -623,7 +658,13 @@ int  get_tiff_type_length(short type)
 }
 
 
-/// IFD からタグ tag のエントリを探す．戻り値は ifd の内部を指すので，解放しないこと．見つからない場合は NULL．
+/**
+IFD からタグ tag のエントリを探す．戻り値は ifd の内部を指すので，解放しないこと．見つからない場合は NULL．
+
+@param  ifd  検索する IFD の配列の先頭，または 1つのエントリ
+@param  tag  検索するタグ番号．0 は不可
+@return 見つかったエントリ．ifd の内部を指す．見つからない場合は NULL
+*/
 TIFF_ifd*  find_tiff_ifd(TIFF_ifd* ifd, unsigned short tag)
 {
     if (ifd==NULL || tag==0) return NULL;

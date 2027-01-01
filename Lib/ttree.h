@@ -2,7 +2,7 @@
 #define  __JBXL_TINY_TREE_H_
 
 /** 
-@brief   Tiny Tree Graph 構造ライブラリヘッダ
+@brief   多分木 tTree の型の定義と，ノードの生成，挿入，削除，照合，検索を行う関数の宣言
 @file    ttree.h
 @version
 @author  Fumi.Iseki (C)

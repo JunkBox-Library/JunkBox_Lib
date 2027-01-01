@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    SIP の Via ヘッダの書き換えと追加，応答先の取得，Contact ヘッダの書き換えを確認する試験プログラム
+@file     sip_test2.c
+*/
+
 #include "sip_tool.h"
 
 

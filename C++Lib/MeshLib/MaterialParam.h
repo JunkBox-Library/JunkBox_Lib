@@ -2,7 +2,7 @@
 #define  __JBXL_MATERIAL_PARAM_H_
 
 /**
-@brief    マテリアルパラメータ ヘッダ
+@brief    テクスチャの名前，色，UV の変換，透明度と，マテリアルの光沢，発光，明るさなどを保持するクラスの定義
 @file     MaterialParam.h
 
  Materialパラメータ

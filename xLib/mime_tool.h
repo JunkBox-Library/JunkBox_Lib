@@ -2,7 +2,7 @@
 #define  __JBXL_MIME_TOOL_H_
 
 /**
-@brief   MIMEツール ヘッダ
+@brief   MIME の境界とファイル名の取得，ヘッダ文字列の符号化・復号を行う関数の宣言
 @file    mime_tool.h
 @author  Fumi.Iseki (C)
 @date    2005/12/25

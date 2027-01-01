@@ -1,8 +1,10 @@
 ﻿/**
-@brief   汎用ツールプログラム
+@brief   文字列処理，数値と文字列の変換，バイト順の変換，ファイル・ディレクトリ操作，符号化，乱数，時刻などの汎用関数
 @file
 @author  Fumi.Iseki (C)
 @date    2005/10/10
+
+Base64，Quoted-Printable，URL エンコードの変換，漢字コードの変換，UUID の変換，リングバッファ，シグナル処理なども含む．
 */
 
 #ifdef CPLUSPLUS
@@ -448,6 +450,13 @@ char*  get_localtime_ts(char c1, char c2, char c3, char c4)
 // 要 free
 // char* ltime = get_local_timestamp(time(0), "%Y/%m/%dT%H:%M:%SZ")
 //
+/**
+時刻を，地方時の文字列に変換する．
+
+@param  date    変換する時刻
+@param  format  strftime() の書式
+@return 文字列（最大 62文字）．要 free()．format が NULL，変換できない，またはメモリ不足の場合は NULL
+*/
 char*  get_local_timestamp(time_t date, const char* format)
 {
     if (format==NULL) return NULL;
@@ -462,6 +471,13 @@ char*  get_local_timestamp(time_t date, const char* format)
 
 
 // 要 free
+/**
+時刻を，協定世界時 (UTC) の文字列に変換する．
+
+@param  date    変換する時刻
+@param  format  strftime() の書式
+@return 文字列（最大 62文字）．要 free()．format が NULL，変換できない，またはメモリ不足の場合は NULL
+*/
 char*  get_gmt_timestamp(time_t date, const char* format)
 {
     if (format==NULL) return NULL;
@@ -677,6 +693,9 @@ int  strnrvscmp(const char* s1, const char* s2, int n)
 
 文字列 s1と s2を後ろから n文字比較する．
 
+@param  s1  比較する文字列．NULL の場合は 1 を返す
+@param  s2  比較する文字列．NULL の場合は 1 を返す
+@param  n   比較する文字数．どちらかの文字列が n より短い場合は一致しない
 @retval 0  一致する
 @retval 1  一致しない
 
@@ -706,6 +725,10 @@ int  strncaservscmp(const char* s1, const char* s2, int n)
 
 文字列 s1と s2を後ろから n文字比較する．
 
+大文字小文字は区別しない．
+@param  s1  比較する文字列．NULL の場合は 1 を返す
+@param  s2  比較する文字列．NULL の場合は 1 を返す
+@param  n   比較する文字数．どちらかの文字列が n より短い場合は一致しない
 @retval 0  一致する
 @retval 1  一致しない
 
@@ -2670,6 +2693,17 @@ long unsigned int  write_file(const char* fname, unsigned char* buf, long unsign
 }
 
 
+/**
+途中のディレクトリも含めて，ディレクトリを作成する（mkdir -p 相当）．
+
+@param  path  作成するディレクトリのパス．区切り文字は '/'
+@param  mode  作成するディレクトリのパーミッション
+@retval JBXL_NORMAL            成功（既に存在する場合を含む）
+@retval JBXL_ARGS_ERROR        path が NULL または空
+@retval JBXL_MALLOC_ERROR      メモリ不足
+@retval JBXL_FILE_EXIST_ERROR  途中にディレクトリでないファイルがある
+@retval JBXL_DIR_MAKE_ERROR    作成できない
+*/
 int  mkdirp(const char* path, mode_t mode)
 {
     if (path==NULL || path[0]=='\0') return JBXL_ARGS_ERROR;
@@ -2768,10 +2802,12 @@ unsigned char*  read_file_limit(const char* fname, size_t max, size_t* size, int
 
 ファイルの大きさは実際に読み込んだバイト数で判定する（stat の大きさは領域の初期値にだけ使う）．
 読み込む前に，開いたファイル（同じハンドル）が通常のファイルであることを確認する（FIFO やデバイスを開いても待たない）．
-- POSIX: O_NONBLOCK で開き，fstat() で通常のファイルであることを確認してから，O_NONBLOCK を外して読む．
-- Windows: CreateFileA() で開き，GetFileType() が FILE_TYPE_DISK で，ディレクトリでないことを同じハンドルで確認してから
+<ul>
+<li>POSIX: O_NONBLOCK で開き，fstat() で通常のファイルであることを確認してから，O_NONBLOCK を外して読む．</li>
+<li>Windows: CreateFileA() で開き，GetFileType() が FILE_TYPE_DISK で，ディレクトリでないことを同じハンドルで確認してから
   ReadFile() で読む（名前付きパイプ，コンソール，NUL 等のデバイスは読まない）．
-シンボリックリンク（Windows ではシンボリックリンク，ジャンクション）はリンク先を読む．
+シンボリックリンク（Windows ではシンボリックリンク，ジャンクション）はリンク先を読む．</li>
+</ul>
 
 @param  fname  ファイル名．
 @param  max    読み込む最大バイト数（SIZE_MAX-2 より大きい値は SIZE_MAX-2 とする）．
@@ -2965,6 +3001,7 @@ int  is_nonempty_regular_file(const char* path)
 通常のファイルでない（FIFO，デバイス，名前付きパイプ等）場合は開いても待たずに FALSE を返す（開いたハンドルで種別を
 確認する．read_file_limit() と同じ）．
 
+@param  path  調べるファイルのパス
 @retval TRUE   通常のファイルで，先頭の 1バイトを読めた．
 @retval FALSE  存在しない，通常のファイルでない，空，読めない．
 */
@@ -3001,6 +3038,7 @@ int  remove_file_if_exist(const char* path)
 
 ファイルを削除する（unlink()）．存在しない場合も成功とする．
 
+@param  path  削除するファイルのパス．NULL と空文字列は FALSE
 @retval TRUE   削除した，または存在しない（ENOENT）．
 @retval FALSE  削除できない（権限が無い，ディレクトリ，Windows の共有違反等）．errno は unlink() の値のまま．
 */
@@ -3300,10 +3338,12 @@ unsigned char*  decode_base64_strict(const unsigned char* str, int len, int* sz)
 
 厳密な Base64 のデコード．decode_base64() と違い，パディングを省略できない．
 
-- 空白（' '，'\\t'，'\\r'，'\\n'）は無視する．それ以外の Base64 の文字集合以外の文字（'\\0' を含む）はエラー．
-- 空白を除いた文字数は 4の倍数．'=' は最後の 4文字の 3, 4文字目だけに置ける（"xx==" と "xxx="）．'=' の後に文字は置けない．
-- 未使用のビット（"xx==" の 2文字目の下位 4bit 等）は検査しない（0 でなくても受け付ける）．
-- 空白だけ（または空）の入力は 0バイトのデータとして成功する．
+<ul>
+<li>空白（' '，'\\t'，'\\r'，'\\n'）は無視する．それ以外の Base64 の文字集合以外の文字（'\\0' を含む）はエラー．</li>
+<li>空白を除いた文字数は 4の倍数．'=' は最後の 4文字の 3, 4文字目だけに置ける（"xx==" と "xxx="）．'=' の後に文字は置けない．</li>
+<li>未使用のビット（"xx==" の 2文字目の下位 4bit 等）は検査しない（0 でなくても受け付ける）．</li>
+<li>空白だけ（または空）の入力は 0バイトのデータとして成功する．</li>
+</ul>
 
 @param  str  Base64 の文字列．
 @param  len  str の長さ．負数の場合は strlen(str)．
@@ -3434,6 +3474,11 @@ unsigned char*  encode_base64(unsigned char* buf, int sz)
 unsigned char*  decode_base64_filename(unsigned char* buf, int* sz, unsigned char cc)
 
 bufを Base64で decodeしてバイナリデータを取り出す．ただし cc は '/' として扱う．
+
+@param      buf  Base64 の文字列．buf の中の cc は '/' に書き換えられる
+@param[out] sz   復元したデータの長さ（バイト）
+@param      cc   '/' の代わりに使われている文字．0x00 を指定すると '-' とみなす
+@return 復元したデータ．要 free()．失敗した場合は NULL
 */
 unsigned char*  decode_base64_filename(unsigned char* buf, int* sz, unsigned char cc)
 {
@@ -3454,6 +3499,11 @@ unsigned char*  decode_base64_filename(unsigned char* buf, int* sz, unsigned cha
 unsigned char*  encode_base64_filename(unsigned char* buf, int sz, unsiged char cc)
 
 バイナリデータ bufを Base64で encodeしてファイル名を作る．ただし '/' は cc として扱う．
+
+@param  buf  変換するデータ
+@param  sz   データの長さ（バイト）
+@param  cc   '/' の代わりに使う文字．0x00 を指定すると '-' を使う
+@return ファイル名に使える Base64 の文字列．要 free()．失敗した場合は NULL
 */
 unsigned char*  encode_base64_filename(unsigned char* buf, int sz, unsigned char cc)
 {
@@ -3762,6 +3812,7 @@ ringBuffer*  new_ringBuffer(int sz)
 リングバッファ型変数を生成する．@n
 返されたデータは del_ringBuffer() する必要がある．
 
+@param  sz  バッファの大きさ（バイト）．0以下の場合はバッファ部を確保しない
 @return 空のリングバッファ変数．要 free
 @see ringBuffer, del_ringBuffer()
 */
@@ -4517,6 +4568,10 @@ static float  _strtof_c_impl(const char* str, char** endptr, int* fail)
 float  strtof_c(const char* str, char** endptr)
 
 strtof() と同じだが，小数点は常に '.' として解釈する（strtod_c() を参照．変換できない場合も同じ）．
+
+@param      str     変換する文字列
+@param[out] endptr  変換しなかった最初の文字の位置の格納先．NULL も可
+@return 変換した値
 */
 float  strtof_c(const char* str, char** endptr)
 {
@@ -4533,6 +4588,9 @@ atof() と同じだが，小数点は常に '.' として解釈する（strtod_c
 ロケールの用意の失敗の場合）は，正常な値と区別できるように NaN を返す（errno は strtod_c() のとおり）．@n
 NaN は失敗を正常な値と区別するためのもので，失敗の判定には使わないこと．変換の失敗（数値でない，有限でない，ロケールを
 用意できない）を判定する必要がある場合は str_to_double_finite()，str_to_float_finite() を使う．
+
+@param  str  変換する文字列
+@return 変換した値．数値でない場合は 0.0，ロケールに依存しない変換ができない場合は NaN
 */
 double  atof_c(const char* str)
 {
@@ -4846,6 +4904,10 @@ void  close_logfile(void)
 void  print_logfile(const char* fmt, ...)
 
 デフォルトのログファイルにデータを書き込む
+
+ログファイルが開かれていない場合は JBXL_LOG_FILE を追記で開き，書き込んだ後に閉じる．最後に改行を付ける．開けない場合は何もしない．
+@param  fmt  printf() と同じ書式
+@param  ...  書式に対応する値
 */
 void  print_logfile(const char* fmt, ...)
 {
@@ -4909,6 +4971,10 @@ void  close_errfile(void)
 void  print_errfile(const char* fmt, ...)
 
 デフォルトのエラーファイルにデータを書き込む
+
+エラーファイルが開かれていない場合は JBXL_ERR_FILE を追記で開き，書き込んだ後に閉じる．最後に改行を付ける．開けない場合は何もしない．
+@param  fmt  printf() と同じ書式
+@param  ...  書式に対応する値
 */
 void  print_errfile(const char* fmt, ...)
 {
@@ -4960,7 +5026,7 @@ void  print_message(const char* fmt, ...)
 
 
 /**
-void  fprint_message(FILE *fp, const char* fmt, ...)
+void  fprint_message(FILE* fp, const char* fmt, ...)
 
 バッファリング無しのメッセージ出力
 

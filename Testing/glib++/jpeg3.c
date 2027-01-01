@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    JPEG 画像の背景を除去して物体の領域を切り出し，四隅を結ぶ線を描く試験プログラム（縮小した画像で頂点を検出する版）
+@file     jpeg3.c
+*/
+
 
 #define  WORK_COLOR  10000
 #define  EDGE_SIZE   30

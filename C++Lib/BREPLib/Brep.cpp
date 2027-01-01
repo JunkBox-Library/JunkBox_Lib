@@ -1,7 +1,11 @@
 ﻿/**
-@brief    BREP ライブリラリ
+@brief    BREP (境界表現) の各要素の生成・接続・破棄と，法線・許容誤差の計算，頂点の Octree 管理
 @file     Brep.cpp
 @version  1.2.0
+
+Solid，Shell，Facet，Contour，Wing，Edge，Vertex の接続と切離し，面の方程式と法線の計算を行う．
+頂点は Octree に登録し，許容誤差の範囲で同一とみなせる頂点を 1つにまとめることができる．
+データ構造の定義は Brep.h，三角形の Contour に限定した処理は TriBrep.cpp にある．
 
 @sa "AN INTRODUCTION TO SOLID MODELING", M.MANTYLA, COMPUTER SCIENCE PRESS (1988), ISBN 0-88175-108-1
 @sa BREPLIBRARY http://breplibrary.sourceforge.net/
@@ -105,6 +109,8 @@ void  BREP_SOLID::CloseData()
 void  BREP_SOLID::ConnectShell(BREP_SHELL* shell)
 
 Solidに指定したShellを結合する．
+
+@param  shell  結合する Shell．NULL なら何もしない
 */
 void  BREP_SOLID::ConnectShell(BREP_SHELL* shell)
 {
@@ -119,6 +125,8 @@ void  BREP_SOLID::ConnectShell(BREP_SHELL* shell)
 void  BREP_SOLID::DisconnectShell(BREP_SHELL* shell)
 
 Solidから指定したShellを削除する．
+
+@param  shell  取り除く Shell．Shell 自体は解放しない．NULL なら何もしない
 */
 void  BREP_SOLID::DisconnectShell(BREP_SHELL* shell)
 {
@@ -184,6 +192,11 @@ void  BREP_SHELL::CloseData()
 
 
 //
+/**
+Facet をこの Shell に結合する．
+
+@param  facet  結合する Facet．NULL なら何もしない
+*/
 void BREP_SHELL::ConnectFacet(BREP_FACET* facet)
 {
     if (facet!=NULL) {
@@ -194,6 +207,11 @@ void BREP_SHELL::ConnectFacet(BREP_FACET* facet)
 
 
 //
+/**
+Facet をこの Shell から取り除く．Facet 自体は解放しない．
+
+@param  facet  取り除く Facet．NULL なら何もしない
+*/
 void BREP_SHELL::DisconnectFacet(BREP_FACET* facet)
 {
     if (facet!=NULL) {
@@ -249,6 +267,11 @@ void  BREP_FACET::CloseData()
 
 
 //
+/**
+Contour をこの Facet に結合する．
+
+@param  contour  結合する Contour．NULL なら何もしない
+*/
 void BREP_FACET::ConnectContour(BREP_CONTOUR* contour)
 {
     if (contour!=NULL) {
@@ -258,6 +281,11 @@ void BREP_FACET::ConnectContour(BREP_CONTOUR* contour)
 }
 
 
+/**
+Contour をこの Facet から取り除く．Contour 自体は解放しない．
+
+@param  contour  取り除く Contour．NULL なら何もしない
+*/
 void BREP_FACET::DisconnectContour(BREP_CONTOUR* contour)
 {
     if (contour!=NULL) {
@@ -341,6 +369,8 @@ void  BREP_CONTOUR::CloseData()
 void BREP_CONTOUR::ConnectWing(BREP_WING* new_wing)
 
 新しい Wingを Contourのリストに追加する．
+
+@param  new_wing  追加する Wing．NULL なら何もしない
 */
 void BREP_CONTOUR::ConnectWing(BREP_WING* new_wing)
 {
@@ -361,6 +391,11 @@ void BREP_CONTOUR::ConnectWing(BREP_WING* new_wing)
 
 
 //
+/**
+Wing をこの Contour のリングから取り除く．Wing 自体は解放しない．
+
+@param  dis_wing  取り除く Wing．NULL は不可
+*/
 void  BREP_CONTOUR::DisconnectWing(BREP_WING* dis_wing)
 {
     if (wing==dis_wing) {
@@ -385,6 +420,10 @@ BREP_WING*  BREP_CONTOUR::CreateWing(BREP_VERTEX* vertex1, BREP_VERTEX* vertex2)
 
 vertex1をスタートVertexとした，Contour,Vertexに関連付けられらたWingを作る（必要なら新しいEdgeも）．@n
 作成時，指定するVertexは順序付けられていなければエラーとなる．
+
+@param  vertex1  始点の頂点
+@param  vertex2  終点の頂点
+@return 作成した Wing．失敗した場合は NULL
 */
 BREP_WING*  BREP_CONTOUR::CreateWing(BREP_VERTEX* vertex1, BREP_VERTEX* vertex2)
 {
@@ -689,6 +728,9 @@ OctreeNode* OctreeNode::AddWithUnique(BREP_VERTEX* new_vertex)
 
 Octreeに Vertex new_vertexそのものを登録する．登録した OctreeNodeを返す．
 既に同じ位置のVertexが登録済みの場合は，その OctreeNodeを返す．@n
+
+@param  new_vertex  登録する頂点
+@return 登録したノード，または同じ位置の頂点が登録済みのノード
 */
 OctreeNode* OctreeNode::AddWithUnique(BREP_VERTEX* new_vertex) 
 {
@@ -727,6 +769,9 @@ OctreeNode* OctreeNode::AddWithDuplicates(BREP_VERTEX* new_vertex)
 
 Octreeに Vertex new_vertex そのものを登録する．重複登録を許す．@n
 登録した OctreeNodeを返す．
+
+@param  new_vertex  登録する頂点
+@return 登録したノード
 */
 OctreeNode* OctreeNode::AddWithDuplicates(BREP_VERTEX* new_vertex) 
 {
@@ -763,6 +808,9 @@ OctreeNode* OctreeNode::AddWithDuplicates(BREP_VERTEX* new_vertex)
 OctreeNode* OctreeNode::FindSubtree(BREP_VERTEX* element)
 
 Vertex element と同じ位置にある Vertexを含むノードを返す．
+
+@param  element  検索する位置の頂点
+@return 見つかったノード．見つからない場合は NULL
 */
 OctreeNode* OctreeNode::FindSubtree(BREP_VERTEX* element)
 {
@@ -800,6 +848,8 @@ void jbxl::ConnectWingToVertex(BREP_WING* wing)
 WingのスタートVertexのリングに，この Wingを登録する．@n
 Wingが実在する（使用されている）ためには，このリングに登録されてることと，Contourから（へ）
 リンクされることである．
+
+@param  wing  登録する Wing．NULL なら何もしない
 */
 DllExport  void jbxl::ConnectWingToVertex(BREP_WING* wing)
 {
@@ -815,6 +865,10 @@ BREP_WING* jbxl::CreateWingWithoutContour(BREP_VERTEX* vertex1, BREP_VERTEX* ver
 vertex1をスタートVertexとしたWingを（必要ならEdgeも）作成して返す．
 
 Wingが作成された時点では，WingはContourには関連付けられていない． 
+
+@param  vertex1  始点の頂点
+@param  vertex2  終点の頂点
+@return 作成した Wing．失敗した場合は NULL
 */
 DllExport BREP_WING* jbxl::CreateWingWithoutContour(BREP_VERTEX* vertex1, BREP_VERTEX* vertex2)
 {
@@ -865,6 +919,8 @@ DllExport BREP_WING* jbxl::CreateWingWithoutContour(BREP_VERTEX* vertex1, BREP_V
 void jbxl::DestroyWing(BREP_WING* wing)
 
 Wing を頂点と Contour から切り離す．反対側の Wing も使われていなければ，Edge を削除する．
+
+@param  wing  切り離す Wing．Contour に結び付けられていること．NULL は不可
 */
 DllExport void jbxl::DestroyWing(BREP_WING* wing)
 {
@@ -889,6 +945,10 @@ vertex1と vertex2が既にエッジで結ばれているかどうかをチェ�
 @code
     vertex1--Wing1--Edge--Wing2--vertex2  
 @endcode
+
+@param  vertex1  始点の頂点
+@param  vertex2  終点の頂点
+@return 見つけた Edge．結ばれていない場合は NULL
 */
 DllExport BREP_EDGE* jbxl::FindEdge(BREP_VERTEX* vertex1, BREP_VERTEX* vertex2)
 {
@@ -913,6 +973,11 @@ DllExport BREP_EDGE* jbxl::FindEdge(BREP_VERTEX* vertex1, BREP_VERTEX* vertex2)
 
 /**
 要free
+
+Octree に登録されている頂点の一覧を作る．
+@param      octree    Octree の根のノード
+@param[out] vertexno  頂点の数の格納先
+@return 頂点へのポインタの配列．頂点自体は Octree のものを指す．頂点が無い場合とメモリ不足の場合は NULL
 */
 DllExport  BREP_VERTEX** jbxl::GetOctreeVertices(OctreeNode* octree, long int* vertexno)
 {
@@ -933,6 +998,14 @@ DllExport  BREP_VERTEX** jbxl::GetOctreeVertices(OctreeNode* octree, long int* v
 }
 
 
+/**
+Octree の頂点を，頂点の index の位置に格納する．
+
+@param      p        Octree のノード．NULL は不可
+@param[out] vtx      格納先の配列．NULL の場合は数えるだけ
+@param      counter  これまでに数えた頂点の数
+@return p 以下の頂点の数を counter に加えた値
+*/
 long int jbxl::OctreeGetter(OctreeNode* p, BREP_VERTEX** vtx, long int counter)
 {
     if (p->vertex!=NULL) {
@@ -991,6 +1064,10 @@ DllExport BREP_VERTEX*  jbxl::AddVertex2Octree(BREP_VERTEX* vert, OctreeNode* oc
 BREP_EDGE* jbxl::CreateEdge(BREP_VERTEX* v1, BREP_VERTEX* v2)
 
 頂点 v1 と v2 を結ぶ Edge を作る．v1 と v2 が同じ頂点の場合は NULL を返す．
+
+@param  v1  端の頂点
+@param  v2  端の頂点
+@return 作成した Edge
 */
 DllExport BREP_EDGE* jbxl::CreateEdge(BREP_VERTEX* v1, BREP_VERTEX* v2)
 {
@@ -1008,6 +1085,8 @@ int jbxl::CompareVertex(BREP_VERTEX* v1, BREP_VERTEX* v2)
 
 v2 に対する v1 の位置を検査する．
 
+@param  v1  調べる頂点
+@param  v2  基準の頂点
 @retval 0〜7 Vertex の位置
 @retval 8    同じVertex
 */
@@ -1031,6 +1110,9 @@ DllExport int jbxl::CompareVertex(BREP_VERTEX* v1, BREP_VERTEX* v2)
 BREP_WING* jbxl::GetWingOtherSide(BREP_WING* wing)
 
 Edgeに関連付けられたもう一方の Wing を返す．
+
+@param  wing  Wing．Edge に結び付けられていること．NULL は不可
+@return 反対側の Wing
 */
 DllExport BREP_WING* jbxl::GetWingOtherSide(BREP_WING* wing)
 { 
@@ -1040,6 +1122,12 @@ DllExport BREP_WING* jbxl::GetWingOtherSide(BREP_WING* wing)
 }
 
 
+/**
+頂点の座標を，誤差情報付きのベクトルに変換する．
+
+@param  v  頂点．NULL は不可
+@return 変換したベクトル．t は頂点の tolerance
+*/
 DllExport TVector<double>  jbxl::Vertex2TVector(BREP_VERTEX* v)
 {
     TVector<double>  tv;

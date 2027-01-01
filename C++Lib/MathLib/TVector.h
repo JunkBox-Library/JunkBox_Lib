@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_T_VECTOR_H_
 
 /**
-@brief    トレランス付き（信頼精度付き）ベクトル ライブラリ ヘッダ
+@brief    許容誤差 (トレランス) を持つ 3次元ベクトルのテンプレートクラス TVector と，誤差を考慮した比較・演算
 @file     TVector.h
 @author   Fumi.Iseki (C)
 */
@@ -22,17 +22,19 @@ namespace jbxl {
 
 
 /**
-`template<typename T=double> class TVector`
+<code>template&lt;typename T=double&gt; class TVector</code>
 
 トレランス付き 3次元ベクトルの定義．@n
 トレランス t は，ベクトルのユークリッドノルムで測った（座標の）最大絶対誤差と解する（operator == と同じ解釈．有限で非負の値を前提とする）．@n
 ただし，加減算と外積では |成分|<t の成分を 0 にする（成分スナップ）．スナップで動かした距離はトレランスに加える．@n
 トレランスの伝播は幾何的な誤差の上界であり，浮動小数点の丸め誤差は含まない．
-- 加減算：ta + tb（＋成分スナップの移動量）．
-- 内積・外積：||a||*tb + ||b||*ta + ta*tb（二次項を含む．ノルムは座標から計算する．TVectorMultiTolerance()）．
-- 比例係数（ProportionVector()）：(v1.t + |c|*v2.t)/(||v2|| - v2.t)（非線形の保守的な上界．真値が同じ係数で比例すると仮定したもの）．
-- スカラーとの除算，scalar / TVector，normalize() の契約は各関数の説明を参照．
-中間の積・商は，必要な場合は仮数と指数に分けて計算し，表現できる正の上界を 0 や Inf にしない．
+<ul>
+<li>加減算：ta + tb（＋成分スナップの移動量）．</li>
+<li>内積・外積：||a||*tb + ||b||*ta + ta*tb（二次項を含む．ノルムは座標から計算する．TVectorMultiTolerance()）．</li>
+<li>比例係数（ProportionVector()）：(v1.t + |c|*v2.t)/(||v2|| - v2.t)（非線形の保守的な上界．真値が同じ係数で比例すると仮定したもの）．</li>
+<li>スカラーとの除算，scalar / TVector，normalize() の契約は各関数の説明を参照．
+中間の積・商は，必要な場合は仮数と指数に分けて計算し，表現できる正の上界を 0 や Inf にしない．</li>
+</ul>
  */
 template<typename T=double> class DllExport TVector : public Vector<T>
 {
@@ -91,16 +93,18 @@ inline double _TVectorScaledSum(const double* m, const int* k, int n)
 
 
 /**
-`template <typename T> TVector<T> TVector<T>::normalize(void)`
+<code>template &lt;typename T&gt; TVector&lt;T&gt; TVector&lt;T&gt;::normalize(void)</code>
 
 単位ベクトルにし，トレランスを更新する（浮動小数点型だけ）．@n
 n=||v||, r=t/n とすると，誤差球内の真値を正規化した方向との距離（弦の長さ）は sqrt(2-2*sqrt(1-r^2)) 以下．
 r が小さい場合の打消しを避けるため，同じ値の sqrt(2)*r/sqrt(1+sqrt((1-r)*(1+r))) で計算する．
-- 座標又は t が非有限，t が負：座標と t を NaN，n=0 にする（無効）．
-- n<=t，又は n<Zero_Eps（零ベクトルを含む）：方向を保証できないので，零ベクトル，t=+Inf，n=0 にする（失敗）．
-- それ以外：単位ベクトル，n=1．c と d は変えない．@n
+<ul>
+<li>座標又は t が非有限，t が負：座標と t を NaN，n=0 にする（無効）．</li>
+<li>n<=t，又は n<Zero_Eps（零ベクトルを含む）：方向を保証できないので，零ベクトル，t=+Inf，n=0 にする（失敗）．</li>
+<li>それ以外：単位ベクトル，n=1．c と d は変えない．@n
 ノルム，r，誤差は仮数と指数に分けて計算する（ノルムが double の範囲を超える場合や，r が double で表せないほど小さい場合も
-誤差を 0 にしない．正の上界が T で 0 になる場合は T の最小の正の値）．
+誤差を 0 にしない．正の上界が T で 0 になる場合は T の最小の正の値）．</li>
+</ul>
 */
 template <typename T> TVector<T> TVector<T>::normalize(void)
 {
@@ -146,7 +150,7 @@ template <typename T> TVector<T> TVector<T>::normalize(void)
 
 
 /**
-`template <typename T> void TVector<T>::set(T X, T Y, T Z, T W, double N)` 
+<code>template &lt;typename T&gt; void TVector&lt;T&gt;::set(T X, T Y, T Z, T W, double N)</code>
 
 3次元ベクトルに値をセット．ノルムの計算有り（N<=0.0 の場合．Vector<T>::set() で VectorNorm3() により double で計算する）
 */
@@ -158,7 +162,7 @@ template <typename T> void TVector<T>::set(T X, T Y, T Z, T W, double N, double 
 
 
 /**
-`template <typename W> inline bool _TVectorWithin(W dx, W dy, W dz, W tol)`
+<code>template &lt;typename W&gt; inline bool _TVectorWithin(W dx, W dy, W dz, W tol)</code>
 
 ベクトル (dx, dy, dz) のユークリッドノルムが tol 以下かどうか．全ての値は有限で，tol は非負であること．@n
 2のべき乗でスケーリングしてから二乗を比較する（二乗のオーバーフロー／アンダーフローを避ける）．
@@ -180,7 +184,7 @@ template <typename W> inline bool _TVectorWithin(W dx, W dy, W dz, W tol)
 
 
 /**
-`template <typename T> double  ProportionVector(TVector<T> v1, TVector<T> v2, T& t)`
+<code>template &lt;typename T&gt; double  ProportionVector(TVector&lt;T&gt; v1, TVector&lt;T&gt; v2, T&amp; t)</code>
 
 ベクトルv1, v2が一直線上にあるかどうかをチェックする．@n
 v1 = c*v2 の cを返す. tには cの誤差が入る．
@@ -365,7 +369,7 @@ template<typename T, typename R> inline TVector<T> operator - (const TVector<T> 
 
 
 /**
-`template<typename T, typename R> struct TVectorExactConversion`
+<code>template&lt;typename T, typename R&gt; struct TVectorExactConversion</code>
 
 R の値（座標とトレランス）を T に正確に変換できる（狭窄変換にならない）か．@n
 整数→整数：R の値の範囲が T に含まれる（符号付き→符号なしは不可）．整数→浮動小数点：R の桁数が T の仮数の桁数以下．
@@ -482,7 +486,7 @@ template<typename T, typename R> inline TVector<T> _TVectorDivScalar(const TVect
 }
 
 /**
-`template<typename T, typename R> inline TVector<T> operator / (const TVector<T> a, const R d)`
+<code>template&lt;typename T, typename R&gt; inline TVector&lt;T&gt; operator / (const TVector&lt;T&gt; a, const R d)</code>
 
 スカラーによる除算（エラーの契約を scalar / TVector と揃える）．@n
 浮動小数点型：d が非有限，0，T の範囲外，又は a.t が負・非有限の場合はトレランスを NaN にする（成分は IEEE の除算のまま．d が範囲外なら NaN）．
@@ -510,7 +514,7 @@ template<typename T, typename R> inline bool _TVectorFloatInRange(R, const std::
 
 
 /**
-`template<typename T> inline T _TVectorErrorToT(double e)`
+<code>template&lt;typename T&gt; inline T _TVectorErrorToT(double e)</code>
 
 double で求めた誤差上界 e を浮動小数点型 T に変換する．@n
 NaN と +Inf はそのまま．T の最大値を超える場合は +Inf．正の値が T で 0 になる場合は T の最小の正の値（非正規化数）にする（0 は上界ではないため）．
@@ -526,7 +530,7 @@ template<typename T> inline T _TVectorErrorToT(double e)
 
 
 /**
-`template<typename T, typename R> inline TVector<T> operator / (const R d, const TVector<T> a)`
+<code>template&lt;typename T, typename R&gt; inline TVector&lt;T&gt; operator / (const R d, const TVector&lt;T&gt; a)</code>
 
 成分ごとの逆数演算 (d/a.x, d/a.y, d/a.z)．浮動小数点型の T だけで使用できる．@n
 a の誤差（ユークリッドノルム）が a.t 以下なら各成分の誤差も a.t 以下なので，|a_i|>a.t のとき
@@ -535,12 +539,14 @@ a の誤差（ユークリッドノルム）が a.t 以下なら各成分の誤�
 中間値がオーバーフロー／アンダーフローしても，上界が表現できれば求まる．
 
 結果のトレランスの意味（判定はこの順）．
-- NaN（無効）：a の座標，a.t 又は d が非有限，a.t が負，又は d が T の範囲外．
-- +Inf（誤差が有界でない）：いずれかの成分で |a_i|<=a.t（a_i=0 を含む）．真値の a_i が 0 になり得る．
-- NaN（無効）：公称値 d/a_i が T で表せない（オーバーフローして ±Inf になる）．
-- 0：a.t=0 又は d=0．
-- +Inf（T で表せない）：上界が T の最大値を超える．
-- それ以外は上界．上界が T で 0 になる場合は T の最小の正の値にする．
+<ul>
+<li>NaN（無効）：a の座標，a.t 又は d が非有限，a.t が負，又は d が T の範囲外．</li>
+<li>+Inf（誤差が有界でない）：いずれかの成分で |a_i|<=a.t（a_i=0 を含む）．真値の a_i が 0 になり得る．</li>
+<li>NaN（無効）：公称値 d/a_i が T で表せない（オーバーフローして ±Inf になる）．</li>
+<li>0：a.t=0 又は d=0．</li>
+<li>+Inf（T で表せない）：上界が T の最大値を超える．</li>
+<li>それ以外は上界．上界が T で 0 になる場合は T の最小の正の値にする．</li>
+</ul>
 
 成分の値は IEEE の除算のまま（微小値や 0 には置き換えない）．
 */
@@ -654,7 +660,7 @@ template <typename T> inline bool _TVectorNear(const TVector<T>& v1, const TVect
 
 
 /**
-`template <typename T> inline bool operator == (const TVector<T> v1, const TVector<T> v2)`
+<code>template &lt;typename T&gt; inline bool operator == (const TVector&lt;T&gt; v1, const TVector&lt;T&gt; v2)</code>
 
 近接判定．v1 と v2 の距離（ユークリッド）がトレランスの和 v1.t + v2.t 以下（境界を含む）なら true．@n
 浮動小数点型：二乗のオーバーフロー／アンダーフローを避けるため，2のべき乗でスケーリングして比べる．
@@ -713,7 +719,7 @@ template<typename T> inline T _TVectorMultiToleranceT(const TVector<T>& a, const
 }
 
 /**
-`template<typename T> inline T _TVectorMultiToleranceT(const TVector<T>& a, const TVector<T>& b)`
+<code>template&lt;typename T&gt; inline T _TVectorMultiToleranceT(const TVector&lt;T&gt;&amp; a, const TVector&lt;T&gt;&amp; b)</code>
 
 内積（符号付きスカラー）と外積（ベクトルのユークリッドノルム）の誤差の上界 ||a||*tb + ||b||*ta + ta*tb．@n
 a, b の誤差のノルムがそれぞれ ta, tb 以下なら，どちらの誤差もこの値以下になる（幾何上の上界．浮動小数点の丸め誤差は含まない）．@n

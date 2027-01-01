@@ -1,4 +1,9 @@
 ﻿/**
+@brief    JPEG 2000 のファイルを readJPEG2KFile() で読み込み，結果の状態を表示する試験プログラム
+@file     jp2k.c
+*/
+
+/**
  JPEG 2000 のテスト用
 
 */

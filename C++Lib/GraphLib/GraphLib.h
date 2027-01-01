@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_GRAPHIC_LIBRARY_H_
 
 /**
-@brief    グラフィックライブラリ
+@brief    GraphLib の主なヘッダをまとめて取り込むヘッダ．GraphLib の変更履歴を含む
 @file     GraphLib.h
 @version  5.0
 @date     2008/08/11

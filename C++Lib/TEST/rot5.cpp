@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ベクトルを別のベクトルの向きに回転するクォータニオン (V2VQuaternion()) を確認する試験プログラム
+@file     rot5.cpp
+*/
+
 #include "common++.h"
 #include "Rotation.h"
 

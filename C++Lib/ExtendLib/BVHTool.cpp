@@ -1,7 +1,9 @@
 ﻿/**
-@brief    BVH用 ツール
+@brief    BVH 形式のモーションデータの読み書きと，ジョイントの位置・回転の取り出しを行うクラス CBVHTool の実装
 @file     BVHTool.cpp
 @author   Fumi.Iseki (C)
+
+ファイルの解析には C 言語の bvh_tool を使用する．チャンネルの順序に従ってオイラー角をクォータニオンに変換する．
 */
 
 #include  "BVHTool.h"
@@ -94,7 +96,11 @@ void  CBVHTool::clear_data(void)
 }
 
 
-/// bvh の内容をこのオブジェクトに移す．データは複製せずポインタを共有する．
+/**
+bvh の内容をこのオブジェクトに移す．データは複製せずポインタを共有する．
+
+@param  bvh  元のデータ．NULL なら何もしない
+*/
 void  CBVHTool::copy_bvh_data(BVHData* bvh)
 {
     if (bvh==NULL) return;
@@ -112,7 +118,11 @@ void  CBVHTool::copy_bvh_data(BVHData* bvh)
 }
 
 
-/// このオブジェクトの内容を BVHData にして返す．データは複製せずポインタを共有するので，戻り値のデータは解放しないこと．
+/**
+このオブジェクトの内容を BVHData にして返す．データは複製せずポインタを共有するので，戻り値のデータは解放しないこと．
+
+@return このオブジェクトとポインタを共有する BVHData
+*/
 BVHData  CBVHTool::setback_bvh_data(void)
 {
     BVHData bvh;
@@ -138,7 +148,13 @@ BVHData  CBVHTool::setback_bvh_data(void)
 /////////////////////////////////////////////////////////////////////////////////////////
 //
 
-/// BVH ファイルを読み込む．成功すれば TRUE．失敗した場合は FALSE で，理由は state に入る．
+/**
+BVH ファイルを読み込む．成功すれば TRUE．失敗した場合は FALSE で，理由は state に入る．
+
+@param  fname  ファイル名
+@retval TRUE   成功
+@retval FALSE  失敗
+*/
 BOOL  CBVHTool::readFile(char* fname)
 {
     state = BVH_ERR_INVLD_ARGS;
@@ -158,6 +174,13 @@ BOOL  CBVHTool::readFile(char* fname)
 }
 
     
+/**
+開いている BVH ファイルを読み込む．失敗した理由は state に入る．
+
+@param  fp  BVH ファイル．この関数では閉じない
+@retval TRUE   成功
+@retval FALSE  失敗
+*/
 BOOL  CBVHTool::readBVH(FILE* fp)
 {
     state = BVH_ERR_INVLD_ARGS;
@@ -182,6 +205,13 @@ BOOL  CBVHTool::readBVH(FILE* fp)
 }
 
 
+/**
+BVH ファイルに書き出す．失敗した理由は state に入る．
+
+@param  fname  ファイル名
+@retval TRUE   成功
+@retval FALSE  失敗
+*/
 BOOL  CBVHTool::writeFile(char* fname)
 {
     state = BVH_ERR_INVLD_ARGS;
@@ -267,6 +297,13 @@ BOOL  CBVHTool::writeMultiFile(char* fname, int sec, int space)
 }
 
 
+/**
+内容を BVH 形式で fp に書き出す．失敗した理由は state に入る．
+
+@param  fp  出力先．この関数では閉じない
+@retval TRUE   成功
+@retval FALSE  失敗
+*/
 BOOL  CBVHTool::printBVH(FILE* fp)
 {
     state = BVH_ERR_INVLD_ARGS;
@@ -422,6 +459,9 @@ bool  CBVHTool::hasMotionParams(void)
 
 getPosData(), getQuaternion() に必要なデータが揃っていて，各関節のチャンネルが
 チャンネル種別 (flex_joint) と 1フレーム分のモーションデータの範囲に収まっているか？
+
+@retval true   揃っている
+@retval false  揃っていない
 */
 bool  CBVHTool::hasMotionParams(void)
 {

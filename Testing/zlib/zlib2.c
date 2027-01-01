@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    gz_decode_fp() を使用して，gzip ファイル ZZ を output.txt に展開する試験プログラム
+@file     zlib2.c
+*/
+
 #include "gz_tool.h"
 
 

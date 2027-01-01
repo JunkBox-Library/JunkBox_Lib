@@ -1,9 +1,12 @@
 ﻿/**
-@brief   Tiny XML ライブラリ 
+@brief   XML の文字列・ファイルを解析して tXML のツリーに変換し，検索，編集，文字列への逆変換を行う簡易ライブラリ
 @file
 @version 1.1
 @author  Fumi.Iseki (C)
 @date    2027/01/01
+
+分割して届くデータを順に解析することもできる．XML-RPC の要求と応答を組み立てる関数も含む．
+ツリーは使用後に del_xml() で解放する．
 
 @par タイトル
 サブセット版 整形式XML 簡易パーサ
@@ -1321,6 +1324,8 @@ void  xml_attr_to_Buffer(tList* pp, Buffer* buf)
 tXML*  init_xml_doc()
 
 XML のドキュメントヘッダを作成する
+
+@return XML 宣言 (version 1.0, UTF-8) だけを持つツリー．要 del_xml()．メモリ不足の場合は NULL
 */
 tXML*  init_xml_doc()
 {
@@ -1542,6 +1547,8 @@ tXML*  add_xml_attr(tXML* xml, const char* attr)
 xml に属性ノード（attr）を追加する．@n
 新しい属性の解析がすべて成功してから既存の属性リストに追加する．失敗した場合，xml は変更されない．
 
+@param  xml   属性を追加するノード（タグのノード）
+@param  attr  追加する属性．name="value" の形式の文字列．空白で区切って複数を指定できる
 @return xml．引数が不正，属性の構文エラー，メモリの確保に失敗した場合は NULL
 */
 tXML*  add_xml_attr(tXML* xml, const char* attr)
@@ -1564,6 +1571,11 @@ tXML*  add_xml_attr(tXML* xml, const char* attr)
 tXML*  add_xml_attr_str(tXML* xml, const char* name, const char* value)
 
 xml に属性名 name, 文字列の属性値 value を持つノードを追加する．
+
+@param  xml    属性を追加するノード（タグのノード）
+@param  name   属性名
+@param  value  属性値
+@return xml．引数が不正な場合，属性の確保または解析に失敗した場合は NULL（xml は変更されない）
 */
 tXML*  add_xml_attr_str(tXML* xml, const char* name, const char* value)
 {
@@ -1582,6 +1594,11 @@ tXML*  add_xml_attr_str(tXML* xml, const char* name, const char* value)
 tXML*  add_xml_attr_int(tXML* xml, const char* name, int value)
 
 xml に属性名 name, 整数の属性値 value を持つノードを追加する．
+
+@param  xml    属性を追加するノード（タグのノード）
+@param  name   属性名
+@param  value  属性値
+@return xml．引数が不正な場合，属性の確保または解析に失敗した場合は NULL（xml は変更されない）
 */
 tXML*  add_xml_attr_int(tXML* xml, const char* name, int value)
 {
@@ -1600,6 +1617,11 @@ tXML*  add_xml_attr_int(tXML* xml, const char* name, int value)
 tXML*  add_xml_attr_float(tXML* xml, const char* name, float value)
 
 xml に属性名 name, float型実数の属性値 value を持つノードを追加する．
+
+@param  xml    属性を追加するノード（タグのノード）
+@param  name   属性名
+@param  value  属性値
+@return xml．引数が不正な場合，属性の確保または解析に失敗した場合は NULL（xml は変更されない）
 */
 tXML*  add_xml_attr_float(tXML* xml, const char* name, float value)
 {
@@ -1618,6 +1640,11 @@ tXML*  add_xml_attr_float(tXML* xml, const char* name, float value)
 tXML*  add_xml_attr_double(tXML* xml, const char* name, double value)
 
 xml に属性名 name, double型実数の属性値 value を持つノードを追加する．
+
+@param  xml    属性を追加するノード（タグのノード）
+@param  name   属性名
+@param  value  属性値
+@return xml．引数が不正な場合，属性の確保または解析に失敗した場合は NULL（xml は変更されない）
 */
 tXML*  add_xml_attr_double(tXML* xml, const char* name, double value)
 {
@@ -1677,6 +1704,10 @@ Buffer make_xml_attr_bystr(const char* name, const char* value)
 
 属性名 name, 文字列の属性値 value を持つ Buffer型変数を作成する．value が NULL の場合は空文字列の属性値（従来どおり）．
 メモリの確保に失敗した場合は空の Buffer (buf==NULL)．
+
+@param  name   属性名
+@param  value  属性値
+@return name="value" 形式の文字列．要 free_Buffer()
 */
 Buffer make_xml_attr_bystr(const char* name, const char* value)
 {
@@ -1688,6 +1719,10 @@ Buffer make_xml_attr_bystr(const char* name, const char* value)
 Buffer make_xml_attr_byint(const char* name, int value)
 
 属性名 name, 整数の属性値 value を持つ Buffer型変数を作成する．メモリの確保に失敗した場合は空の Buffer (buf==NULL)．
+
+@param  name   属性名
+@param  value  属性値
+@return name="value" 形式の文字列．要 free_Buffer()
 */
 Buffer make_xml_attr_byint(const char* name, int value)
 {
@@ -1703,6 +1738,10 @@ Buffer make_xml_attr_byint(const char* name, int value)
 Buffer make_xml_attr_byfloat(const char* name, float value)
 
 属性名 name, float型実数の属性値 value を持つ Buffer型変数を作成する．メモリの確保に失敗した場合は空の Buffer (buf==NULL)．
+
+@param  name   属性名
+@param  value  属性値
+@return name="value" 形式の文字列．要 free_Buffer()
 */
 Buffer make_xml_attr_byfloat(const char* name, float value)
 {
@@ -1718,6 +1757,10 @@ Buffer make_xml_attr_byfloat(const char* name, float value)
 Buffer make_xml_attr_bydouble(const char* name, double value)
 
 属性名 name, double型実数の属性値 value を持つ Buffer型変数を作成する．メモリの確保に失敗した場合は空の Buffer (buf==NULL)．
+
+@param  name   属性名
+@param  value  属性値
+@return name="value" 形式の文字列．要 free_Buffer()
 */
 Buffer make_xml_attr_bydouble(const char* name, double value)
 {
@@ -1733,6 +1776,9 @@ Buffer make_xml_attr_bydouble(const char* name, double value)
 char* xml_get_node_content(tXML* node)
 
 コンテントへのポインタを返す．free() してはいけない．
+
+@param  node  タグのノード．NULL なら NULL を返す
+@return コンテントの文字列．ツリーの内部を指す．最初の子ノードがコンテントでない場合は NULL
 */
 char* xml_get_node_content(tXML* node)
 {
@@ -1749,6 +1795,10 @@ char* xml_get_node_content(tXML* node)
 char* xml_get_node_attr(tXML* node, const char* attr)
 
 属性値を持つノードのポインタから，指定された属性値へのポインタを返す．free() してはいけない．
+
+@param  node  タグのノード．NULL なら NULL を返す
+@param  attr  属性名
+@return 属性値の文字列．ツリーの内部を指す．属性が無い場合は NULL
 */
 char* xml_get_node_attr(tXML* node, const char* attr)
 {
@@ -1863,6 +1913,9 @@ void   print_xml(FILE* fp, tXML* pp, int mode)
 void   print_xml_node(FILE* fp, tXML* pp)
 
 XMLのノード情報を表示する．デバッグ用．@n
+
+@param  fp  出力先．NULL の場合は標準エラー出力
+@param  pp  表示するツリーの先頭のノード
 */
 void   print_xml_node(FILE* fp, tXML* pp)
 {
@@ -2297,6 +2350,10 @@ int set_xml_content(tXML* pp, tXML* pt, const char* content)
 int  get_xml_int_content(tXML* pp, tXML* pt)
 
 get_xml_content() を使用し，XML コンテンツの内容を int型で返す．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@return コンテンツの値．見つからない場合と整数でない場合は 0
 */
 int  get_xml_int_content(tXML* pp, tXML* pt)
 {
@@ -2314,6 +2371,10 @@ float  get_xml_float_content(tXML* pp, tXML* pt)
 get_xml_content() を使用し，XML コンテンツの内容を float型で返す．@n
 コンテンツが無い場合と数値でない場合は 0.0，ロケールに依存しない変換ができない場合は NaN（atof_c()）．
 失敗を区別する必要がある場合は get_xml_float_content_checked() を使う．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@return コンテンツの値
 */
 float  get_xml_float_content(tXML* pp, tXML* pt)
 {
@@ -2329,6 +2390,10 @@ float  get_xml_float_content(tXML* pp, tXML* pt)
 double  get_xml_double_content(tXML* pp, tXML* pt)
 
 get_xml_content() を使用し，XML コンテンツの内容を double型で返す．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@return コンテンツの値．見つからない場合と数値でない場合は 0.0．ロケールに依存しない変換ができない場合は NaN
 */
 double  get_xml_double_content(tXML* pp, tXML* pt)
 {
@@ -2395,6 +2460,13 @@ int  get_xml_double_content_checked(tXML* pp, tXML* pt, double* val)
 int  get_xml_float_content_checked(tXML* pp, tXML* pt, float* val)
 
 get_xml_double_content_checked() の float 版．float の範囲外 (|値| > FLT_MAX) も -1．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@param[out] val  値の格納先．NULL は不可
+@retval 1  成功
+@retval 0  コンテンツが無い
+@retval -1 引数が不正，または値の読み取りの失敗
 */
 int  get_xml_float_content_checked(tXML* pp, tXML* pt, float* val)
 {
@@ -2409,6 +2481,10 @@ int  get_xml_float_content_checked(tXML* pp, tXML* pt, float* val)
 int  get_xml_char_content(tXML* pp, tXML* pt)
 
 get_xml_content() を使用し，XML コンテンツの内容を char*型で返す．free() してはいけない
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@return 文字列へのポインタ．XMLツリーの内部を指すので，free() してはいけない．見つからない場合は NULL
 */
 char*   get_xml_char_content(tXML* pp, tXML* pt)
 {
@@ -2451,6 +2527,11 @@ tList*  get_xml_attr(tXML* pp, tXML* pt)
 char*  get_xml_char_attr(tXML* pp, tXML* pt, const char* attr)
 
 get_xml_node() で検索したノードから，属性値 attrの値を char*型で取り出す．free() してはいけない．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@param  attr  属性名
+@return 文字列へのポインタ．XMLツリーの内部を指すので，free() してはいけない．見つからない場合は NULL
 */
 char*  get_xml_char_attr(tXML* pp, tXML* pt, const char* attr)
 {
@@ -2468,6 +2549,11 @@ int  get_xml_int_attr(tXML* pp, tXML* pt, const char* attr)
 
 get_xml_node() で検索したノードから，属性値 attrの値を int型で取り出す．@n
 値は " " で括られていても良い．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@param  attr  属性名
+@return 属性の値．見つからない場合と整数でない場合は 0
 */
 int  get_xml_int_attr(tXML* pp, tXML* pt, const char* attr)
 {
@@ -2497,6 +2583,11 @@ double  get_xml_double_attr(tXML* pp, tXML* pt, const char* attr)
 
 get_xml_node() で検索したノードから，属性値 attrの値を double型で取り出す．@n
 値は " " で括られていても良い．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@param  attr  属性名
+@return 属性の値．見つからない場合と数値でない場合は 0.0．ロケールに依存しない変換ができない場合は NaN
 */
 double  get_xml_double_attr(tXML* pp, tXML* pt, const char* attr)
 {
@@ -2560,6 +2651,13 @@ int  set_xml_attr(tXML* pp, tXML* pt, tList* at)
 int  replace_xml_content(tXML* pp, tXML* pt, const char* src, const char* dst)
 
 get_xml_content() を使用し，XMLキーの src部分を dstで書き換える．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  pt    検索パターン
+@param  src   書き換える文字列
+@param  dst   書き換え後の文字列
+@retval TRUE  書き換えの処理を行った
+@retval FALSE 引数が NULL，コンテントが見つからない，または書き換えに失敗した（元の値は変わらない）
 */
 int  replace_xml_content(tXML* pp, tXML* pt, const char* src, const char* dst)
 {
@@ -2596,6 +2694,10 @@ static tXML*  _xml_parse_pattern(const char* str)
 tXML*  get_xml_node_bystr(tXML* pp, const char* str)
 
 get_xml_node(tXML* pp, tXML* pt) の _bystr バージョン
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return 一致した枝の最後のノード．見つからない場合は NULL
 */
 tXML*  get_xml_node_bystr(tXML* pp, const char* str)
 {
@@ -2615,6 +2717,12 @@ tXML*  get_xml_node_bystr(tXML* pp, const char* str)
 int  set_xml_node_bystr(tXML* pp, const char* str, const char* val)
 
 set_xml_node(tXML* pp, tXML* pt, const char* val) の _bystr バージョン
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param  val   設定するノード名
+@retval TRUE  設定するノードを見つけた
+@retval FALSE 引数が NULL，パターンのパースに失敗した，または設定する枝を見つけられなかった
 */
 int  set_xml_node_bystr(tXML* pp, const char* str, const char* val)
 {
@@ -2634,6 +2742,11 @@ int  set_xml_node_bystr(tXML* pp, const char* str, const char* val)
 int  set_xml_end_node_bystr(tXML* pp, const char* str)
 
 set_xml_end_node(tXML* pp, tXML* pt) の _bystr バージョン
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@retval TRUE  設定する枝を見つけて，設定した
+@retval FALSE 引数が NULL，パターンのパースに失敗した，または設定する枝を見つけられなかった
 */
 int  set_xml_end_node_bystr(tXML* pp, const char* str)
 {
@@ -2653,6 +2766,10 @@ int  set_xml_end_node_bystr(tXML* pp, const char* str)
 tXML*  get_xml_content_bystr(tXML* pp, const char* str)
 
 get_xml_content(tXML* pp, tXML* pt) の _bystr バージョン
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return コンテントのノード．見つからない場合は NULL
 */
 tXML*  get_xml_content_bystr(tXML* pp, const char* str)
 {
@@ -2673,6 +2790,10 @@ int  get_xml_int_content_bystr(tXML* pp, const char* str)
 
 get_xml_int_content(tXML* pp, tXML* pt) の _bystr バージョン．@n
 get_xml_content_bystr() を使用し，XML コンテンツの内容を int型で返す．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return コンテンツの値．見つからない場合と整数でない場合は 0
 */
 int  get_xml_int_content_bystr(tXML* pp, const char* str)
 {
@@ -2689,6 +2810,10 @@ float  get_xml_float_content_bystr(tXML* pp, const char* str)
 
 get_xml_float_content(tXML* pp, tXML* pt) の _bystr バージョン．@n
 get_xml_content_bystr() を使用し，XML コンテンツの内容を float型で返す．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return コンテンツの値．見つからない場合と数値でない場合は 0.0．ロケールに依存しない変換ができない場合は NaN
 */
 float  get_xml_float_content_bystr(tXML* pp, const char* str)
 {
@@ -2705,6 +2830,10 @@ double  get_xml_double_content_bystr(tXML* pp, const char* str);
 
 get_xml_double_content(tXML* pp, tXML* pt) の _bystr バージョン．@n
 get_xml_content_bystr() を使用し，XML コンテンツの内容を double型で返す．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return コンテンツの値．見つからない場合と数値でない場合は 0.0．ロケールに依存しない変換ができない場合は NaN
 */
 double  get_xml_double_content_bystr(tXML* pp, const char* str)
 {
@@ -2722,6 +2851,11 @@ int  get_xml_double_content_bystr_checked(tXML* pp, const char* str, double* val
 get_xml_double_content_checked() の _bystr バージョン．戻り値も同じ（1: 成功，0: コンテンツが無い，-1: 読み取りの失敗）．
 検索パターン str のパースの失敗（確保の失敗，又は不正なパターン）も -1（以前は get_xml_content_bystr() の NULL を
 コンテンツが無いとして 0 を返していた）．str が NULL の場合も -1．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param[out] val  値の格納先．NULL は不可
+@return 1: 成功，0: コンテンツが無い，-1: 失敗
 */
 int  get_xml_double_content_bystr_checked(tXML* pp, const char* str, double* val)
 {
@@ -2741,6 +2875,11 @@ int  get_xml_double_content_bystr_checked(tXML* pp, const char* str, double* val
 int  get_xml_float_content_bystr_checked(tXML* pp, const char* str, float* val)
 
 get_xml_float_content_checked() の _bystr バージョン．戻り値は get_xml_double_content_bystr_checked() と同じ．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param[out] val  値の格納先．NULL は不可
+@return 1: 成功，0: コンテンツが無い，-1: 失敗
 */
 int  get_xml_float_content_bystr_checked(tXML* pp, const char* str, float* val)
 {
@@ -2762,6 +2901,10 @@ char*   get_xml_char_content_bystr(tXML* pp, const char* str);
 get_xml_char_content(tXML* pp, tXML* pt) の _bystr バージョン．@n
 get_xml_content_bystr() を使用し，XML コンテンツの内容を char*型で返す．@n
 free() してはいけない．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return 文字列へのポインタ．XMLツリーの内部を指すので，free() してはいけない．見つからない場合は NULL
 */
 char*   get_xml_char_content_bystr(tXML* pp, const char* str)
 {
@@ -2777,6 +2920,12 @@ char*   get_xml_char_content_bystr(tXML* pp, const char* str)
 int  set_xml_content_bystr(tXML* pp, const char* str, const char* val)
 
 set_xml_content(tXML* pp, tXML* pt, char* val) の _bystr バージョン
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param  val   設定するコンテントの文字列
+@retval TRUE  設定する枝を見つけた
+@retval FALSE 引数が NULL，パターンのパースに失敗した，または設定する枝を見つけられなかった
 */
 int  set_xml_content_bystr(tXML* pp, const char* str, const char* val)
 {
@@ -2796,6 +2945,10 @@ int  set_xml_content_bystr(tXML* pp, const char* str, const char* val)
 tList*  get_xml_attr_bystr(tXML* pp, const char* str)
 
 get_xml_attr(tXML* pp, tXML* pt) の _bystr バージョン
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return 属性のリスト（ldat.key に属性名，ldat.val に属性値）．見つからない場合は NULL
 */
 tList*  get_xml_attr_bystr(tXML* pp, const char* str)
 {
@@ -2816,6 +2969,11 @@ char*  get_xml_char_attr_bystr(tXML* pp, const char* str, const char* attr)
 
 get_xml_char_attr() の _bystr バージョン．@n
 get_xml_node_bystr() で検索したノードから，属性値 attrの値を char*型で取り出す．free() してはいけない．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param  attr  属性名
+@return 文字列へのポインタ．XMLツリーの内部を指すので，free() してはいけない．見つからない場合は NULL
 */
 char*  get_xml_char_attr_bystr(tXML* pp, const char* str, const char* attr)
 {
@@ -2834,6 +2992,11 @@ int  get_xml_int_attr_bystr(tXML* pp, const char* str, const char* attr)
 get_xml_int_attr() の _bystr バージョン．@n
 get_xml_node_bystr() で検索したノードから，属性値 attrの値を int型で取り出す．@n
 値は " " で括られていても良い．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param  attr  属性名
+@return 属性の値．見つからない場合と整数でない場合は 0
 */
 int  get_xml_int_attr_bystr(tXML* pp, const char* str, const char* attr)
 {
@@ -2864,6 +3027,11 @@ double  get_xml_double_attr_bystr(tXML* pp, const char* str, const char* attr)
 get_xml_double_attr() の _bystr バージョン．@n
 get_xml_node_bystr() で検索したノードから，属性値 attrの値を double型で取り出す．@n
 値は クォーテーションで括られていても良い．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param  attr  属性名
+@return 属性の値．見つからない場合と数値でない場合は 0.0．ロケールに依存しない変換ができない場合は NaN
 */
 double  get_xml_double_attr_bystr(tXML* pp, const char* str, const char* attr)
 {
@@ -2892,6 +3060,12 @@ double  get_xml_double_attr_bystr(tXML* pp, const char* str, const char* attr)
 int  set_xml_attr_bystr(tXML* pp, const char* str, tList* at)
 
 set_xml_attr() の _bystr バージョン．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param  at    設定する属性のリスト．複製して設定する
+@retval TRUE  属性を設定した
+@retval FALSE 引数が NULL，パターンのパースに失敗した，枝を見つけられなかった，または at の複製に失敗した
 */
 int  set_xml_attr_bystr(tXML* pp, const char* str, tList* at)
 {
@@ -2911,6 +3085,13 @@ int  set_xml_attr_bystr(tXML* pp, const char* str, tList* at)
 int  replace_xml_content_bystr(tXML*pp, const char* str, const char* src, const char* dst)
 
 replace_xml_content() の _bystr バージョン．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param  src   書き換える文字列
+@param  dst   書き換え後の文字列
+@retval TRUE  書き換えの処理を行った
+@retval FALSE 引数が NULL，コンテントが見つからない，または書き換えに失敗した
 */
 int  replace_xml_content_bystr(tXML*pp, const char* str, const char* src, const char* dst)
 {
@@ -3049,6 +3230,10 @@ int  set_xml_content_list(tXML* pp, tXML* pt, const char* content)
 tList*  get_xml_node_list_bystr(tXML* pp, const char* str)
 
 get_xml_node_list() の _bystr バージョン．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return 一致したノードへのポインタ (altp) のリスト．要 del_tList()．見つからない場合は NULL
 */
 tList*  get_xml_node_list_bystr(tXML* pp, const char* str)
 {
@@ -3069,6 +3254,10 @@ tList*  get_xml_node_list_bystr(tXML* pp, const char* str)
 tList*  get_xml_content_list_bystr(tXML* pp, const char* str)
 
 get_xml_content_list() の _bystr バージョン．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@return コンテントのノードへのポインタ (altp) のリスト．要 del_tList()．見つからない場合は NULL
 */
 tList*  get_xml_content_list_bystr(tXML* pp, const char* str)
 {
@@ -3089,6 +3278,11 @@ tList*  get_xml_content_list_bystr(tXML* pp, const char* str)
 int  set_xml_content_list_bystr(tXML* pp, const char* str, const char* content)
 
 set_xml_content_list_bystr() の _bystr バージョン．
+
+@param  pp    検索対象の XMLツリー．姉妹ツリーも検索する
+@param  str   検索パターンの XML の文字列．この関数の中でパースして，終了時に解放する
+@param  content  設定するコンテントの文字列
+@return 書き換えたノードの個数
 */
 int  set_xml_content_list_bystr(tXML* pp, const char* str, const char* content)
 {
@@ -3123,13 +3317,17 @@ int  find_match_xml(tXML* pp, tXML* pt)
 のポインタが格納される．
 
 get_xml_node() との違い．
-- get_xml_node() はノードを返す．これは，ツリーを返す．
-- get_xml_node() はアンカーノード（XML_ANCHOR_NODE）も処理する． 
-- find_match_xml() は get_xml_node() の中で使用されている．
+<ul>
+<li>get_xml_node() はノードを返す．これは，ツリーを返す．</li>
+<li>get_xml_node() はアンカーノード（XML_ANCHOR_NODE）も処理する．</li>
+<li>find_match_xml() は get_xml_node() の中で使用されている．</li>
+</ul>
 
 check_match_xml() との違い．
-- check_match_xml() では比べる枝の開始ノードはppに固定される．
-- find_match_xml() は pp内を移動しながら検索できる．
+<ul>
+<li>check_match_xml() では比べる枝の開始ノードはppに固定される．</li>
+<li>find_match_xml() は pp内を移動しながら検索できる．</li>
+</ul>
 
 @param  pp     検索対象のツリー．姉妹ツリーも検索する．
 @param  pt     検索パターンのツリー
@@ -3439,6 +3637,8 @@ tp 中のXMLデータから no番目のノード '@<name>node_content@</name>' �
 @param  tp   探索を行う XMLデータ
 @param  name ノード名
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
+
+@return コンテントのコピー．要 free_Buffer()．見つからない場合は buf==NULL
 */
 Buffer  get_node_content(tXML* tp, const char* name, int no)
 {
@@ -3467,6 +3667,11 @@ Buffer  get_node_content(tXML* tp, const char* name, int no)
 int  get_node_integer(tXML* tp, const char* name, int no)
 
 tp中のXMLデータから no番目のノード '@<node_name>node_content(整数)@</node_name>' の node_content(整数)を得る．
+
+@param  tp    探索を行う XMLデータ
+@param  name  ノード名
+@param  no    一致した物の中で何番目の物を返すか指定する．1から数える
+@return コンテントの整数値．見つからない場合は 0
 */
 int  get_node_integer(tXML* tp, const char* name, int no)
 {
@@ -3488,6 +3693,13 @@ int  return_exist_node(tXML* tp, const char* name, int no, Buffer* content)
 
 bufの中に ノード '@<name>content@</name>' が存在するかどうかチェックする．@n
 存在する場合はそのノードのコンテントのコピーを content に格納し，TRUE を返す．
+
+@param      tp       探索を行う XMLデータ
+@param      name     ノード名
+@param      no       一致した物の中で何番目の物を返すか指定する．1から数える
+@param[out] content  コンテントのコピーの格納先
+@retval TRUE   見つかった
+@retval FALSE  見つからない．content は変更しない
 */
 int   return_exist_node(tXML* tp, const char* name, int no, Buffer* content) 
 {
@@ -3852,7 +4064,7 @@ Buffer  xml_rpc_request_pack(const char* name, tXML* xml)
 /**
 tXML*   xml_rpc_add_member(tXML* xml, char* name, char* value, char* kind)
 
-XML-RPC の @<member> データを作って，繋げていく．@b
+XML-RPC の @<member> データを作って，繋げていく．@n
 先頭には @<struct> ノードが付く．
 
 @param   xml    データを繋げるためのポインタ．

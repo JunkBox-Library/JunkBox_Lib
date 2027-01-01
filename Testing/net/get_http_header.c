@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    Web サーバに GET 要求を送り，recv_http_header() によるヘッダの受信を確認する試験プログラム
+@file     get_http_header.c
+*/
+
 #include "network.h"
 #include "tlist.h"
 #include "http_tool.h"

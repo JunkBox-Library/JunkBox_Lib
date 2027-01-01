@@ -1,7 +1,9 @@
 ﻿/**
-@brief    OpenNI用 ツール
+@brief    OpenNI 1/NITE でユーザを検出し，骨格のジョイントの位置と回転を取得するクラス COpenNiTool の実装
 @file     OpenNiTool.cpp
 @author   Fumi.Iseki (C)
+
+ENABLE_OPENNI が定義されている場合だけ有効になる．
 */
 
 #include  "OpenNiTool.h"

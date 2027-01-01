@@ -1,4 +1,11 @@
-﻿/*  
+﻿/**
+@brief    GeoTIFF の地図画像から，要求された範囲を切り出して JPEG で返す TCP サーバ
+@file     chbmap_svr.c
+
+Shapefile を指定した場合は，ポリゴンの輪郭を地図画像に重ねて描く．接続元の制限は現在無効である（許可リストを読み込まない）．
+*/
+
+/*
 
 */
 
@@ -121,7 +128,7 @@ int main(int argc, char** argv)
     if (depth==32 && dbyte==1) {
         data_type = 1;
     }
-    else if (depth=8 && dbyte==3) {
+    else if (depth==8 && dbyte==3) {
         data_type = 2;
         MSGraph* mp = (MSGraph*)((*ptr_ifd)->ex_value);
         BSGraph* vp = (BSGraph*)malloc(sizeof(BSGraph));

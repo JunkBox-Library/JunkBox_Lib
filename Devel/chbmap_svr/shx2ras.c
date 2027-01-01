@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    固定のパスの Shapefile (.shx, .shp) を読み，ポリゴンの輪郭を画像にする確認用プログラム
+@file     shx2ras.c
+*/
+
 #include  "shape_file.h"
 
 

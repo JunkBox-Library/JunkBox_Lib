@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    簡易 UDP チャットのサーバの旧版 (v2.0.1)
+@file     udp_chat_server_old.c
+*/
+
 /*
 演習用　簡易UDP_CHATシステム サーバ v2.0.1
                         by Fumi.Iseki '07 6/4

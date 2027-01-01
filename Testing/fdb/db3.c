@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    Berkeley DB の簡易データベースの全データを取得して表示する試験プログラム
+@file     db3.c
+*/
+
 #include "fdb.h"
 
 

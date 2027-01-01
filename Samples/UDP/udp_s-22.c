@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    受信した英小文字を大文字に変換して返す UDP サーバのサンプルプログラム (ポート 9002)
+@file     udp_s-22.c
+
+英小文字以外の文字にも同じ計算を行う．
+*/
+
 #include "network.h"
 #include <crypt.h>
 

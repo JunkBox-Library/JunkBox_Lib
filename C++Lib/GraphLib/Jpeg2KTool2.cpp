@@ -1,5 +1,5 @@
 ﻿/**
-@brief JPEG 2000グラフィックデータ定義 for C++ (with OpenJpeg-2.x)
+@brief OpenJPEG 2.x を使った JPEG 2000 画像の読み込みの実装
 
 現在は JPEG 2000の読み込みのみ．@n
 何枚もの画像が含まれていたり，オフセットが指定されている場合には未対応．
@@ -142,6 +142,12 @@ void  JPEG2KImage::setup_image(void)
 
 //////////////////////////////////////////////////////////////////////
 
+/**
+JPEG 2000 のファイルを読み込む．形式（JP2，J2K，JPT）はファイルの先頭から判定し，どれでもない場合は JPT とみなす．
+
+@param  fname  ファイル名
+@return 画像データ．要 free()．失敗した場合は state に負数が入る
+*/
 JPEG2KImage  jbxl::readJPEG2KFile(const char* fname)
 {
     JPEG2KImage jp;
@@ -182,6 +188,15 @@ JPEG2KImage  jbxl::readJPEG2KFile(const char* fname)
 }
 
 
+/**
+JPEG 2000 の画像データを，形式を指定して読み込む．
+
+OpenJPEG 2.1 以降ではファイル名 fname を，それより前の版では開いたファイル fp を渡す．
+
+@param  fname   ファイル名
+@param  format  ファイルの形式．JP2K_FMT_J2K，JP2K_FMT_JP2，JP2K_FMT_JPT
+@return 画像データ．要 free()．失敗した場合は state に負数が入る
+*/
 #if OPENJPEG_VER < JP2K_VER_21
 JPEG2KImage  jbxl::readJPEG2KData(FILE* fp, int format)
 #else

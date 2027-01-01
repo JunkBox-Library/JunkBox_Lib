@@ -1,4 +1,9 @@
-﻿#include "txml.h"
+﻿/**
+@brief    XML-RPC の要求を組み立てて表示する試験プログラム（COLLADA の処理はコメントアウトされている）
+@file     collada.c
+*/
+
+#include "txml.h"
 
 int main()
 {

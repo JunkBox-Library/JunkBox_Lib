@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    姉妹のタグの並びの照合 (cmp_sisters_xml()) を確認する試験プログラム
+@file     xml_test4.c
+*/
+
 #include "txml.h"
 
 /*

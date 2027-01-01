@@ -1,5 +1,5 @@
 ﻿/**
-@brief    グラフィックデータ定義
+@brief    共通画像ヘッダ CmnHead の初期化，解放，情報の複写を行う関数の実装
 @file     Gdata.cpp   
 @author   Fumi.Iseki (C)
 */
@@ -54,6 +54,9 @@ void  jbxl::init_CmnHead(CmnHead* hd)
 CmnHead  jbxl::getinfo_CmnHead(CmnHead hd)
 
 ヘッダ情報のみをコピーする．
+
+@param  hd  コピー元の共通画像ヘッダ
+@return ヘッダ情報のコピー．bsize は 0，buf と grptr は NULL になる
 */
 CmnHead  jbxl::getinfo_CmnHead(CmnHead hd)
 {

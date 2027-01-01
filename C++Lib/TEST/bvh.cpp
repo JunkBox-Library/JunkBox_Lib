@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    CBVHTool で BVH ファイルを読み込み，チャンネルの数，名前，ジョイント数を表示する試験プログラム
+@file     bvh.cpp
+
+引数を省略した場合は，カレントディレクトリの PSI_Pose.bvh を読み込む．
+*/
+
 #include "BVHTool.h"
 
 using namespace jbxl;

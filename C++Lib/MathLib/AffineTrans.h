@@ -2,9 +2,11 @@
 #define  __JBXL_CPP_AFFINETRANS_H_
 
 /**
-@brief    Affine変換 ライブラリ ヘッダ
+@brief    拡大縮小，回転，平行移動の成分と 4x4 の変換行列を持つアフィン変換のテンプレートクラス AffineTrans
 @file     AffineTrans.h
 @author   Fumi.Iseki (C)
+
+成分と行列の相互変換，変換の合成，逆変換，ベクトルへの適用を行う．
 */
 
 #include  "Rotation.h"
@@ -25,59 +27,73 @@ namespace  jbxl {
 変換の合成：A*B => Bの変換 -> Aの変換
 
 行列（Matrix）のメモリの所有権について
-    - コンストラクタは 4x4 の単位行列を確保する．デストラクタは解放しない．不要になったら free() を呼ぶ．
-    - 代入とコピーは浅いコピーで，行列のメモリを共有する．共有しているどちらか一方だけを free() すること．
-    - init() は既存の行列を解放せずに確保し直す（共有している場合のため）．自分の行列を所有している
-      ことが明らかな場合に単位変換へ戻すには reset() を使う．
-    - dup(a) は既存の行列を解放せずに a の複製を持つ（*this = p の後に呼ぶ使い方があるため）．
-      自分の行列を所有している場合は，先に free() するか，newAffineTrans()，dup(void)，replaceAffineTrans() を使う．
-    - operator *，getInverseAffine()，dup(void) が返す AffineTrans の行列は，受け取った側が所有する．
+    <ul>
+    <li>コンストラクタは 4x4 の単位行列を確保する．デストラクタは解放しない．不要になったら free() を呼ぶ．</li>
+    <li>代入とコピーは浅いコピーで，行列のメモリを共有する．共有しているどちらか一方だけを free() すること．</li>
+    <li>init() は既存の行列を解放せずに確保し直す（共有している場合のため）．自分の行列を所有している
+      ことが明らかな場合に単位変換へ戻すには reset() を使う．</li>
+    <li>dup(a) は既存の行列を解放せずに a の複製を持つ（*this = p の後に呼ぶ使い方があるため）．
+      自分の行列を所有している場合は，先に free() するか，newAffineTrans()，dup(void)，replaceAffineTrans() を使う．</li>
+    <li>operator *，getInverseAffine()，dup(void) が返す AffineTrans の行列は，受け取った側が所有する．</li>
+    </ul>
 
 行列と成分（shift, scale, rotate）の同期について
-    - 成分を変更すると _changed_components，行列を直接変更 (setMatrix()，element(i, j, v)) すると _changed_matrix が立つ．
-    - 「最新の行列」(getLatestMatrix()) は，成分の方が新しい場合（_changed_components だけが立っている場合），又は行列が
+    <ul>
+    <li>成分を変更すると _changed_components，行列を直接変更 (setMatrix()，element(i, j, v)) すると _changed_matrix が立つ．</li>
+    <li>「最新の行列」(getLatestMatrix()) は，成分の方が新しい場合（_changed_components だけが立っている場合），又は行列が
       computeMatrix(false) でスケールなしに作られている場合は成分から作った行列，それ以外（両方のフラグが立っている場合を含む）は
       保持している行列とする．operator *，affineMatrixAfter()，affineMatrixBefore()，execMatrixTrans()，getInverseAffine()，
-      isInvertible() は最新の行列を使う．operator * と getLatestMatrix() は入力の行列や成分を変更しない．
-    - 行列はせん断を含むことができるが，成分（回転・スケール・平行移動）では表せない．computeComponents() はせん断を含む行列では
+      isInvertible() は最新の行列を使う．operator * と getLatestMatrix() は入力の行列や成分を変更しない．</li>
+    <li>行列はせん断を含むことができるが，成分（回転・スケール・平行移動）では表せない．computeComponents() はせん断を含む行列では
       近似の成分を計算する（行列は変更しない）．成分による変換 (execTrans() 等) は近似になるので，行列による変換 (execMatrixTrans()) を使うこと．
       行列の積 (operator *，affineMatrixAfter/Before()) と逆行列 (getInverseAffine()) は，せん断を含む行列をそのまま正確に扱う．
-      逆行列の計算に成功しても，成分への分解 (computeComponents()) が成功するとは限らない．
+      逆行列の計算に成功しても，成分への分解 (computeComponents()) が成功するとは限らない．</li>
+    </ul>
 
 行列の契約
-    - 扱う行列はアフィン変換で，第4行は (0, 0, 0, 1) とする．第4行がそれ以外の行列（射影変換）は成分に分解しない（computeComponents() が false）．
-      行列の積と逆行列は 4x4 の行列として計算する．
+    <ul>
+    <li>扱う行列はアフィン変換で，第4行は (0, 0, 0, 1) とする．第4行がそれ以外の行列（射影変換）は成分に分解しない（computeComponents() が false）．
+      行列の積と逆行列は 4x4 の行列として計算する．</li>
+    </ul>
 
 不正値とメモリ確保の失敗の扱い
-    - 有限でない値は行列の演算でそのまま伝わる（積，execMatrixTrans() の結果）．成分は更新しない（computeComponents() が false で，
+    <ul>
+    <li>有限でない値は行列の演算でそのまま伝わる（積，execMatrixTrans() の結果）．成分は更新しない（computeComponents() が false で，
       行列の方が新しい状態 (_changed_matrix) が残る）．getLatestMatrix() は有限でない値があると false を返すので，それで検出できる．
-      getInverseAffine() は失敗 (*ok=false，単位変換)，affineMatrixAfter/Before() は false を返す．
-    - 行列を確保できないために結果が分からない場合は，エラー状態 (is_error() が true) にする．エラー状態の AffineTrans は，
+      getInverseAffine() は失敗 (*ok=false，単位変換)，affineMatrixAfter/Before() は false を返す．</li>
+    <li>行列を確保できないために結果が分からない場合は，エラー状態 (is_error() が true) にする．エラー状態の AffineTrans は，
       getLatestMatrix() と isAffineMatrix() が false，isInvertible() が false，getInverseAffine() が失敗 (*ok=false) になり，
       operator * と affineMatrixAfter/Before() の結果にも伝わる（成功した単位変換と区別できる）．
-        - operator * は，結果の行列を確保できない場合，又は a, b がエラー状態の場合に，行列の無いエラー状態の単位変換を返す．
-          一部分だけの行列は作らない．
-        - affineMatrixAfter/Before() は，行列を確保できない場合，又は自分か a がエラー状態の場合に，エラー状態にして false を返す．
-        - getInverseAffine() は，自分がエラー状態の場合と，結果の行列を確保できない場合にエラー状態の単位変換を返す．
-        - dup() で行列を複製できなかった場合（複製元が行列を持っている場合）もエラー状態になる．
-        - setMatrix()，element(i, j, v) で，行列が無く，確保もできない場合（設定する要素が失われる）もエラー状態になる (false を返す)．
-          エラー状態では，setMatrix() は何もせずに false を返す．free() 等で解除してから全ての要素を設定し直すこと．
+        <ul>
+        <li>operator * は，結果の行列を確保できない場合，又は a, b がエラー状態の場合に，行列の無いエラー状態の単位変換を返す．
+          一部分だけの行列は作らない．</li>
+        <li>affineMatrixAfter/Before() は，行列を確保できない場合，又は自分か a がエラー状態の場合に，エラー状態にして false を返す．</li>
+        <li>getInverseAffine() は，自分がエラー状態の場合と，結果の行列を確保できない場合にエラー状態の単位変換を返す．</li>
+        <li>dup() で行列を複製できなかった場合（複製元が行列を持っている場合）もエラー状態になる．</li>
+        <li>setMatrix()，element(i, j, v) で，行列が無く，確保もできない場合（設定する要素が失われる）もエラー状態になる (false を返す)．
+          エラー状態では，setMatrix() は何もせずに false を返す．free() 等で解除してから全ての要素を設定し直すこと．</li>
+        </ul>
       エラー状態は init()，reset()，clear()，set()，free() で解除する（成分の setShift() 等，computeMatrix()，setMatrix() では解除しない）．
       free() の後の行列の無い通常の状態（成分から行列を作る）は，エラー状態ではない．成分が全て分かっているので，computeMatrix() で
-      行列を確保できなくても（行列は無いまま）最新の行列 (getLatestMatrix()) は成分から作れる．個別の要素を失った状態とは区別する．
-    - エラー状態の execMatrixTrans() は，成分から作った行列（多くは単位変換）で変換するので，結果を使う前に is_error() で確認すること．
-    - 行列の積が有限なアフィン行列でも，成分に分解できない（特異，退化）場合がある．その場合，affineMatrixAfter/Before() は false，
+      行列を確保できなくても（行列は無いまま）最新の行列 (getLatestMatrix()) は成分から作れる．個別の要素を失った状態とは区別する．</li>
+    <li>エラー状態の execMatrixTrans() は，成分から作った行列（多くは単位変換）で変換するので，結果を使う前に is_error() で確認すること．</li>
+    <li>行列の積が有限なアフィン行列でも，成分に分解できない（特異，退化）場合がある．その場合，affineMatrixAfter/Before() は false，
       isAffineMatrix() は true で，行列の方が新しい状態 (is_changed_matrix()) が残る．この状態で computeMatrix() を呼ぶと，
-      古い成分から行列を作り直してしまうので呼ばないこと．
+      古い成分から行列を作り直してしまうので呼ばないこと．</li>
+    </ul>
 
 型
-    - 行列の分解 (computeComponents())，逆行列 (getInverseAffine()，isInvertible())，回転の正規化は浮動小数点型 (float，double) を対象とする．
+    <ul>
+    <li>行列の分解 (computeComponents())，逆行列 (getInverseAffine()，isInvertible())，回転の正規化は浮動小数点型 (float，double) を対象とする．
       整数型では，computeComponents() は常に false（分解しない），逆行列はコンパイルエラー (Matrix4Inverse() の static_assert) になる．
-      整数型の成分による変換 (execInvScale() 等) は，スケールが 0 の場合に 0 除算になるので，呼出し側で確認すること．
+      整数型の成分による変換 (execInvScale() 等) は，スケールが 0 の場合に 0 除算になるので，呼出し側で確認すること．</li>
+    </ul>
 
 回転
-    - 回転の成分 rotate の信頼度 c が負（無効な回転）の場合は，成分からの行列 (computeMatrix()，getLatestMatrix()) でも
-      成分による変換 (execRotation() 等) でも単位回転として扱う（c は保持する）．
+    <ul>
+    <li>回転の成分 rotate の信頼度 c が負（無効な回転）の場合は，成分からの行列 (computeMatrix()，getLatestMatrix()) でも
+      成分による変換 (execRotation() 等) でも単位回転として扱う（c は保持する）．</li>
+    </ul>
 */
 template <typename T=double> class  DllExport AffineTrans
 {
@@ -251,7 +267,7 @@ template <typename T> inline AffineTrans<T>*  newAffineTrans(AffineTrans<T> p)
 
 
 /**
-*dst を src の独立した複製で置き換える．*dst は new した AffineTrans（freeAffineTrans() で解放できるもの）か NULL．
+<code>*dst</code> を src の独立した複製で置き換える．*dst は new した AffineTrans（freeAffineTrans() で解放できるもの）か NULL．
 src が *dst 自身，または *dst と行列を共有している場合でも，先に複製を作ってから古い *dst を解放するので安全．
 */
 template <typename T> inline void  replaceAffineTrans(AffineTrans<T>*& dst, AffineTrans<T> src)
@@ -401,9 +417,9 @@ template <typename T> AffineTrans<T>  AffineTrans<T>::getInverseAffine(bool* ok)
 
 
 /**
-`template <typename T> void  AffineTrans<T>::affineMatrixAfter(AffineTrans<T> a)`
+<code>template &lt;typename T&gt; void  AffineTrans&lt;T&gt;::affineMatrixAfter(AffineTrans&lt;T&gt; a)</code>
 
-*this = (*this) * a を Matrix のままで計算する．@n
+<code>*this = (*this) * a</code> を Matrix のままで計算する．@n
 自分と a の最新の行列 (getLatestMatrix()) を使う（以前は保持している行列をそのまま使ったので，setShift() 等の直後
 (computeMatrix() の前) では成分の変更が失われていた）．a は変更しない．結果の行列から成分を計算する．@n
 行列と成分を更新できた場合は true．行列を確保できない場合，及び自分か a がエラー状態の場合は，エラー状態 (is_error()) にして false．
@@ -442,9 +458,9 @@ template <typename T> bool  AffineTrans<T>::affineMatrixAfter(AffineTrans<T> a)
 
 
 /**
-`template <typename T> void  AffineTrans<T>::affineMatrixBefore(AffineTrans<T> a)`
+<code>template &lt;typename T&gt; void  AffineTrans&lt;T&gt;::affineMatrixBefore(AffineTrans&lt;T&gt; a)</code>
 
-*this = a * (*this) を Matrix のままで計算する．最新の行列の扱い，戻り値は affineMatrixAfter() と同じ．
+<code>*this = a * (*this)</code> を Matrix のままで計算する．最新の行列の扱い，戻り値は affineMatrixAfter() と同じ．
 */
 template <typename T> bool  AffineTrans<T>::affineMatrixBefore(AffineTrans<T> a)
 {

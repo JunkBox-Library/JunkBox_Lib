@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    テクスチャとマテリアルのパラメータのクラス TextureParam，MaterialParam の実装
+@file     MaterialParam.cpp
+
+複製，UV 座標の移動・拡大縮小・回転，同一性の判定，パラメータの Base64 文字列への変換を行う．
+*/
+
 #include "MaterialParam.h"
 
 
@@ -178,6 +184,10 @@ void  TextureParam::printParam(FILE* fp)
 /**
 @brief テクスチャ名，カラーを比べる
 
+@param  a  比較するテクスチャのパラメータ
+@param  b  比較するテクスチャのパラメータ
+@retval true   同じ
+@retval false  異なる
 */
 bool  jbxl::isSameTexture(TextureParam a, TextureParam b)
 {
@@ -426,6 +436,10 @@ char*  MaterialParam::getBase64Params(unsigned char cc)
 /**
 @brief マテリアルのパラメータを比べる．
 
+@param  a  比較するマテリアルのパラメータ
+@param  b  比較するマテリアルのパラメータ
+@retval true   同じ
+@retval false  異なる
 */
 bool  jbxl::isSameMaterial(MaterialParam a, MaterialParam b)
 {

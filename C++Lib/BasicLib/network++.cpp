@@ -1,7 +1,9 @@
 ﻿/**
-@brief    ネットワーク用C++ライブラリ
+@brief    UDP と TCP のソケット通信を行うクラス UDP，TCP_Socket の実装
 @file     network++.cpp
 @author   Fumi.Iseki (C)
+
+C 言語の network ライブラリの関数を呼び出し，失敗した場合はエラー番号 (errNum) とフラグ (errFlag) をメンバに設定する．
 */
 
 #include  "network++.h"

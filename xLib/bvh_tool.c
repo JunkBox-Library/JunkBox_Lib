@@ -1,7 +1,9 @@
 ﻿/**
-@brief   BVHツールプログラム
+@brief   BVH 形式のモーションデータの解析，生成，表示を行う C 言語用ライブラリ
 @file
 @author  Fumi.Iseki (C)
+
+HIERARCHY 部をジョイントの木 (tTree) に，MOTION 部をフレームごとの数値の配列に読み込む．
 */
 
 #include <limits.h>
@@ -15,7 +17,11 @@
 // Basic Function of BVHData
 //
 
-/// 空の BVHData を作る．要 del_BVHData()．メモリ不足の場合は NULL．
+/**
+空の BVHData を作る．要 del_BVHData()．メモリ不足の場合は NULL．
+
+@return 作成した BVHData．要 del_BVHData()．メモリ不足の場合は NULL
+*/
 BVHData*   new_BVHData(void)
 {
     BVHData* bvh = NULL;
@@ -29,7 +35,11 @@ BVHData*   new_BVHData(void)
 }
 
 
-/// BVHData を中のデータを含めて解放し，*bvh を NULL にする．
+/**
+BVHData を中のデータを含めて解放し，*bvh を NULL にする．
+
+@param[in,out] bvh  BVHData へのポインタのアドレス．削除後 *bvh は NULL になる
+*/
 void  del_BVHData(BVHData** bvh)
 {
     if (bvh==NULL || *bvh==NULL) return;
@@ -42,7 +52,11 @@ void  del_BVHData(BVHData** bvh)
 }
 
 
-/// BVHData を初期化する．既に持っているデータは解放しない．
+/**
+BVHData を初期化する．既に持っているデータは解放しない．
+
+@param  bvh  初期化する BVHData．持っている領域は解放しない
+*/
 void  init_BVHData(BVHData* bvh)
 {
     if (bvh==NULL) return;
@@ -54,7 +68,11 @@ void  init_BVHData(BVHData* bvh)
 }
 
 
-/// BVHData の中のデータを解放し，初期化する．bvh 自体は解放しない．
+/**
+BVHData の中のデータを解放し，初期化する．bvh 自体は解放しない．
+
+@param  bvh  対象の BVHData．NULL なら何もしない．bvh 自体は解放しない
+*/
 void  clear_BVHData(BVHData* bvh)
 {
     if (bvh==NULL) return;
@@ -163,7 +181,12 @@ tList*  bvh_find_line(FILE* fp, const char* key)
 }
 
 
-/// 関節のツリー pp（姉妹ノードと子孫を含む）のチャンネル数の合計を返す．
+/**
+関節のツリー pp（姉妹ノードと子孫を含む）のチャンネル数の合計を返す．
+
+@param  pp  関節の木
+@return pp とその姉妹，子孫のチャンネルの合計．NULL の場合は 0
+*/
 int  bvh_count_channels(tTree* pp)
 {
     int cnt = 0;
@@ -181,7 +204,12 @@ int  bvh_count_channels(tTree* pp)
 }
 
 
-/// 関節のツリー pp（姉妹ノードと子孫を含む）のノードの数を返す．End Site も 1つに数える．
+/**
+関節のツリー pp（姉妹ノードと子孫を含む）のノードの数を返す．End Site も 1つに数える．
+
+@param  pp  関節の木
+@return pp とその姉妹，子孫のノードの数（End Site を含む）．NULL の場合は 0
+*/
 int  bvh_count_joints(tTree* pp)
 {
     int cnt = 0;
@@ -230,6 +258,8 @@ void  bvh_get_offset(tTree* pp, vector** vect)
 void  bvh_get_parameter(BVHData* bvh)
 
 hierarchy データから joint_num と channelsを設定する．
+
+@param[in,out] bvh  対象の BVHData．hierarchy を先に設定しておくこと．NULL なら何もしない
 */
 void  bvh_get_parameter(BVHData* bvh)
 {
@@ -278,6 +308,9 @@ void  _bvh_space_format(FILE* fp, int depth)
 /**
 BVHData*  bvh_read_file(const char* fn)
 
+BVH ファイルを読み込む．
+@param  fn  ファイル名
+@return 読み込んだデータ．要 del_BVHData()．解析の結果は state で確認する．ファイルを開けない場合とメモリ不足の場合は NULL
 */
 BVHData*  bvh_read_file(const char* fn)
 {
@@ -297,6 +330,9 @@ BVHData*  bvh_read_file(const char* fn)
 /**
 int  bvh_write_file(const char* fn, BVHData* bvh)
 
+BVH ファイルを書き出す．
+@param  fn   ファイル名
+@param  bvh  書き出すデータ
 @retval 0    正常終了
 @retval JBXL_ARGS_ERROR    不正な入力データ
 @retval JBXL_FILE_OPEN_ERROR    ファイルのオープン失敗
@@ -346,7 +382,14 @@ int  bvh_print_data(FILE* fp, BVHData* bvh)
 }
 
 
-/// BVH の HIERARCHY 部を fp に出力する．成功は 0，引数の誤りは JBXL_ARGS_ERROR．
+/**
+BVH の HIERARCHY 部を fp に出力する．成功は 0，引数の誤りは JBXL_ARGS_ERROR．
+
+@param  fp   出力先
+@param  bvh  出力するデータ
+@retval 0                正常終了
+@retval JBXL_ARGS_ERROR  fp，bvh または hierarchy が NULL
+*/
 int  bvh_print_hierarchy(FILE* fp, BVHData* bvh)
 {
     if (fp==NULL || bvh==NULL || bvh->hierarchy==NULL) return JBXL_ARGS_ERROR;
@@ -430,7 +473,14 @@ int  _bvh_recsv_print_hierarchy(FILE* fp, tTree* tree)
 }
 
 
-/// BVH の MOTION 部を fp に出力する．成功は 0，引数の誤りは JBXL_ARGS_ERROR．
+/**
+BVH の MOTION 部を fp に出力する．成功は 0，引数の誤りは JBXL_ARGS_ERROR．
+
+@param  fp   出力先
+@param  bvh  出力するデータ
+@retval 0                正常終了
+@retval JBXL_ARGS_ERROR  fp，bvh または motion が NULL
+*/
 int  bvh_print_motion(FILE* fp, BVHData* bvh)
 {
     if (fp==NULL || bvh==NULL || bvh->motion==NULL) return JBXL_ARGS_ERROR;
@@ -550,6 +600,9 @@ void  bvh_parse_motion(BVHData* bvh, FILE* fp)
 
 BVH の MOTION 部のフレームのデータを読み込む．bvh の channels と frame_num を先に設定しておくこと．
 読み込めたフレームの数が frame_num に入る．全て読み込めた場合だけ state が JBXL_NORMAL になり，それ以外は JBXL_BVH_MOTION_ERROR になる．
+
+@param[in,out] bvh  データの格納先．NULL なら何もしない
+@param         fp   BVH ファイル．MOTION 部の先頭の行（MOTION，Frames，Frame Time）を読み終えた位置にあること
 */
 void  bvh_parse_motion(BVHData* bvh, FILE* fp)
 {
@@ -611,6 +664,8 @@ tTree*  bvh_parse_hierarchy(tTree* tree, FILE* fp)
 
 BVH の HIERARCHY の部分を読んで木構造にする．tree が NULL の場合は新しい木を作る．
 
+@param  tree  追加先の木．NULL の場合は新しい木を作る
+@param  fp    BVH ファイル
 @return 木のトップ．OFFSET の値が数値でない，有限でない，又はロケールに依存しない変換ができない場合は NULL
         （tree が NULL の場合は作った木を削除する．tree を指定した場合は，追加したノードは tree に残る）．
 */

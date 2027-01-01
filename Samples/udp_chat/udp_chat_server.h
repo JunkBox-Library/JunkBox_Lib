@@ -1,4 +1,9 @@
 ﻿/**
+@brief    簡易 UDP チャットのサーバの定数，クライアントのリストの型，表示用の文字列の定義
+@file     udp_chat_server.h
+*/
+
+/**
   簡易UDP_CHAT サーバ  v2.0
             by Fumi.Iseki  '06 6/7
 */

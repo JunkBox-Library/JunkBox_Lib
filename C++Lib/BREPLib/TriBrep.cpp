@@ -1,7 +1,10 @@
 ﻿/**
-@brief    三角Contour(Facet)用ライブラリ 
+@brief    三角形の Contour (Facet) からなる BREP の Solid の生成，検査と修復
 @file     TriBrep.cpp
 @author   Fumi.Iseki (C)
+
+STL データや頂点の配列から Solid を作り，重複する Contour，不足する Wing (穴)，直線に潰れた Edge などを検出・削除・補完する．
+三角形同士の衝突の判定や，Contour の向きの統一も行う．
 
 @attention
 このファイルの関数は Contour(=Facet)が三角形であることを前提とする．
@@ -18,6 +21,8 @@ void jbxl:: CreateContoursList(BREP_SOLID* solid)
 
 削除マークの付いたContour(Facet)を削除し，全Contour(Facet)の Listを作る．@n
 ただし，読み込み（初期）データは削除しない．
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::CreateContoursList(BREP_SOLID* solid)
 {
@@ -54,6 +59,8 @@ void  jbxl::CreateWingsList(BREP_SOLID* solid)
 
 全 Wingの Listを作る．(Contourに結び付けられていないものも含む) @n
 CreateContoursList()に依存する．
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::CreateWingsList(BREP_SOLID* solid)
 {
@@ -80,6 +87,8 @@ void  jbxl::CreateSurplusContoursList(BREP_SOLID* solid)
 
 多重Edgeを持つ Contourの Listを作る．@n
 CreateContoursList()に依存する．
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::CreateSurplusContoursList(BREP_SOLID* solid)
 {
@@ -101,6 +110,8 @@ void  jbxl::CreateShortageWingsList(BREP_SOLID* solid)
 
 不完全な Wingの Listを作る．WingsListを利用する．@n
 CreateContoursList(), CreateWingsList()に依存する．
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::CreateShortageWingsList(BREP_SOLID* solid)
 {
@@ -124,18 +135,33 @@ void  jbxl::DeleteSurplusContours(BREP_SOLID* solid)
 Contours List と Wings Listの内容は保障される．
 
 @par 要求データ
-- 全てのContour(Facet)の List (Contours List)．
-    - 外側の関数で行う．CreateContoursList()を使用しても良い．
-- 多重エッジの数が１以上のContour(Facet)が格納された作業List（SurplusContours List）．
-    - 外側の関数で行う．CreateSuplusContoursList()を使用しても良い
+<ul>
+<li>全てのContour(Facet)の List (Contours List)．
+    <ul>
+    <li>外側の関数で行う．CreateContoursList()を使用しても良い．</li>
+    </ul>
+</li>
+<li>多重エッジの数が１以上のContour(Facet)が格納された作業List（SurplusContours List）．
+    <ul>
+    <li>外側の関数で行う．CreateSuplusContoursList()を使用しても良い</li>
+    </ul>
+</li>
+</ul>
 
 @par アルゴリズム
--# 作業Listの中にある３辺が多重EdgeのFacetに削除マークをつける（高速化のため） 
-    - 該当Facet(Contour)を削除し，そのFacet(Contour)を裏返して登録する （ReverseContours）
-    - 多重Edgeが一つでもある場合は登録を中止
--# ２辺が多重Edgeの Facetに削除マークをつける．１と同様の処理を行う．
--# １辺が多重Edgeの Facetに削除マークをつける．１と同様の処理を行う．
--# この段階で，作業Listの中には Facetは存在しないはず．まだ存在する場合はエラー．
+<ol>
+<li>作業Listの中にある３辺が多重EdgeのFacetに削除マークをつける（高速化のため）
+    <ul>
+    <li>該当Facet(Contour)を削除し，そのFacet(Contour)を裏返して登録する （ReverseContours）</li>
+    <li>多重Edgeが一つでもある場合は登録を中止</li>
+    </ul>
+</li>
+<li>２辺が多重Edgeの Facetに削除マークをつける．１と同様の処理を行う．</li>
+<li>１辺が多重Edgeの Facetに削除マークをつける．１と同様の処理を行う．</li>
+<li>この段階で，作業Listの中には Facetは存在しないはず．まだ存在する場合はエラー．</li>
+</ol>
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::DeleteSurplusContours(BREP_SOLID* solid)
 {
@@ -202,10 +228,20 @@ void  jbxl::DeleteStraightEdges(BREP_SOLID* solid)
 Contours List と Wings Listの内容は保障される．
 
 @par 要求データ
-- 全てのWingの List（Wings List）．
-    - 外側の関数で行う．CreateWingsList()を使用しても良い．
-- Contourに関連付けられていない（使用されていない）Wingが格納された作業List（ShortageWings List）．
-    - 外側の関数で行う．CreateShortageWingsList() を使用しても良い．
+<ul>
+<li>全てのWingの List（Wings List）．
+    <ul>
+    <li>外側の関数で行う．CreateWingsList()を使用しても良い．</li>
+    </ul>
+</li>
+<li>Contourに関連付けられていない（使用されていない）Wingが格納された作業List（ShortageWings List）．
+    <ul>
+    <li>外側の関数で行う．CreateShortageWingsList() を使用しても良い．</li>
+    </ul>
+</li>
+</ul>
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::DeleteStraightEdges(BREP_SOLID* solid)
 {
@@ -245,7 +281,11 @@ void  jbxl::DeleteShortageWings(BREP_SOLID* solid)
 Contours List と Wings Listの内容は保障される．
 
 @par 要求データ
-- ShortageWings List．CreateShortageWingsList()で作成しても良い
+<ul>
+<li>ShortageWings List．CreateShortageWingsList()で作成しても良い</li>
+</ul>
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::DeleteShortageWings(BREP_SOLID* solid) 
 {
@@ -282,7 +322,9 @@ void  jbxl::FillShortageWings(BREP_SOLID* solid, int method, bool mode)
 各反復後に ShortageWings List を作り直す．
 
 @par 要求データ
-- ShortageWings List．CreateShortageWingsList()で作成しても良い
+<ul>
+<li>ShortageWings List．CreateShortageWingsList()で作成しても良い</li>
+</ul>
 
 @param  solid   ソリッドデータへのポインタ
 @param  method  @b 1: 三番目のVertexを探すアルゴリズムは Next.
@@ -329,11 +371,15 @@ Edgeに繋がっているEdgeを探してそのVertexから三角形(Contour)を
 Contours List と Wings Listの内容は保障される．
 
 @par 要求データ
-- ShortageWings List．CreateShortageWingsList()で作成しても良い
+<ul>
+<li>ShortageWings List．CreateShortageWingsList()で作成しても良い</li>
+</ul>
 
 @param  solid  ソリッドデータへのポインタ
 @param  mode   @b true : 多重Edgeを認める．
 @n             @b false: 多重Edgeを認めない．
+
+@return 補充した Contour の数
 */
 DllExport int  jbxl::FillShortageWings_Next(BREP_SOLID* solid, bool mode)
 {
@@ -375,11 +421,15 @@ Edgeの中心から近いVertexを探して三角形(Contour)を作る．@n
 Contours List と Wings Listの内容は保障される．
 
 @par 要求データ
-- ShortageWings List．CreateShortageWingsList()で作成しても良い
+<ul>
+<li>ShortageWings List．CreateShortageWingsList()で作成しても良い</li>
+</ul>
 
 @param  solid  ソリッドデータへのポインタ
 @param  mode   @b true : 多重Edgeを認める．
 @n             @b false: 多重Edgeを認めない．
+
+@return 補充した Contour の数
 */
 DllExport int  jbxl::FillShortageWings_Near(BREP_SOLID* solid, bool mode)
 {
@@ -462,6 +512,10 @@ DllExport void  jbxl::SetMinVertex(BREP_VERTEX_LIST* list, BREP_VERTEX* vrtx)
 BREP_VERTEX*  jbxl::FindConnectEdgeVertex(BREP_VERTEX* vert)
 
 vertexと Edgeで繋がった vertexの内，最初に見つけたものを返す．
+
+Contour に結び付けられていない Wing だけを調べる．
+@param  vert  基準の頂点
+@return 見つけた頂点．見つからない場合は NULL
 */
 DllExport BREP_VERTEX*  jbxl::FindConnectEdgeVertex(BREP_VERTEX* vert)
 {
@@ -484,6 +538,9 @@ Shellに対して，vert[0]〜vert[2]の三角形Contourを補充する．
 @param[in,out]  vert   頂点情報．補填された三角形の頂点情報が追加される．
 @param          mode   @b true:  多重Edgeを認める．
 @n                     @b false: 多重Edgeを認めない．
+
+@retval true   補充した
+@retval false  補充しなかった（禁止された辺，同じ頂点，多重 Edge，衝突がある場合など）
 */
 DllExport bool  jbxl::PatchupContour(BREP_SHELL* shell, BREP_VERTEX** vert, bool mode)
 {
@@ -527,6 +584,8 @@ void  jbxl::ReverseContours(BREP_SOLID* solid)
 ただし，読み込み（初期）データは削除しない．
 
 Contours List と Wings Listの内容は保障される．
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::ReverseContours(BREP_SOLID* solid)
 {
@@ -588,7 +647,11 @@ void  jbxl::JoinShortageWings(BREP_SOLID* solid)
 Contours List と Wings Listの内容は保障される．
 
 @par 要求データ
-- ShortageWings List．CreateShortageWingsList()で作成しても良い
+<ul>
+<li>ShortageWings List．CreateShortageWingsList()で作成しても良い</li>
+</ul>
+
+@param  solid  対象のソリッド
 */
 DllExport void  jbxl::JoinShortageWings(BREP_SOLID* solid)
 {
@@ -648,6 +711,9 @@ DllExport void  jbxl::JoinShortageWings(BREP_SOLID* solid)
 int  jbxl::DupEdgeNumber(BREP_CONTOUR* contour)
 
 Contourの多重Edgeの数を数える．
+
+@param[in,out] contour  対象の Contour．結果は contour->dup_edge にも入る
+@return 多重 Edge の数
 */
 DllExport int  jbxl::DupEdgeNumber(BREP_CONTOUR* contour)
 {
@@ -681,6 +747,8 @@ uvmp[0]〜uvmp[2] は３点の曲面座標データ．
 @param  uvmp  頂点の曲面座標データへのポインタ．
 @param  wght  頂点の重みデータへのポインタ．
 @param  dupli true: 頂点の重複登録を許可する．false: 重複登録を許可しない．
+
+@return 作成した Contour．作成できない場合は NULL
 */
 DllExport BREP_CONTOUR*  jbxl::CreateContourByVector(BREP_FACET* facet, Vector<double>* vect, Vector<double>* nrml, UVMap<double>* uvmp, ArrayParam<int>* wght, bool dupli)
 {
@@ -738,6 +806,10 @@ BREP_CONTOUR*  jbxl::CreateContourByVertex(BREP_FACET* facet, BREP_VERTEX** vert
 
 Facet と Vertex[3] から Vertex を作る．
 vertex[0]〜vertex[2] は 3点の Vertex（順序付けされている）
+
+@param  facet   Contour を加える Facet
+@param  vertex  頂点の配列（3個）
+@return 作成した Contour．同じ頂点を含む場合など，作成できない場合は NULL
 */
 DllExport BREP_CONTOUR*  jbxl::CreateContourByVertex(BREP_FACET* facet, BREP_VERTEX** vertex)
 {
@@ -768,6 +840,10 @@ bool  jbxl::IsIncludeCompleteEdge(BREP_WING* wing)
 
 Wingに関連したEdge及びその多重Edgeは完全か？ @n
 そこにあるEdgeの内，最低一つは閉じているか？
+
+@param  wing  調べる Wing
+@retval true   完全な Edge がある
+@retval false  完全な Edge が無い
 */
 DllExport bool  jbxl::IsIncludeCompleteEdge(BREP_WING* wing)
 {
@@ -792,6 +868,8 @@ Facet は new BREP_FACET() で確保したものであること（delete で解�
 直前に生成した Facet（Shell の Facet の List の最後）であることを前提にする．最後でない場合は List から探して外す（遅い）．@n
 Facetの数が多い場合，delete(Facet) または ~BREP_FACET()を実行すると一々find()を呼び出すので時間が掛かる．
 Shell から外し，Contour を削除してから delete するので，デストラクタは Shell を探さない．
+
+@param  facet  削除する Facet
 */
 DllExport void  jbxl::FastDeleteFacet(BREP_FACET* facet)
 {
@@ -823,6 +901,8 @@ DllExport void  jbxl::FastDeleteFacet(BREP_FACET* facet)
 void  jbxl::SetDeletableContoursByEdge(BREP_EDGE* edge)
 
 Edgeに関連付けられた Contourに削除可能のマークをつける．削除は行わない．
+
+@param  edge  対象の Edge
 */
 DllExport void  jbxl::SetDeletableContoursByEdge(BREP_EDGE* edge)
 {
@@ -903,6 +983,10 @@ bool  jbxl::IsForbiddenEdge(BREP_VERTEX** vert)
 
 Vertex vert[0]〜vert[2] が一直線に並んでいるか調べる．@n
 一直線の場合は，該当Edgeを禁止する．また，既にその Edgeがある場合は関連 Contourを削除する．
+
+@param  vert  頂点の配列（3個）
+@retval true   一直線に並んでいる
+@retval false  一直線に並んでいない
 */
 DllExport bool  jbxl::IsForbiddenEdge(BREP_VERTEX** vert)
 {
@@ -945,6 +1029,11 @@ bool jbxl::IsCollisionContours(BREP_SOLID* solid, BREP_CONTOUR* contour, BREP_CO
 
 Contour が他の Contourと衝突しているかどうかをチェックする．
 
+@param      solid      検査する範囲のソリッド
+@param      contour    検査する Contour
+@param[out] collision  衝突した Contour の格納先．衝突が無い場合は NULL
+@retval true   衝突している
+@retval false  衝突していない
 @note
 処理スピードは遅い
 */
@@ -1008,6 +1097,11 @@ bool  jbxl::CollisionTriContour3D(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2
 
 contour1と contour2が衝突しているかどうかをチェックする．@n
 contour2->directRS, directR, directS が予め計算されていなければならない．→例えば ComputeDirectRS() を使用 
+
+@param  contour1  検査する三角形の Contour
+@param  contour2  相手の三角形の Contour
+@retval true   衝突している
+@retval false  衝突していない
 */
 DllExport bool  jbxl::CollisionTriContour3D(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2)
 {
@@ -1071,7 +1165,14 @@ DllExport bool  jbxl::CollisionTriContour3D(BREP_CONTOUR* contour1, BREP_CONTOUR
 }
 
 
-/// 同じ平面にある 2つの三角形の Contour が衝突しているかどうかをチェックする．
+/**
+同じ平面にある 2つの三角形の Contour が衝突しているかどうかをチェックする．
+
+@param  contour1  検査する三角形の Contour
+@param  contour2  相手の三角形の Contour
+@retval true   衝突している
+@retval false  衝突していない
+*/
 DllExport bool  jbxl::CollisionTriContour2D(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2)
 {
     double  uc, vc, tm, um, ut, vt, tmt, umt;
@@ -1151,7 +1252,14 @@ DllExport bool  jbxl::CollisionTriContour2D(BREP_CONTOUR* contour1, BREP_CONTOUR
 }
 
 
-/// contour1 の頂点または辺の中点が，同じ平面にある三角形 contour2 の内部にあるかどうかをチェックする．contour2 の directR, directS, directRS を予め計算しておくこと．
+/**
+contour1 の頂点または辺の中点が，同じ平面にある三角形 contour2 の内部にあるかどうかをチェックする．contour2 の directR, directS, directRS を予め計算しておくこと．
+
+@param  contour1  調べる点を持つ三角形の Contour
+@param  contour2  相手の三角形の Contour
+@retval true   内部にある
+@retval false  内部に無い
+*/
 DllExport bool  jbxl::IsInTriangle(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2)
 {
     double  tc, uc, tt, ut;
@@ -1188,6 +1296,15 @@ DllExport bool  jbxl::IsInTriangle(BREP_CONTOUR* contour1, BREP_CONTOUR* contour
 }
 
 
+/**
+contour1 の辺が，contour2 の面と同じ平面にあるかどうかを調べる．contour2 の directRS を先に計算しておくこと．
+
+@param      contour1  調べる三角形の Contour
+@param      contour2  基準の三角形の Contour
+@param[out] lineno    同じ平面にある contour1 の辺の数
+@retval true   同じ平面にある（lineno が 2以上）
+@retval false  同じ平面に無い
+*/
 DllExport bool  jbxl::SamePlaneContour(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2, int& lineno)
 {
     double  um, umt, tm, tmt;
@@ -1213,7 +1330,13 @@ DllExport bool  jbxl::SamePlaneContour(BREP_CONTOUR* contour1, BREP_CONTOUR* con
 }
 
 
-/// 2つの三角形の Contour が共有する頂点の数（0～3）を返す．
+/**
+2つの三角形の Contour が共有する頂点の数（0～3）を返す．
+
+@param  contour1  三角形の Contour
+@param  contour2  三角形の Contour
+@return 共有する頂点の数
+*/
 DllExport int  jbxl::CommonVertex(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2)
 {
     BREP_VERTEX_LIST  vertex_list;
@@ -1512,7 +1635,14 @@ DllExport int  jbxl::CloseTriSolid(BREP_SOLID* solid, bool check, CVCounter* cou
 }
 
 
-/// wing1 の終点と wing2 の始点が同じ頂点かどうかを返す．
+/**
+wing1 の終点と wing2 の始点が同じ頂点かどうかを返す．
+
+@param  wing1  前の Wing
+@param  wing2  次の Wing
+@retval true   つながっている
+@retval false  つながっていない
+*/
 DllExport  bool  jbxl::IsConnectEdges(BREP_WING* wing1, BREP_WING* wing2)
 {
     if (GetWingOtherSide(wing1)->vertex==wing2->vertex) return true;

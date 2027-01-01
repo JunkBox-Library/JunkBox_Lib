@@ -2,7 +2,7 @@
 #define  __JBXL_OPENNI_DEV_H_
 
 /**
-@brief    OpenNI 1 デバイス ヘッダ
+@brief    OpenNI 1/NITE のデバイスを扱うクラス COpenNiDevice と，ユーザの検出・姿勢の調整のコールバック関数の宣言
 @file     OpenNiDevice.h
 */
 

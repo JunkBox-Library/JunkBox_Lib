@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    受信した内容をファイル log に記録する，簡易 UDP チャットのサーバのデバッグ用の版
+@file     udp_chat_server_debug.c
+*/
+
 /*
 演習用　簡易UDP_CHATシステム サーバ v2.0
                         by Fumi.Iseki '06 6/7

@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    ファイル xxx の JSON を解析し，文字列に逆変換して表示する試験プログラム
+@file     json_test4.c
+*/
+
+/*
     JSON TEST Program 
 */
 

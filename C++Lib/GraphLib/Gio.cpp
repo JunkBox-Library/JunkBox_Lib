@@ -1,7 +1,9 @@
 ﻿/**
-@brief    グラフィック用（含CT画像）ファイル入出力関数  
+@brief    SUN Raster，CT (Moon)，DICOM，JPEG，共通形式，ユーザ指定形式の画像ファイルの読み書き
 @file     Gio.cpp
 @author   Fumi.Iseki (C)
+
+ファイルの種類を自動判別し，共通画像ヘッダ CmnHead に読み込む．DICOM は読み込みだけに対応する．
 */
 
 #include "tools++.h"
@@ -623,6 +625,7 @@ MSGraph<sWord>   jbxl::readDicomFile(const char* fn)
 
 DICOM形式のデータを読み込む．
 
+@param  fn  ファイル名
 @attention
 現在はまだ限定的な機能しか持たない．
 
@@ -667,6 +670,8 @@ MSGraph<sWord>   jbxl::readDicomData(FILE* fp, int fsize)
 
 DICOM形式（16bit画素，リトルエンディアン）のデータを読み込む．画素はホストのバイト順になる．
 
+@param  fp     DICOM のファイル．この関数では閉じない
+@param  fsize  ファイルの大きさ（バイト）
 @return 読み込んだデータ．エラーの場合は gp が NULL で，xs と state にエラーコードが入る．
 */
 MSGraph<sWord>   jbxl::readDicomData(FILE* fp, int fsize)
@@ -976,12 +981,14 @@ CmnHead  jbxl::readXHeadFile(const char* fn, CmnHead* chd, bool cnt=false)
 USERSET_DATAの場合は chd を指定する．また chdの kind にはオプションの情報も入れられる（現在はエンディアンのみ）
 
 サポートしているデータ形式は, 
-- Common 形式  : Common 形式にしたがって読み込む．(CT_RGN_SLは未サポート)
-- Sun Raster　 : Common 形式に変換する．ヘッダは RAS_DATA になる 
-- Moon(CT)　　 : Common 形式に変換する．ヘッダは MOON_DATA になる．
-- DICOM        : Common 形式に変換する．512x512xZ固定．ヘッダは DICOM_DATAになる．
-- USERSET_DATA : CmnHead* chd でヘッダ情報を指定して，読み込みを行う．ヘッダは USERSET_DATAになる．
-- Unkonwn 　　 : ファイルをそのまま，hd->grptrへ読み込む．ヘッダは UN_KNOWN_DATA になる．
+<ul>
+<li>Common 形式  : Common 形式にしたがって読み込む．(CT_RGN_SLは未サポート)</li>
+<li>Sun Raster　 : Common 形式に変換する．ヘッダは RAS_DATA になる</li>
+<li>Moon(CT)　　 : Common 形式に変換する．ヘッダは MOON_DATA になる．</li>
+<li>DICOM        : Common 形式に変換する．512x512xZ固定．ヘッダは DICOM_DATAになる．</li>
+<li>USERSET_DATA : CmnHead* chd でヘッダ情報を指定して，読み込みを行う．ヘッダは USERSET_DATAになる．</li>
+<li>Unkonwn 　　 : ファイルをそのまま，hd->grptrへ読み込む．ヘッダは UN_KNOWN_DATA になる．</li>
+</ul>
 
 ただし，UN_KNOWN_DATAの場合は CmnHaedの hd->kind, hd->lsize(ファイル長), hd->gptrのみ有効．
 
@@ -1230,13 +1237,15 @@ CmnHead  jbxl::readCmnHeadFile(const char* fn, CmnHead* chd, bool cnt=false)
 データ種別を chdで指定して，グラフィックデータを読み込み，Common 形式に変換する．
 
 サポートしているデータ形式は, 
-- Common 形式  : Common 形式にしたがって読み込む．(CT_RGN_SLは未サポート)
-- Sun Raster　 : Common 形式に変換する．ヘッダは RAS_DATA になる 
-- Moon(CT)　　 : Common 形式に変換する．ヘッダは MOON_DATA になる．
-- DICOM        : Common 形式に変換する．512x512xZ固定．ヘッダは DICOM_DATAになる．
-- USERSET_DATA : CmnHead* chd でヘッダ情報を指定して，読み込みを行う．ヘッダは USERSET_DATAになる．
-- Jpeg         : Common 形式に変換する．ヘッダは JPEG_RGB_DATAになる．ただしモノクロJPEGの場合は JPEG_MONO_DATA
-- Tiff         : 未サポート．Common 形式に変換する．ヘッダは TIFF_DATAになる．
+<ul>
+<li>Common 形式  : Common 形式にしたがって読み込む．(CT_RGN_SLは未サポート)</li>
+<li>Sun Raster　 : Common 形式に変換する．ヘッダは RAS_DATA になる</li>
+<li>Moon(CT)　　 : Common 形式に変換する．ヘッダは MOON_DATA になる．</li>
+<li>DICOM        : Common 形式に変換する．512x512xZ固定．ヘッダは DICOM_DATAになる．</li>
+<li>USERSET_DATA : CmnHead* chd でヘッダ情報を指定して，読み込みを行う．ヘッダは USERSET_DATAになる．</li>
+<li>Jpeg         : Common 形式に変換する．ヘッダは JPEG_RGB_DATAになる．ただしモノクロJPEGの場合は JPEG_MONO_DATA</li>
+<li>Tiff         : 未サポート．Common 形式に変換する．ヘッダは TIFF_DATAになる．</li>
+</ul>
 
 @param         fn   読み込むを行うファイル名．
 @param[in,out] chd  ファイルのヘッダ情報を入れる．
@@ -1420,7 +1429,7 @@ CT_DATA, CT_3DM, CT_3D_VOL 場合はそのまま共通形式 (ヘッダはその
 @b CT_DATA, @b USERSET_DATA, @b CT_3DM, @b CT_3D_VOL, @b RAS_DATA, @b MOON_DATA, @b JPEG_RGB_DATA, @b JPEG_MONO_DATA, @b JPEG16_XXX_DATA
 
 ヘッダに必要な情報は
-@b hd->kind, @b xsize, @b ysize, @b zsize, @b depth, @b grptr, @b (buf)　　　　( )は省略可.
+@b hd->kind, @b xsize, @b ysize, @b zsize, @b depth, @b grptr, (buf)　　　　( )は省略可.
 
 @param  fn   保存するファイル名．
 @param  hd   保存するデータを既述した共通ヘッダ．
@@ -1513,7 +1522,7 @@ CT_DATA, CT_3DM, CT_3D_VOL 場合はそのまま共通形式(ヘッダ種別は�
 @b CT_DATA, @b USERSET_DATA, @b CT_3DM, @b CT_3D_VOL, @b RAS_DATA, @b MOON_DATA, @b JPEG_RGB_DATA, @b JPEG_MONO_DATA
 
 ヘッダに必要な情報は @n
-@b hd->kind, @b xsize, @b ysize, @b zsize, @b depth, @b grptr, @b (buf)　　　　( )は省略可.
+@b hd->kind, @b xsize, @b ysize, @b zsize, @b depth, @b grptr, (buf)　　　　( )は省略可.
 
 @param  fp   保存するファイルの識別子．
 @param  hd   保存するデータを既述した共通ヘッダ．

@@ -1,9 +1,11 @@
 ﻿/**
-@brief    PNG TOOL
+@brief    libpng を使った PNG 画像の読み込みと書き出し，WSGraph・BSGraph との変換 (C 言語用)
 @file
 @version  0.9
 @date     2024/07/19
 @author   Fumi.Iseki (C)
+
+画像の大きさなどの上限を指定して読み込む関数もある．ENABLE_PNG が定義されている場合だけ有効になる．
 
 @attention
 */
@@ -147,6 +149,9 @@ int  write_png_file(const char* fname, PNGImage* png)
 WSGraph  PNGImage2WSGraph(PNGImage png)
 
 PNGデータをチャンネル分解して，WSGraphに格納する．
+
+@param  png  PNG 画像データ．変更しない
+@return 成分ごとに z方向の面に分けた画像 (zs = png.col)．要 free_WSGraph()．失敗した場合は gp が NULL で，state にエラー番号が入る
 */
 WSGraph  PNGImage2WSGraph(PNGImage png)
 {
@@ -174,6 +179,9 @@ WSGraph  PNGImage2WSGraph(PNGImage png)
 BSGraph  PNGImage2BSGraph(PNGImage png)
 
 PNGデータをチャンネル分解して，BSGraphに格納する．
+
+@param  png  PNG 画像データ．変更しない
+@return 成分ごとに z方向の面に分けた画像 (zs = png.col)．要 free_BSGraph()．失敗した場合は gp が NULL で，state にエラー番号が入る
 */
 BSGraph  PNGImage2BSGraph(PNGImage png)
 {
@@ -198,6 +206,12 @@ BSGraph  PNGImage2BSGraph(PNGImage png)
 
 /**
 PNGImage  WSGraph2PNGImage(WSGraph vp)
+
+成分ごとに z方向の面に分かれた WSGraph を，PNG 画像データに変換する．
+@param  vp  変換する画像．zs が成分の数（1: グレー，2: グレー＋アルファ，3: RGB，4: RGBA）になる．輝度値は下位 8bit だけを使用する
+@return PNG 画像データ．要 free_PNGImage()．失敗した場合は gp が NULL で，state にエラー番号が入る
+@n      state の値: JBXL_GRAPH_IVDCOLOR_ERROR（zs が 1～4 でない），JBXL_GRAPH_NODATA_ERROR（vp.gp が NULL），
+@n      JBXL_GRAPH_IVDARG_ERROR（xs, ys が 0以下，又は画素の総数が int を超える），JBXL_GRAPH_MEMORY_ERROR（メモリ不足）
 */
 PNGImage  WSGraph2PNGImage(WSGraph vp)
 {
@@ -207,8 +221,7 @@ PNGImage  WSGraph2PNGImage(WSGraph vp)
     png.xs  = vp.xs;
     png.ys  = vp.ys;
     png.col = vp.zs;
-    int length = png.xs*png.ys*png.col;
-    
+
     if      (vp.zs==1) png.type = PNG_COLOR_TYPE_GRAY;
     else if (vp.zs==2) png.type = PNG_COLOR_TYPE_GA;
     else if (vp.zs==3) png.type = PNG_COLOR_TYPE_RGB;
@@ -218,6 +231,19 @@ PNGImage  WSGraph2PNGImage(WSGraph vp)
         png.state = JBXL_GRAPH_IVDCOLOR_ERROR;
         return png;
     }
+
+    if (vp.gp==NULL) {
+        memset(&png, 0, sizeof(PNGImage));
+        png.state = JBXL_GRAPH_NODATA_ERROR;
+        return png;
+    }
+    if (vp.xs<=0 || vp.ys<=0 || vp.xs>INT_MAX/vp.zs/vp.ys) {
+        memset(&png, 0, sizeof(PNGImage));
+        png.state = JBXL_GRAPH_IVDARG_ERROR;
+        return png;
+    }
+
+    int length = png.xs*png.ys*png.col;
     png.gp = (uByte*)malloc(sizeof(uByte)*length);
     if (png.gp==NULL) {
         memset(&png, 0, sizeof(PNGImage));
@@ -244,6 +270,12 @@ PNGImage  WSGraph2PNGImage(WSGraph vp)
 
 /**
 PNGImage  BSGraph2PNGImage(BSGraph vp)
+
+成分ごとに z方向の面に分かれた BSGraph を，PNG 画像データに変換する．
+@param  vp  変換する画像．zs が成分の数（1: グレー，2: グレー＋アルファ，3: RGB，4: RGBA）になる
+@return PNG 画像データ．要 free_PNGImage()．失敗した場合は gp が NULL で，state にエラー番号が入る
+@n      state の値: JBXL_GRAPH_IVDCOLOR_ERROR（zs が 1～4 でない），JBXL_GRAPH_NODATA_ERROR（vp.gp が NULL），
+@n      JBXL_GRAPH_IVDARG_ERROR（xs, ys が 0以下，又は画素の総数が int を超える），JBXL_GRAPH_MEMORY_ERROR（メモリ不足）
 */
 PNGImage  BSGraph2PNGImage(BSGraph vp)
 {
@@ -253,8 +285,7 @@ PNGImage  BSGraph2PNGImage(BSGraph vp)
     png.xs  = vp.xs;
     png.ys  = vp.ys;
     png.col = vp.zs;
-    int length = png.xs*png.ys*png.col;
-    
+
     if      (vp.zs==1) png.type = PNG_COLOR_TYPE_GRAY;
     else if (vp.zs==2) png.type = PNG_COLOR_TYPE_GA;
     else if (vp.zs==3) png.type = PNG_COLOR_TYPE_RGB;
@@ -265,6 +296,18 @@ PNGImage  BSGraph2PNGImage(BSGraph vp)
         return png;
     }
 
+    if (vp.gp==NULL) {
+        memset(&png, 0, sizeof(PNGImage));
+        png.state = JBXL_GRAPH_NODATA_ERROR;
+        return png;
+    }
+    if (vp.xs<=0 || vp.ys<=0 || vp.xs>INT_MAX/vp.zs/vp.ys) {
+        memset(&png, 0, sizeof(PNGImage));
+        png.state = JBXL_GRAPH_IVDARG_ERROR;
+        return png;
+    }
+
+    int length = png.xs*png.ys*png.col;
     png.gp = (uByte*)malloc(sizeof(uByte)*length);
     if (png.gp==NULL) {
         memset(&png, 0, sizeof(PNGImage));
@@ -291,6 +334,9 @@ PNGImage  BSGraph2PNGImage(BSGraph vp)
 
 /**
 void  free_PNGImage(PNGImage* png)
+
+PNG 画像データの領域を解放する．構造体自体は解放しない．
+@param[in,out] png  解放するデータ．解放後は全てのメンバが 0 になる．NULL なら何もしない
 */
 void  free_PNGImage(PNGImage* png)
 {

@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_TGA_TOOl_H_
 
 /**
-@brief    TGAグラフィックデータ定義用ヘッダ  
+@brief    TGA の画像データのクラス TGAImage の定義と，読み書き用の関数，MSGraph との変換のテンプレート関数
 @file     TgaTool.h
 @version  1.0β
 @date     2024/02/15
@@ -71,7 +71,7 @@ int         setupTGAData(TGAImage* tga, bool rle);
 
 
 /**
-`template <typename T>  MSGraph<T> TGAImage2MSGraph(TGAImage tga)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt; TGAImage2MSGraph(TGAImage tga)</code>
 
 TGAイメージデータを MSGraph型イメージデータに変換する
 
@@ -160,7 +160,7 @@ template <typename T>  MSGraph<T> TGAImage2MSGraph(TGAImage tga)
 
 
 /**
-`template <typename T>  TGAImage  MSGraph2TGAImage(MSGraph<T> vp, bool rle)`
+<code>template &lt;typename T&gt;  TGAImage  MSGraph2TGAImage(MSGraph&lt;T&gt; vp, bool rle)</code>
 
 MSGraph型イメージデータを TGAイメージデータに変換する
 ヘッダ情報は変換しない（別途変換する）．

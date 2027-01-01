@@ -1,0 +1,132 @@
+/**
+@mainpage JunkBox_Lib
+
+C 言語用の静的ライブラリ <b>v2.0.0</b> のマニュアルです．主に Linux で使用します．
+ファイル，文字列，通信，データ形式，画像の処理など，よく使う関数を集めています．
+C++ 用のクラスは，同じリポジトリの <code>C++Lib</code> にあり，マニュアルは別に作成します．
+
+@section main_s1 フォルダ
+
+<ul>
+  <li><code>Lib</code>：基本の関数．他のフォルダの関数も使用します．
+  </li>
+  <li><code>xLib</code>：通信プロトコルやデータ形式などの拡張関数．外部のライブラリが必要なものがあります．
+  </li>
+  <li><code>gLib</code>：画像の処理とファイル入出力．
+  </li>
+  <li><code>C++Lib</code>：C++ 用のクラス．
+  </li>
+</ul>
+
+@section main_s2 やりたいこととファイル
+
+<ul>
+  <li>可変長のデータや文字列を扱う：@ref buffer.h "buffer.h"
+  </li>
+  <li>ファイルの読み書き，文字列，ファイル名の処理：@ref tools.h "tools.h"
+  </li>
+  <li>設定ファイルの読み込み，日時，その他の拡張ツール：@ref xtools.h "xtools.h"
+  </li>
+  <li>リスト，木構造：@ref tlist.h "tlist.h"，@ref ttree.h "ttree.h"
+  </li>
+  <li>XML，JSON を読む，作る：@ref txml.h "txml.h"，@ref tjson.h "tjson.h"
+  </li>
+  <li>TCP/UDP で通信する（IPv4/IPv6）：@ref network.h "network.h"
+  </li>
+  <li>IPアドレスと範囲の判定：@ref ipaddr_tool.h "ipaddr_tool.h"
+  </li>
+  <li>HTTP/HTTPS で通信する：@ref http_tool.h "http_tool.h"，@ref https_tool.h "https_tool.h"
+  </li>
+  <li>暗号化，SSL/TLS，鍵の交換：@ref ssl_tool.h "ssl_tool.h"，@ref dh_tool.h "dh_tool.h"
+  </li>
+  <li>パスワードの照合：@ref password.h "password.h"
+  </li>
+  <li>LLSD（OpenSimulator/Second Life のデータ）を読む：@ref llsd_tool.h "llsd_tool.h"
+  </li>
+  <li>BVH（モーションデータ）を読む，書く：@ref bvh_tool.h "bvh_tool.h"
+  </li>
+  <li>gzip，tar を扱う：@ref gz_tool.h "gz_tool.h"，@ref tar_tool.h "tar_tool.h"
+  </li>
+  <li>ASN.1/DER を読む：@ref asn1_tool.h "asn1_tool.h"
+  </li>
+  <li>ベクトル，行列，数学関数，ノイズ：@ref matrix.h "matrix.h"，@ref mt.h "mt.h"，@ref noise.h "noise.h"
+  </li>
+  <li>SMTP，SIP，MIME を扱う：@ref smtp_tool.h "smtp_tool.h"，@ref sip_tool.h "sip_tool.h"，@ref mime_tool.h "mime_tool.h"
+  </li>
+  <li>データベース，LDAP を使う：@ref mysql_tool.h "mysql_tool.h"，@ref bdb_tool.h "bdb_tool.h"，@ref ldap_tool.h "ldap_tool.h"
+  </li>
+  <li>画像を読む，書く：@ref gio.h "gio.h"，@ref jpeg_tool.h "jpeg_tool.h"，@ref png_tool.h "png_tool.h"，@ref jp2k_tool.h "jp2k_tool.h"，@ref tiff_tool.h "tiff_tool.h"
+  </li>
+  <li>画像を処理する：@ref graph.h "graph.h"，@ref gmt.h "gmt.h"
+  </li>
+  <li>画像を X Window に表示する：@ref openX.h "openX.h"
+  </li>
+</ul>
+
+関数名の一部を覚えている場合は，右上の検索か「ファイル」の一覧から探せます．
+
+@section main_s3 外部ライブラリが必要なもの
+
+<code>configure</code> のオプションで有効にします．例：<code>./configure \--enable-ssl \--enable-jpeg \--enable-ldap</code>
+
+<ul>
+  <li>SSL/TLS，HTTPS，共通鍵暗号（<code>ENABLE_SSL</code>）：@ref ssl_tool.h "ssl_tool.h"，@ref dh_tool.h "dh_tool.h"，@ref https_tool.h "https_tool.h"
+  </li>
+  <li>gzip（<code>ENABLE_ZLIB</code>）：@ref gz_tool.h "gz_tool.h"
+  </li>
+  <li>JPEG，PNG，JPEG 2000（<code>ENABLE_JPEG</code>，<code>ENABLE_PNG</code>，<code>ENABLE_OPENJPEG</code>）：@ref jpeg_tool.h "jpeg_tool.h"，@ref png_tool.h "png_tool.h"，@ref jp2k_tool.h "jp2k_tool.h"
+  </li>
+  <li>LDAP，MySQL，Berkeley DB（<code>ENABLE_LDAP</code>，<code>ENABLE_MYSQL</code>，<code>ENABLE_BERKELEYDB</code>）：@ref ldap_tool.h "ldap_tool.h"，@ref mysql_tool.h "mysql_tool.h"，@ref bdb_tool.h "bdb_tool.h"
+  </li>
+</ul>
+
+@section main_s4 忘れやすい約束
+
+<ul>
+  <li><b>Buffer の解放</b>：<code>make_Buffer()</code> などで自分が作った Buffer と，関数が新しく作って返す Buffer は，使い終わったら <code>free_Buffer()</code> で解放します．構造体やリストなどが持っている Buffer を借りているだけの場合は，解放しません．<code>char*</code> も同じで，説明に「要 free」とあるものは <code>free()</code> で解放し，「禁 free」とあるものは解放しません．
+  </li>
+  <li><b>Buffer の代入は複製ではありません</b>：<code>a = b</code> は同じ領域を共有します．複製するには <code>dup_Buffer()</code> を使います．
+  </li>
+  <li><b>ソケットの失敗は負数</b>：0 も有効な記述子なので，<code>if (sock&lt;0)</code> で判定します．<code>if (sock==0)</code> や <code>if (sock&lt;=0)</code> ではありません．
+  </li>
+  <li><b>エラー番号</b>：<code>JBXL_*_ERROR</code> は負数です．一覧は @ref jbxl_state.h "jbxl_state.h" にあります．
+  </li>
+  <li><b>Windows の通信</b>：最初に <code>init_network()</code>，最後に <code>cleanup_network()</code> を呼びます．
+  </li>
+  <li><b>タイムアウトの単位は秒</b>：<code>tm</code> などの引数は，特に説明が無ければ秒です．
+  </li>
+  <li><b>画像の state</b>：画像を読む関数は，失敗しても画像の構造体を返します．<code>state</code> が負数でないことを確かめます．
+  </li>
+</ul>
+
+@section main_s5 入っていないもの
+
+<ul>
+  <li>network4.h と cipher.h は，以前の IPv4 専用の通信関数と暗号関数です．新しい関数と同じ名前のものがあるため，このマニュアルには載せていません．
+  </li>
+</ul>
+
+@section main_s6 このドキュメントの作り方
+
+ライブラリのフォルダ（<code>doxygen.conf</code> のある場所）で，次のように実行します．
+
+@verbatim
+doxygen doxygen.conf
+@endverbatim
+
+<ul>
+  <li><code>html</code> フォルダに HTML が出力されます．生成物は Git の管理には加えません．
+  </li>
+  <li>継承や呼び出しの図を作るには Graphviz の <code>dot</code> が必要です（<code>dot</code> のあるフォルダを PATH に入れておきます）．無い場合は，図を無効にして実行します．
+
+@verbatim
+(cat doxygen.conf; echo "HAVE_DOT = NO") | doxygen -
+@endverbatim
+
+  </li>
+  <li>説明の足りない関数を調べるには <code>doxygen doxygen_check.conf</code> を実行します．結果は <code>doxygen_check.log</code> に出力されます（HTML は作りません）．
+  </li>
+  <li>SSL などの条件付きの関数も載せるため，<code>doxygen.conf</code> の <code>PREDEFINED</code> でマクロを有効にしています．ここに載っている関数が，手元の構成で使えるとは限りません．
+  </li>
+</ul>
+*/

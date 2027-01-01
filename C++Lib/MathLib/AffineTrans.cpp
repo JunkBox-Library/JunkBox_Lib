@@ -1,5 +1,5 @@
 ﻿/**
-@brief    Affine変換 ライブラリ
+@brief    AffineTrans.h のテンプレートクラスをライブラリに含めるためのファイル（関数の定義は無い）
 @file     AffineTrans.cpp
 @author   Fumi.Iseki (C)
 */

@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    JSON ファイルを解析し，ツリーと JSON の両方の形式で表示する試験プログラム
+@file     json_file.c
+*/
+
+/*
     JSON TEST Program 
 */
 

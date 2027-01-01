@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    TCP で受信した文章を，接続元と時刻を付けて HTML ファイルに追記する簡易掲示板サーバのサンプルプログラム
+@file     bbs.c
+*/
+
 #include "network.h"
 #include <time.h>
 #include <signal.h>

@@ -1,8 +1,10 @@
 ﻿/**
-@brief    X-Winow 表示用関数
+@brief    画像 (WSGraph) を X Window に濃淡表示する関数
 @file
 @version  2.11
 @author   Fumi.Iseki (C)
+
+X11 がある環境だけで使用できる．DISABLE_X11 が定義されていると無効になる．
 */
 
 #include <limits.h>
@@ -227,7 +229,14 @@ openX  displayOpen(int xs, int ys, int cflg)
 }
 
 
-/// 描画色を設定する．r, g, b は 0.0 ～ 1.0（範囲外は丸める）で，各 5段階のうち最も近い色を使う．
+/**
+描画色を設定する．r, g, b は 0.0 ～ 1.0（範囲外は丸める）で，各 5段階のうち最も近い色を使う．
+
+@param  xid  openX 型の変数（ウィンドウの情報）
+@param  r    赤の強さ．0.0～1.0．範囲外は端の値にする
+@param  g    緑の強さ．0.0～1.0．範囲外は端の値にする
+@param  b    青の強さ．0.0～1.0．範囲外は端の値にする
+*/
 void  set_color(openX xid, double r, double g, double b)
 {
     int ir, ig, ib;

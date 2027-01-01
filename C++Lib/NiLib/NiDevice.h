@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_NIDEVICE_H_
 
 /**
-@brief    OpenNI/OpenNI2 共通の定義 ヘッダ
+@brief    OpenNI 1 と OpenNI2 で共通に使用する，ジョイント数，ユーザ数，デバイスの種類と状態の定義
 @file     NiDevice.h
 */
 

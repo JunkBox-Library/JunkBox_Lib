@@ -1,4 +1,9 @@
-﻿#include "network.h"
+﻿/**
+@brief    Web サーバに GET 要求を送り，recv_http_header() でヘッダと本文を分けて受信するクライアントのサンプルプログラム
+@file     tcp-2.c
+*/
+
+#include "network.h"
 #include "tlist.h"
 #include "http_tool.h"
 

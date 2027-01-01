@@ -2,7 +2,7 @@
 #define  __JBXL_JBXL_ASN1_NODE_H_
 
 /**
-@brief    ASN.1 のノードとタグの定義 ヘッダ
+@brief    ASN.1 のタグ番号の定数の定義と，タグやオブジェクト識別子を表示する関数の宣言
 @file     asn1_node.h
 */
 

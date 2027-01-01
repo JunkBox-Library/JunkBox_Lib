@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    簡易 UDP チャットの入力クライアントを最小限にしたもの (接続先は固定)
+@file     udp_chat_inp_tiny.c
+*/
+
 #include "network.h"
 
 #define  BUFL  1024

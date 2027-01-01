@@ -1,9 +1,11 @@
 ﻿/**
-@brief    グラフィックデータ定義
+@brief    C 言語用の画像データ (BSGraph, WSGraph, FSGraph, ISGraph, VSGraph, MSGraph) の確保，初期化，型の変換
 @file
 @version  3.0
 @author   Fumi.Iseki (C) 
 @date     2002/08/01
+
+共通画像ヘッダ CmnHead の初期化と解放，画素の間隔の比 RZxy の設定も行う．
 */
 
 
@@ -894,6 +896,8 @@ int  chk_RZxy(void)
 
 z軸のひずみを設定が設定されているかどうかをチェックする．
 
+@retval TRUE   設定されている
+@retval FALSE  設定されていない
 */
 int  chk_RZxy(void)   
 {

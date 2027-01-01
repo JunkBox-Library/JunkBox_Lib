@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    UDP で "OK" の行を受信すると，文字列を返すサーバのサンプルプログラム (ポート 8000)
+@file     udp_s-0.c
+*/
+
 #include "network.h"
 
 

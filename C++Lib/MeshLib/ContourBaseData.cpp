@@ -1,4 +1,11 @@
-﻿
+﻿/**
+@brief    三角形ポリゴンの頂点，法線，UV，スキンの重みを持つ基本データのクラスの実装
+@file     ContourBaseData.cpp
+
+ContourTriData，ContourBaseData，TriPolygonData，SkinJointData の確保，解放，複製，拡大縮小，移動，回転と，
+TriPolygonData の配列の複製，結合，解放を行う．
+*/
+
 #include "ContourBaseData.h"
 
 
@@ -186,6 +193,7 @@ a の複製を新しい領域に作る．自分自身の複製は何もしない
 既に持っている領域は解放しない (浅いコピーで他から参照されている場合があり，単独で所有しているかを確認できないため)．
 このオブジェクトが単独で所有している場合は，先に free() を呼ぶこと．
 
+@param  a  複製元
 @retval true  成功 (自分自身の場合も含む)．
 @retval false 失敗．このオブジェクトは変更しない．
 */
@@ -293,6 +301,7 @@ a の複製を作る．weight は新しい領域にコピーする．自分自�
 このオブジェクトが単独で所有している場合は，先に free() を呼ぶこと．@n
 以前の版は古い weight を常に解放していた．
 
+@param  a  複製元
 @retval true  成功 (自分自身の場合も含む)．
 @retval false weight のメモリを確保できなかった．このオブジェクトは変更しない．
 */
@@ -361,6 +370,9 @@ TriPolygonData*  jbxl::dupTriPolygonData(TriPolygonData* data, int num)
 
 TriPolygonData の配列 (num個) を複製する．戻り値の配列は new[] で確保されるので，freeTriPolygonData(p, num) で解放する．
 
+@param  data  複製元の配列
+@param  num   配列の要素数
+@return 複製した配列
 @retval NULL 失敗．
 */
 TriPolygonData* jbxl::dupTriPolygonData(TriPolygonData* data, int num)
@@ -386,6 +398,11 @@ TriPolygonData*  jbxl::joinTriPolygonData(TriPolygonData*& first, int num_p, Tri
 二つの TriPolygonData の配列を結合した新しい配列を返す．成功した場合，first と next は解放されて NULL になる．@n
 どちらかが NULL の場合はもう一方をそのまま返す．配列は new[] で確保されたものでなければならない．
 
+@param[in,out] first  前に置く配列
+@param         num_p  first の要素数
+@param[in,out] next   後に置く配列
+@param         num_n  next の要素数
+@return 結合した配列
 @retval NULL 失敗．first と next は変更しない．
 */
 TriPolygonData*  jbxl::joinTriPolygonData(TriPolygonData*& first, int num_p, TriPolygonData*& next, int num_n)
@@ -426,6 +443,9 @@ TriPolygonData*  jbxl::joinTriPolygonData(TriPolygonData*& first, int num_p, Tri
 void  jbxl::freeTriPolygonData(TriPolygonData*& tridata, int n)
 
 new[] で確保した TriPolygonData の配列を解放する．各要素の weight はデストラクタ (free()) で解放される．
+
+@param[in,out] tridata  解放する配列．解放後は NULL になる
+@param         n        配列の要素数．0以下の場合は何もしない
 */
 void  jbxl::freeTriPolygonData(TriPolygonData*& tridata, int n)
 {

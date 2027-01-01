@@ -1,5 +1,5 @@
 ﻿/** 
-@brief   ネットワーク用ライブラリ
+@brief   IPv4 専用のネットワーク用関数の旧版（現在は使用していない記録用のファイル）
 @file    network4.c  for IPv4
 @author  Fumi.Iseki (C)
 

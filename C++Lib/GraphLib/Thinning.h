@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_THINNING_H_
 
 /**
-@brief    細線化関数
+@brief    3D 画像の細線化と，中心線の抽出のテンプレート関数
 @file     Thinning.h
 @author   Fumi.Iseki (C)
 
@@ -27,7 +27,7 @@ bool    deletable_5(int* v);
 
 
 /**
-`template <typename T>  MSGraph<T>  centerLine(MSGraph<T> gx, int mode)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  centerLine(MSGraph&lt;T&gt; gx, int mode)</code>
 
 3D画像に対して，連結数に基づいた細線化を行う．
 
@@ -253,7 +253,7 @@ template <typename T>  int  nonZeroBoxel(MSGraph<T> vp, int n)
 
 
 /**
-`template <typename T>  bool deletable(MSGraph<T> vp, int n, int c, int d)`
+<code>template &lt;typename T&gt;  bool deletable(MSGraph&lt;T&gt; vp, int n, int c, int d)</code>
 
 n で示されるボクセルが削除可能かどうか判定する．
 

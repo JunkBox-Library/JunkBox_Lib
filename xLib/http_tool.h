@@ -2,7 +2,7 @@
 #define  __JBXL_HTTP_TOOL_H_
 
 /** 
-@brief   HTTP ツールライブラリ ヘッダ
+@brief   HTTP のヘッダと本文の送受信，ヘッダの解析，簡易 Web プロキシの関数と，HTTP のメソッド・状態の定数の宣言
 @file    http_tool.h
 @author  Fumi.Iseki (C)
 

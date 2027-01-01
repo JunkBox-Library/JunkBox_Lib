@@ -2,7 +2,7 @@
 #define  __JBXL_PROTOCOL_H_
 
 /**
-@brief   プロトコル解析ライブラリ ヘッダ
+@brief   「キー: 値」形式のプロトコルヘッダを tList に分解し，検索・変更・復元する関数とキーの定数の宣言
 @file    protocol.h
 @author  Fumi.Iseki (C)
 @date    2009/02/05

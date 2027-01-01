@@ -2,11 +2,13 @@
 #define  __JBXL_COMMON_HEADER_
 
 /** 
-@brief   汎用共通ヘッダ
+@brief   全ライブラリ共通の基本型，定数，マクロの定義と，Windows/Linux の差を吸収する宣言
 @file    common.h
 @version 5.2
 @author  Fumi.Iseki (C)
 @date    2020/11/22
+
+符号なし型や 16bit 型の別名，TRUE/FALSE，バッファの標準サイズ，ビット操作などを定義する．
 */
 
 #ifdef HAVE_CONFIG_H

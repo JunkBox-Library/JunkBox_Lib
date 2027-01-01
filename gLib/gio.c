@@ -1,9 +1,11 @@
 ﻿/**
-@brief    グラフィック用ファイル入出力関数
+@brief    SUN Raster，CT (Moon)，DICOM，共通形式，ユーザ指定形式の画像ファイルの読み書き (C 言語用)
 @file
 @version  3.2
 @date     2027/01/01
 @author   Fumi.Iseki (C)
+
+読み込んだデータは，CmnHead または濃淡画像の WSGraph に格納する．DICOM は読み込みだけに対応する．
 */
 
 #include <stdint.h>
@@ -197,9 +199,11 @@ static WSGraph cmn_to_wsgraph(CmnHead* hd, IRBound* rb)
 int  write_wsg_file(const char* fname, WSGraph gr)
 
 グラフィックデータgrを CTファイルとして書き出す．
-- gr.zs<=1 なら CT_DATAとして保存される．
-- gr.zs >1 なら CT_3DM として保存される．
-- RZxy!=1.0 ならヘッダにその情報が埋め込まれる．
+<ul>
+<li>gr.zs<=1 なら CT_DATAとして保存される．</li>
+<li>gr.zs >1 なら CT_3DM として保存される．</li>
+<li>RZxy!=1.0 ならヘッダにその情報が埋め込まれる．</li>
+</ul>
 
 @param  *fname             保存する際のファイル名．
 @param  gr                 保存するグラフィックデータ．
@@ -282,9 +286,11 @@ int  write_ras_file(const char* fname, WSGraph gr)
 int  write_file_rb(const char* fname, WSGraph gr, IRBound rb)
 
 グラフィックデータgrを 境界データ付き CTファイルとして書き出す．
-- 境界データは共通ヘッダの種別 (HAS_RBOUND) で識別するため，gr.zs<=1 でも CT_3DM として保存される．
-- 境界データは CTヘッダの sWord 領域に保存されるため，-32768〜32767 の範囲で保存される．
-- RZxy!=1.0 ならヘッダにその情報が埋め込まれる．
+<ul>
+<li>境界データは共通ヘッダの種別 (HAS_RBOUND) で識別するため，gr.zs<=1 でも CT_3DM として保存される．</li>
+<li>境界データは CTヘッダの sWord 領域に保存されるため，-32768〜32767 の範囲で保存される．</li>
+<li>RZxy!=1.0 ならヘッダにその情報が埋め込まれる．</li>
+</ul>
 
 @param  *fname  保存する際のファイル名．
 @param  gr      保存するグラフィックデータ．
@@ -345,10 +351,12 @@ WSGraph  read_wsg_file(const char* fname)
 
 画像寸法と画素深度 (1〜32bit) から計算したデータ長がデータ部の長さ以下であることを確認する．
 画素は次のように sWord に変換される．
-- 8bit以下: 1画素 1バイトの値．
-- 9〜16bit: 16bit はそのまま．9〜15bit は 2バイトのビッグエンディアン値．
-- 17bit以上: 1画素 (depth+7)/8 バイトのビッグエンディアン値の上位 15bit．
-  ただし SUN RASTER の 24/32bit は BGR 3色の平均値．
+<ul>
+<li>8bit以下: 1画素 1バイトの値．</li>
+<li>9〜16bit: 16bit はそのまま．9〜15bit は 2バイトのビッグエンディアン値．</li>
+<li>17bit以上: 1画素 (depth+7)/8 バイトのビッグエンディアン値の上位 15bit．
+  ただし SUN RASTER の 24/32bit は BGR 3色の平均値．</li>
+</ul>
 
 @param  fname  読み込むを行うファイル名．
 
@@ -464,15 +472,17 @@ int  write_ras_file_obit(const char* fn, CmnHead* hd, int obit)
 
 色々な画像データをSUN RASTER型式でファイルに保存する．2D (先頭の 1スライス) のみ．
 
-- 16bit の CT等のデータ (kind が RAS_DATA 以外) は obit で指定したビット数に変換する．
-  obit==8 なら最大値 (255以上) で 256階調に正規化し，それ以外なら 24bit で保存する．
-- それ以外は 8, 16, 24, 32bit のデータをそのまま保存する (obitは無視)．
-  16bit 画素はホストのバイト順とみなし，ネットワークバイト順で保存する．
-- ラスタ型は通常 RT_STANDARD (24/32bit は BGR の並び)．kind が RAS_DATA で hd->buf に SUN RASTER のヘッダ
+<ul>
+<li>16bit の CT等のデータ (kind が RAS_DATA 以外) は obit で指定したビット数に変換する．
+  obit==8 なら最大値 (255以上) で 256階調に正規化し，それ以外なら 24bit で保存する．</li>
+<li>それ以外は 8, 16, 24, 32bit のデータをそのまま保存する (obitは無視)．
+  16bit 画素はホストのバイト順とみなし，ネットワークバイト順で保存する．</li>
+<li>ラスタ型は通常 RT_STANDARD (24/32bit は BGR の並び)．kind が RAS_DATA で hd->buf に SUN RASTER のヘッダ
   (read_ras_data() が設定する) がある場合はその型を確認し，24/32bit の RT_FORMAT_RGB はそのまま保存する．
-  RT_BYTE_ENCODED などの未対応の型は JBXL_GRAPH_IVDARG_ERROR とする．
-- データ部は 1画素 depth/8 バイトの詰めた形式で，hd->lsize は xsize*ysize 画素分以上でなければならない．
-- 1行は 16bit 境界に揃えられる．カラーマップは保存しない．hd は変更しない．
+  RT_BYTE_ENCODED などの未対応の型は JBXL_GRAPH_IVDARG_ERROR とする．</li>
+<li>データ部は 1画素 depth/8 バイトの詰めた形式で，hd->lsize は xsize*ysize 画素分以上でなければならない．</li>
+<li>1行は 16bit 境界に揃えられる．カラーマップは保存しない．hd は変更しない．</li>
+</ul>
 
 @param  fn    保存するファイル名．
 @param  hd    保存するデータを既述した共通ヘッダ．
@@ -600,14 +610,16 @@ CT_3DM 場合はそのまま共通形式(ヘッダ種別 CT_3DM)で保存する�
     ( )は省略可.
 @endcode
 
-- CT(Moon)形式は 2D のみ (zsize<=1)．xsize, ysize は 32767 以下．
-  CTヘッダの xsize, ysize には切り取り (cutleft など) 前の大きさを書き込む．
-- データ部は 1画素 (depth+7)/8 バイト (depth は 1〜32) で，hd->lsize はその大きさ以上でなければならない．
+<ul>
+<li>CT(Moon)形式は 2D のみ (zsize<=1)．xsize, ysize は 32767 以下．
+  CTヘッダの xsize, ysize には切り取り (cutleft など) 前の大きさを書き込む．</li>
+<li>データ部は 1画素 (depth+7)/8 バイト (depth は 1〜32) で，hd->lsize はその大きさ以上でなければならない．
   16bit 画素はホストのバイト順とみなす．8bit以下は 1バイトの値，それ以外は
-  ビッグエンディアン値とみなし，16bit を超える場合は上位 16bit を保存する．
-- buf は CT_DATA, CT_3DM の場合のみ，先頭の sizeof(CTHead) バイトまで使用する (ホストのバイト順)．
-- RZxy, ZeroBase が設定されていれば CTヘッダに埋め込む．
-- hd は変更しない．
+  ビッグエンディアン値とみなし，16bit を超える場合は上位 16bit を保存する．</li>
+<li>buf は CT_DATA, CT_3DM の場合のみ，先頭の sizeof(CTHead) バイトまで使用する (ホストのバイト順)．</li>
+<li>RZxy, ZeroBase が設定されていれば CTヘッダに埋め込む．</li>
+<li>hd は変更しない．</li>
+</ul>
 
 @param  fn  保存するファイル名．
 @param  hd  保存するデータを既述した共通ヘッダ．

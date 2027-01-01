@@ -4,12 +4,12 @@
 #define  __JBXL_MYSQL_TOOL_H_
 
 /**
-@brief   MySQL用ライブラリ ヘッダ
+@brief   MySQL への接続と切断を行う関数の宣言
 @file    mysql_tool.h
 @author  Fumi.Iseki (C)
 
 @par コンパイルオプション
---I/usr/local/mysql/include -L/usr/local/mysql/lib/mysql -lmysqlclient
+<code>-I/usr/local/mysql/include -L/usr/local/mysql/lib/mysql -lmysqlclient</code>
 */ 
 
 //#include "common.h"

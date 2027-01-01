@@ -1,9 +1,12 @@
 /**
-@brief   Tiny JSON ライブラリ 
+@brief   JSON の文字列・ファイルを解析して tJson のツリーに変換し，検索，編集，文字列への逆変換を行う簡易ライブラリ
 @file
 @version 1.3.0
 @author  Fumi.Iseki (C)
 @date    2027/01/01
+
+分割して届くデータを順に解析することもできる．配列の中をどの深さまで解析するかは引数で指定する．
+ツリーは使用後に del_json() で解放する．
 
 @par タイトル
 サブセット版 JSON 簡易 Parser
@@ -674,6 +677,11 @@ tJson*  json_parse_seq(tJson* json, const char* str, int num)
     json = json_parse_seq(next, pp2, 99);
     json = json_parse_seq(next, pp3, 99);
 @endcode
+
+@param  json  前回の戻り値．最初に呼び出す時は NULL
+@param  str   JSON の文字列の断片．NULL の場合は何もしないで json を返す
+@param  num   パースする回数（json_parse_prop() の num と同じ）
+@return パースの途中の位置を指すノード．次の呼び出しの json に渡す
 */
 tJson*  json_parse_seq(tJson* json, const char* str, int num)
 {
@@ -1028,6 +1036,9 @@ tJson*  json_parse_file(const char* fn, int num)
 void  json_set_str_val(tJson* json, const char* val)
 
 json ノードに文字列の属性値(value)を設定する．
+
+@param  json  対象のノード．配列または {} のノード（JSON_BRACKET_NODE）の場合は，その最初の子を対象とする．NULL なら何もしない
+@param  val   設定する文字列．" で囲まれていない場合は " を補う．文字列の中のエスケープは行わない
 */
 void  json_set_str_val(tJson* json, const char* val)
 {
@@ -1063,6 +1074,9 @@ void  json_set_str_val(tJson* json, const char* val)
 void  json_set_int_val(tJson* json, int val)
 
 json ノードに整数の属性値(value)を設定する．
+
+@param  json  対象のノード．配列または {} のノード（JSON_BRACKET_NODE）の場合は，その最初の子を対象とする．NULL なら何もしない
+@param  val   設定する値
 */
 void  json_set_int_val(tJson* json, int val)
 {
@@ -1083,6 +1097,9 @@ void  json_set_uint_val(tJson* json, unsigned int val)
 
 json ノードに符号無し整数の属性値(value)を設定する．@n
 json_set_int_val() では INT_MAX を越える値が負の数になるので，glb の byteLength (2GiB 以上) などに使用する．
+
+@param  json  対象のノード．配列または {} のノード（JSON_BRACKET_NODE）の場合は，その最初の子を対象とする．NULL なら何もしない
+@param  val   設定する値
 */
 void  json_set_uint_val(tJson* json, unsigned int val)
 {
@@ -1106,6 +1123,8 @@ int  json_set_uint_val_checked(tJson* json, unsigned int val)
 json_set_uint_val() と同じく json ノードに符号無し整数の属性値(value)を設定する．設定の成否を返す．@n
 json_set_uint_val() は値の確保の失敗を返せない (void) ので，失敗を検出する必要がある場合 (glb の byteLength など) はこちらを使う．
 
+@param  json  対象のノード．JSON_BRACKET_NODE の場合は最初の子を対象とする
+@param  val   設定する値
 @retval TRUE   設定した．
 @retval FALSE  json が NULL（又は JSON_BRACKET_NODE で子が無い），又は値を確保できない．値と値の種類は変更しない．
 */
@@ -1129,6 +1148,9 @@ int  json_set_uint_val_checked(tJson* json, unsigned int val)
 void  json_set_real_val(tJson* json, float val)
 
 json ノードに実数(float) の属性値(value)を設定する．
+
+@param  json  対象のノード．配列または {} のノード（JSON_BRACKET_NODE）の場合は，その最初の子を対象とする．NULL なら何もしない
+@param  val   設定する値
 */
 void  json_set_real_val(tJson* json, float val)
 {
@@ -1148,6 +1170,9 @@ void  json_set_real_val(tJson* json, float val)
 void  json_copy_val(tJson* f_json, tJson* t_json)
 
 JSON ノードの f_json から t_json へ属性値をコピーする．
+
+@param  f_json  コピー元のノード．JSON_BRACKET_NODE の場合は最初の子を対象とする
+@param  t_json  コピー先のノード．JSON_BRACKET_NODE の場合は最初の子を対象とする
 */
 void  json_copy_val(tJson* f_json, tJson* t_json)
 {
@@ -1172,6 +1197,9 @@ void  json_copy_val(tJson* f_json, tJson* t_json)
 void  json_copy_data(tJson* f_json, tJson* t_json)
 
 JSON ノードの f_json から t_json へ属性名と属性値をコピーする．
+
+@param  f_json  コピー元のノード．JSON_BRACKET_NODE の場合は最初の子を対象とする
+@param  t_json  コピー先のノード．JSON_BRACKET_NODE の場合は最初の子を対象とする．ノードの種類も置き換える
 */
 void  json_copy_data(tJson* f_json, tJson* t_json)
 {
@@ -1212,6 +1240,10 @@ parent が [ の場合
 
 parent がそれ外の場合
    何の処理も行われない．
+
+@param  parent  追加先のノード（{}，値が {} のノード，または配列）
+@param  child   追加するツリー．先頭は { または [ のノードであること．追加に成功すると parent の一部になり，parent が {} の場合は child のノード自体は解放される
+@return 追加したノード．parent が {} の場合は最後に追加した子，配列の場合は child．追加できない場合（child に子が無い場合を含む）は NULL
 */
 tJson*  json_insert_child(tJson* parent, tJson* child)
 {
@@ -1358,6 +1390,8 @@ tJson*  json_insert_parse_strict(tJson* json, const char* str)
 json_insert_parse() と同じだが，str を完全にパースできた場合（json_parse() の state が JBXL_JSON_PARSED）だけ json に繋げる．
 不完全な入力，確保失敗等でパースが途中で終わった場合は，何も繋げずに NULL を返す（json_insert_parse() は途中までの内容を繋げる）．
 
+@param  json  追加先のノード
+@param  str   追加する JSON の文字列
 @return json_insert_parse() と同じ．失敗した場合は NULL
 */
 tJson*  json_insert_parse_strict(tJson* json, const char* str)
@@ -1377,6 +1411,10 @@ tJson*  json_insert_parse(tJson* json, const char* str)
 
 str をパースして json に繋げる．str は { または [ で始まる必要がある．
 パースで作った一時ツリーのうち，json に繋がなかった部分（アンカー等）はこの関数内で解放する．
+
+@param  json  追加先のノード．ANCHOR の場合は最初の子を対象とする
+@param  str   追加する JSON の文字列
+@return 追加したノード（json_insert_child() の戻り値）．引数が NULL，または追加できない場合は NULL
 */
 tJson*  json_insert_parse(tJson* json, const char* str)
 {
@@ -1396,6 +1434,8 @@ tJson*  json_append_obj_key(tJson* json, const char* key)
 
 json ツリー json に 属性名 key を持つオブジェクトノード "key":{} を追加する．
 
+@param  json  追加先のノード
+@param  key   属性名
 @return 追加したノードへのポインタ．失敗した場合は NULL
 */
 tJson*  json_append_obj_key(tJson* json, const char* key)
@@ -1424,6 +1464,8 @@ tJson*  json_append_array_key(tJson* json, const char* key)
 
 json ツリー json に 属性名 key を持つ配列ノード "key":[] を追加する．
 
+@param  json  追加先のノード
+@param  key   属性名
 @return 追加したノードへのポインタ．失敗した場合は NULL
 */
 tJson*  json_append_array_key(tJson* json, const char* key)
@@ -1451,6 +1493,10 @@ tJson*  json_append_array_key(tJson* json, const char* key)
 void  json_append_obj_str_val(tJson* json, const char* key, const char* val)
 
 {} の要素として key:val（valは文字列）を追加する．
+
+@param  json  追加先の {} のノード，または値が {} のノード．そうでない場合は最初の子を調べ，それも違う場合は何もしない
+@param  key   属性名
+@param  val   文字列．" で囲まれていない場合は " を補う．NULL の場合は null を追加する
 */
 void  json_append_obj_str_val(tJson* json, const char* key, const char* val)
 {
@@ -1482,6 +1528,10 @@ void  json_append_obj_str_val(tJson* json, const char* key, const char* val)
 void  json_append_obj_int_val(tJson* json, const char* key, int val)
 
 {} の要素として key:val（valは整数）を追加する．
+
+@param  json  追加先の {} のノード，または値が {} のノード．そうでない場合は最初の子を調べ，それも違う場合は何もしない
+@param  key   属性名
+@param  val   値
 */
 void  json_append_obj_int_val(tJson* json, const char* key, int val)
 {
@@ -1505,6 +1555,10 @@ void  json_append_obj_int_val(tJson* json, const char* key, int val)
 void  json_append_obj_real_val(tJson* json, const char* key, float val)
 
 {} の要素として key:val（valは実数）を追加する．
+
+@param  json  追加先の {} のノード，または値が {} のノード．そうでない場合は最初の子を調べ，それも違う場合は何もしない
+@param  key   属性名
+@param  val   値
 */
 void  json_append_obj_real_val(tJson* json, const char* key, float val)
 {
@@ -1528,6 +1582,9 @@ void  json_append_obj_real_val(tJson* json, const char* key, float val)
 void  json_append_array_str_val(tJson* json, const char* val)
 
 配列 [] の要素として 文字列 val を追加する．
+
+@param  json  追加先の配列 [] のノード．{} のノードの場合は最初の子を対象とする．配列でない場合は何もしない
+@param  val   文字列．" で囲まれていない場合は " を補う．NULL の場合は null を追加する
 */
 void  json_append_array_str_val(tJson* json, const char* val)
 {
@@ -1558,6 +1615,9 @@ void  json_append_array_str_val(tJson* json, const char* val)
 void  json_append_array_int_val(tJson* json, int val)
 
 配列 [] の要素として 整数 val を追加する．
+
+@param  json  追加先の配列 [] のノード．{} のノードの場合は最初の子を対象とする．配列でない場合は何もしない
+@param  val   値
 */
 void  json_append_array_int_val(tJson* json, int val)
 {
@@ -1581,6 +1641,9 @@ void  json_append_array_int_val(tJson* json, int val)
 void  json_append_array_real_val(tJson* json, float val)
 
 配列 [] の要素として 実数 val を追加する．
+
+@param  json  追加先の配列 [] のノード．{} のノードの場合は最初の子を対象とする．配列でない場合は何もしない
+@param  val   値
 */
 void  json_append_array_real_val(tJson* json, float val)
 {
@@ -1606,6 +1669,10 @@ int  json_snprint_real(char* buf, int len, double val, int prec)
 実数 val を JSON の数値の文字列にして buf に格納する．書式は snprint_real() と同じ ("%.*g"，小数点は '.')．@n
 JSON は NaN と無限大を表せないので，有限でない値はエラーにする．
 
+@param[out] buf   文字列の格納先
+@param      len   buf の大きさ（バイト）
+@param      val   変換する値
+@param      prec  有効桁数
 @retval 0以上             文字列の長さ．
 @retval JBXL_ARGS_ERROR   buf が NULL，len か prec が範囲外，又は val が有限でない．
 @retval JBXL_ERROR        書式化に失敗した，又は buf が小さい．
@@ -2106,11 +2173,11 @@ Buffer  get_key_sister_json_val(tJson* pp, const char* key)
 
 pp が指すノードの姉妹で，名前（属性名）が key である nn番目のノードの属性値を返す．
 探索対象は探索を開始した姉妹ノードのみ．
+ノードが値（属性値）を持っていない場合は無視する．"", '' の場合も無視する．
 属性値が文字列の場合，先頭と最後の " または ' は削除する．
 
 @param   pp   探索を開始するノード．
 @param   key  探索するノード名．
-@param   needval  ノードが値（属性値）を持っていない場合は無視する．"", '' の場合も無視する．
 @return  見つかったノードの属性値を格納した Buffer 変数．
 */
 Buffer  get_key_sister_json_val(tJson* pp, const char* key)
@@ -2147,6 +2214,9 @@ Buffer  get_Buffer_from_json(tJson* json)
 
 JSON データのノード値の文字列をを含む Buffer変数を返す．
 "" または '' で囲まれている場合は，その内部のデータ（"", ''の中味）の返す．
+
+@param  json  対象のノード
+@return 値の文字列のコピー．要 free_Buffer()．json が NULL，値が無い，配列の場合などは buf==NULL
 */
 Buffer  get_Buffer_from_json(tJson* json)
 {
@@ -2182,6 +2252,9 @@ char*  get_string_from_json(tJson* json)
 JSON データのノード値の文字列を返す．
 "" または '' で囲まれている場合は，その内部のデータ（"", ''の中味）の返す．
 要 free
+
+@param  json  対象のノード
+@return 値の文字列のコピー．json が NULL，または値が無い場合は NULL
 */
 char*  get_string_from_json(tJson* json)
 {

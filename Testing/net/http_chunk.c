@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    要求されたファイルを返す簡易 HTTP サーバの試験プログラム（応答には Content-Length を使用し，チャンク形式は使わない）
+@file     http_chunk.c
+*/
+
 #include "network.h"
 #include "tlist.h"
 #include "http_tool.h"

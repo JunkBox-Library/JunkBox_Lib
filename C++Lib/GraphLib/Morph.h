@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_MORPHOLOGY_H_
 
 /**
-@brief    モルフォリジーライブラリ
+@brief    MSGraph の画像に対するモルフォロジー演算 (オープニングなど) と，演算用のエレメントの生成のテンプレート関数
 @file     Morph.h
 @author   Fumi.Iseki (C)
 @date     2004/08/31
@@ -31,12 +31,12 @@ template <typename T>  bool  point_open_morph(MSGraph<T> vp, int x, int y, int z
 template <typename T>  void  copy_morph_element(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp);
 template <typename T>  MSGraph<T>  fat_object_morph(MSGraph<T> vp, MSGraph<T> xp, int cc);
 template <typename T>  bool  point_fat_object_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc);
-template <typename T>  MSGraph<T>  make_element_morph(Parameter x);
+template <typename T>  MSGraph<T>  make_element_morph(Parameter32 x);
 */
 
 
 /**
-`template <typename T>  MSGraph<T> Morphology(MSGraph<T> vp, MSGraph<T> xp, int cc, int mode)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt; Morphology(MSGraph&lt;T&gt; vp, MSGraph&lt;T&gt; xp, int cc, int mode)</code>
 
 画像vpに対して，エレメントxpで，modeのモルフォロジー演算を行う．@n
 現在は OPENING のmodeしかサポートしていない．
@@ -61,7 +61,7 @@ template <typename T>  MSGraph<T> Morphology(MSGraph<T> vp, MSGraph<T> xp, int c
 
 
 /**
-`template <typename T>  MSGraph<T>  opening_morph(MSGraph<T> vp, MSGraph<T> xp, int cc)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  opening_morph(MSGraph&lt;T&gt; vp, MSGraph&lt;T&gt; xp, int cc)</code>
 
 画像vpに対して，エレメントxpで，modeのモルフォロジー演算のオープニングを行う．@n
 元画像は保持される．
@@ -98,9 +98,18 @@ template <typename T>  MSGraph<T>  opening_morph(MSGraph<T> vp, MSGraph<T> xp, i
 
 
 /**
-`template <typename T>  bool  point_open_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)`
+<code>template &lt;typename T&gt;  bool  point_open_morph(MSGraph&lt;T&gt; vp, int x, int y, int z, MSGraph&lt;T&gt; xp, int cc)</code>
 
 オープニング可能かどうかチェックする．
+
+@param  vp  対象の画像
+@param  x   エレメントの中心を置く x座標
+@param  y   エレメントの中心を置く y座標
+@param  z   エレメントの中心を置く z座標
+@param  xp  エレメント．値が正の画素だけを使う
+@param  cc  対象とみなす輝度値の最小値
+@retval true   エレメントの全ての画素が対象の中に収まる
+@retval false  収まらない
 */
 template <typename T>  bool  point_open_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)
 {
@@ -133,9 +142,15 @@ template <typename T>  bool  point_open_morph(MSGraph<T> vp, int x, int y, int z
 
 
 /**
-`template <typename T>  void  copy_morph_element(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp)`
+<code>template &lt;typename T&gt;  void  copy_morph_element(MSGraph&lt;T&gt; vp, int x, int y, int z, MSGraph&lt;T&gt; xp)</code>
 
 エレメントを対象画像にコピーする．
+
+@param  vp  コピー先の画像．内容を直接書き換える
+@param  x   エレメントの中心を置く x座標
+@param  y   エレメントの中心を置く y座標
+@param  z   エレメントの中心を置く z座標
+@param  xp  エレメント
 */
 template <typename T>  void  copy_morph_element(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp)
 {
@@ -164,9 +179,14 @@ template <typename T>  void  copy_morph_element(MSGraph<T> vp, int x, int y, int
 
 
 /**
-`template <typename T> MSGraph<T>  fat_object_morph(MSGraph<T> vp, MSGraph<T> xp, int cc)`
+<code>template &lt;typename T&gt; MSGraph&lt;T&gt;  fat_object_morph(MSGraph&lt;T&gt; vp, MSGraph&lt;T&gt; xp, int cc)</code>
 
 画像を太らせる処理（何て言うんだっけ？）
+
+@param  vp  対象の画像．変更しない
+@param  xp  エレメント
+@param  cc  対象とみなす輝度値の最小値
+@return 処理した画像．要 free()．失敗した場合は gp が NULL
 */
 template <typename T> MSGraph<T>  fat_object_morph(MSGraph<T> vp, MSGraph<T> xp, int cc)
 {
@@ -194,7 +214,17 @@ template <typename T> MSGraph<T>  fat_object_morph(MSGraph<T> vp, MSGraph<T> xp,
 
 
 /**
-`template <typename T>  bool  point_fat_object_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)`
+<code>template &lt;typename T&gt;  bool  point_fat_object_morph(MSGraph&lt;T&gt; vp, int x, int y, int z, MSGraph&lt;T&gt; xp, int cc)</code>
+
+エレメントの中に，対象の画素が 1つでもあるかどうかをチェックする．
+@param  vp  対象の画像
+@param  x   エレメントの中心を置く x座標
+@param  y   エレメントの中心を置く y座標
+@param  z   エレメントの中心を置く z座標
+@param  xp  エレメント．値が正の画素だけを使う
+@param  cc  対象とみなす輝度値の最小値
+@retval true   対象の画素がある
+@retval false  対象の画素が無い
 */
 template <typename T>  bool  point_fat_object_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)
 {
@@ -228,9 +258,17 @@ template <typename T>  bool  point_fat_object_morph(MSGraph<T> vp, int x, int y,
 
 
 /**
-`template <typename T>  MSGraph<T>  make_element_morph(Parameter x)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  make_element_morph(Parameter32 x)</code>
 
 モルフォロジー演算のエレメントを生成する．
+
+@param  x  エレメントの設定．x.pm を int の配列として使う（5個．[0]: 種類（SPHERE_ELEMENT だけに対応），[1]: 半径，[2]: 輝度値，
+           [3], [4]: z方向の大きさの比 RZxy の分子と分母）
+@return エレメントの画像．要 free()．失敗した場合は画像が無く（isNull() が true），state にエラー番号が入る
+@n      state の値: JBXL_GRAPH_IVDMODE_ERROR（対応していない種類），JBXL_GRAPH_IVDPARAM_ERROR（半径が負か大きすぎる，
+        分母が 0，比が 0以下か大きすぎる），その他は MSGraph::getm() のエラー
+@attention 比 RZxy は整数の割り算で計算する（小数部は切り捨てる）．@n
+使用するファイルでは Graph.h もインクルードすること（MSGraph_Circle() を使用する）．
 */
 template <typename T>  MSGraph<T>  make_element_morph(Parameter32 x)
 {
@@ -243,10 +281,18 @@ template <typename T>  MSGraph<T>  make_element_morph(Parameter32 x)
     m = p[0];               // mode 
     r = p[1];               // hankei 
     c = p[2];               // color
-    s = p[3]/p[4];          // RZxy;
 
     if (m==SPHERE_ELEMENT) {
+        if (r<0 || r>(INT_MAX-1)/2 || p[4]==0) {
+            vp.state = JBXL_GRAPH_IVDPARAM_ERROR;
+            return vp;
+        }
+        s  = (double)((long long int)p[3]/p[4]);    // RZxy;
         xs = 2*r + 1;
+        if (s<=0.0 || xs*s+0.5>(double)INT_MAX) {
+            vp.state = JBXL_GRAPH_IVDPARAM_ERROR;
+            return vp;
+        }
         vp.getm(xs, xs, (int)(xs*s+0.5));
         if (vp.isNull()) return vp;
 
@@ -258,12 +304,12 @@ template <typename T>  MSGraph<T>  make_element_morph(Parameter32 x)
             xp.gp = &vp.gp[z*vp.xs*vp.ys];
             zz = Min(r, Xabs(((vp.zs-1.)/2.-z)/s));
             ir = (int)(sqrt(Max(r*r-zz*zz, 0.0))+0.5); 
-            circle(xp, r, r, ir, c, ON);
+            MSGraph_Circle(xp, r, r, ir, c, ON);
         }
     } 
     else {
         DEBUG_MODE PRINT_MESG("MAKE_ELEMENT_MORPH: no support mode = %d\n",m);
-        exit(1);
+        vp.state = JBXL_GRAPH_IVDMODE_ERROR;
     }
     return vp;
 }

@@ -1,7 +1,7 @@
 ﻿#ifdef  ENABLE_OPENCV
 
 /**
-@brief    OpenCV用ヘッダ  
+@brief    OpenCVTool.h のテンプレート関数をライブラリに含めるためのファイル（関数の定義は無い）
 @file     OpenCVTool.cpp
 @version  0.9
 @date     2012/10/03

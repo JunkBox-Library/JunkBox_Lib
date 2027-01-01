@@ -2,12 +2,14 @@
 #define  __JBXL_TINY_LIST_H_
 
 /** 
-@brief   Tiny List 構造ライブラリヘッダ
+@brief   双方向リスト tList とノードのデータ tList_data の型の定義と，操作用の関数・マクロの宣言
 @file    tlist.h
 @version
 @author  Fumi.Iseki (C)
 @date    2008/02/01
 @see     tList (_tList)
+
+tTree，tXML，tJson などのツリーも，このノードの型を使用する．
 */
 
 #include "buffer.h"

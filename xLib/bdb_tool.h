@@ -2,16 +2,20 @@
 #define  __JBXL_BERKELEY_DB4_H__
 
 /**
-@brief   簡易データベースライブラリヘッダ for Berkeley BD4
+@brief   Berkeley DB を使った簡易データベースの関数の宣言
 @file    bdb_tool.h 
 @version 2.0
 @author  Fumi.Iseki (C)
 
+DISABLE_BERKELEYDB が定義されていると無効になる．
+
 @par ライブラリ
---ldb-4.2
+<code>-ldb-4.2</code>
 
 @par Berkeley DBのマニュアル
-- http://pybsddb.sourceforge.net/reftoc.html
+<ul>
+<li>http://pybsddb.sourceforge.net/reftoc.html</li>
+</ul>
 */
 
 #include "tlist.h"

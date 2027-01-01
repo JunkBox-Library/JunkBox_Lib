@@ -2,7 +2,7 @@
 #define __JBXLPP_TIFF_TOOL_H_
 
 /**
-@brief    TIFF TOOL Header (C++ 用ラッパー)
+@brief    gLib の TIFF 読み込みライブラリ (tiff_tool) を C++ から使うためのヘッダ
 @file     TiffTool.h
 @version  1.0
 @author   Fumi.Iseki (C)

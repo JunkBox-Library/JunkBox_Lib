@@ -1,5 +1,5 @@
 ﻿/**
-@brief    各種トレランス
+@brief    ベクトル，頂点，エッジ，面，衝突判定などで使用する許容誤差の変数の定義と既定値
 @file     Tolerance.cpp
 @author   Fumi.Iseki (C)
 */

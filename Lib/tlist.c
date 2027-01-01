@@ -1,10 +1,12 @@
 ﻿/** 
-@brief   Tiny List 構造ライブラリ
+@brief   双方向リスト tList のノードの生成，追加，削除，検索，表示，ファイル入出力
 @file
 @version 
 @author  Fumi.Iseki (C)
 @date    2008/02/01
 @see     _tList
+
+各ノードは，整数，キー，値 (Buffer)，任意のデータへのポインタなどを tList_data に保持する．
 */
 
 #include  "tlist.h"
@@ -169,7 +171,7 @@ int  dup_tList_data_checked(tList_data* dup, tList_data ldat)
 ldat.ptr にデータがあるなら，ldat.sz には正確に ldat.ptr のサイズが設定されている必要がある．
 ptr!=NULL で sz<=0 の場合は内容を複製できないので，複製失敗 (JBXL_ARGS_ERROR) とする．
 
-@param[out] dup   複製したノードデータの格納先．@b 未使用か空（init_tList_data() の状態）であること．
+@param[out] dup   複製したノードデータの格納先．<b>未使用か空</b>（init_tList_data() の状態）であること．
 @param      ldat  複製するノードデータ
 
 @attention *dup は開始時に上書きされ，以前の内容は解放されない．データを所有している変数を渡すと，その領域への参照が失われる．@n
@@ -365,6 +367,7 @@ tList*  dup_tList_node(tList* node)
 
 ノードデータを複製する (new)．ノードのポインタは複製しない（子ノードの数 num は 0 になる）．
 
+@param  node  複製するノード．NULL の場合は NULL を返す
 @return 複製したノードへのポインタ．複製に失敗した場合（ptr!=NULL で sz<=0 の場合を含む）は NULL
 */             
 tList*  dup_tList_node(tList* node)
@@ -405,6 +408,10 @@ tList*  move_tList_node(tList* pp, tList* node)
 tList*  swap_tList_node(tList* pp1, tList* pp2)
 
 pp1ノード と pp2ノード のノードデータを入れ替える．
+
+@param  pp1  入れ替えるノード
+@param  pp2  入れ替えるノード
+@return pp1．どちらかが NULL の場合は NULL（入れ替えない）
 */
 tList*  swap_tList_node(tList* pp1, tList* pp2)
 {
@@ -1082,6 +1089,9 @@ void  print_tList(FILE* fp, tList* pp)
 void  dump_tList(FILE* fp, tList* pp)
 
 val.buf を 16進ダンプする．他のデータは通常通り表示する．
+
+@param  fp  出力先．NULL の場合は標準エラー出力
+@param  pp  表示を始めるノード
 */
 void  dump_tList(FILE* fp, tList* pp)
 {
@@ -1807,10 +1817,10 @@ keyノードが存在せず，かつ mode==ON の場合は，リストの最後�
 @param  key     設定を行うノードのキー部．大文字，小文字を区別しない．
 @param  value   設定される文字列．
 @param  no      keyが一致する何個目のノードに対して設定を行うか．1から数える．0以下の場合はkeyが一致するすべてのノードに対して設定を行う．
-@param  add_mod この値がON かつ指定したノードが無い場合，ノードをリストの最後に追加する．
+@param  add_mode この値がON かつ指定したノードが無い場合，ノードをリストの最後に追加する．
 
 @retval 設定されたノードの数 指定されたノードが存在しない場合は（追加された場合も）0
-@retval 負数    エラー
+@retval 負数    エラー．メモリ不足の場合は JBXL_MALLOC_ERROR（それより前に見つかったノードは設定済み）
 */
 int  set_value_tList(tList* list, const char* key, int no, const char* value, int add_mode)
 {
@@ -1823,7 +1833,8 @@ int  set_value_tList(tList* list, const char* key, int no, const char* value, in
         pm = strncasecmp_tList(list, key, 0, no);
         if (pm!=NULL) {
             int rep = set_value_tList_node(pm, value);
-            if (rep) cn = 1;
+            if (!rep) return JBXL_MALLOC_ERROR;
+            cn = 1;
         }
     }
     else {        // no<=0
@@ -1832,7 +1843,8 @@ int  set_value_tList(tList* list, const char* key, int no, const char* value, in
         pm = strncasecmp_tList(list, key, 0, nn);
         while (pm!=NULL) {
             int rep = set_value_tList_node(pm, value);
-            if (rep) cn++;
+            if (!rep) return JBXL_MALLOC_ERROR;
+            cn++;
             pm = strncasecmp_tList(list, key, 0, ++nn);
         }
     }
@@ -1850,12 +1862,18 @@ int  set_value_tList(tList* list, const char* key, int no, const char* value, in
 int  set_value_tList_node(tList* lp, const char* value)
 
 lp->ldat.val に文字列を設定する（置き換える）．
+
+@param  lp     対象のノード
+@param  value  設定する文字列．複製して設定する
+@retval TRUE   設定した
+@retval FALSE  lp または value が NULL，又はメモリ不足．元の値は変わらない
 */
 int  set_value_tList_node(tList* lp, const char* value)
 {
     if (lp==NULL || value==NULL) return FALSE;
     
     Buffer buf = make_Buffer_bystr(value);
+    if (buf.buf==NULL) return FALSE;
     free_Buffer(&lp->ldat.val);
     lp->ldat.val = buf;
 
@@ -1915,6 +1933,12 @@ int  replace_value_tList(tList* list, const char* key, int no, const char* srcva
 int  replace_value_tList_node(tList* lp, const char* srcval, const char* value)
 
 lt->ldat.val のsrcval部分を  value に置き換える．
+
+@param  lp      対象のノード
+@param  srcval  置き換える文字列．NULL の場合は値全体を value に置き換える
+@param  value   置き換え後の文字列
+@retval TRUE   処理した（srcval が見つからない場合を含む）
+@retval FALSE  lp または value が NULL
 */
 int  replace_value_tList_node(tList* lp, const char* srcval, const char* value)
 {
@@ -2077,6 +2101,10 @@ char*  get_str_join_tList(tList* lp, const char* deli)
 
 リストの一連のキー部を deliを区切りにして結合して，その文字列を返す．@n
 要 free()
+
+@param  lp    リスト．キー部が NULL のノードがあれば，その手前までを結合する
+@param  deli  区切りの文字列．NULL の場合は区切り無しで結合する
+@return 結合した文字列．lp が NULL の場合は NULL
 */
 char*  get_str_join_tList(tList* lp, const char* deli)
 {
@@ -2089,6 +2117,10 @@ char*  get_str_join_tList(tList* lp, const char* deli)
 Buffer  get_Buffer_join_tList(tList* lp, const char* deli)
 
 リストの一連のキー部を deliを区切りにして結合する．
+
+@param  lp    リスト．キー部が NULL のノードがあれば，その手前までを結合する
+@param  deli  区切りの文字列．NULL の場合は区切り無しで結合する
+@return 結合した文字列．要 free_Buffer()．lp が NULL の場合は buf==NULL
 */
 Buffer  get_Buffer_join_tList(tList* lp, const char* deli)
 {
@@ -2252,6 +2284,13 @@ int  get_double_param_tList_checked(tList* lt, const char* key, double* val)
 int  get_float_param_tList_checked(tList* lt, const char* key, float* val)
 
 get_double_param_tList_checked() の float 版．float の範囲外 (|値| > FLT_MAX) も -1．
+
+@param      lt   検索するリスト
+@param      key  検索するキー．大文字小文字は区別しない
+@param[out] val  値の格納先．NULL は不可
+@retval 1  成功
+@retval 0  キーが無い
+@retval -1 引数が不正，または値の読み取りの失敗
 */
 int  get_float_param_tList_checked(tList* lt, const char* key, float* val)
 {

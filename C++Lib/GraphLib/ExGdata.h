@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_EXTEND_GRAPHIC_DATA_H_
 
 /**
-@brief    メモリ管理機能付グラフィックデータ定義用ヘッダ  
+@brief    参照数によるメモリ管理機能を持つ画像データ ExMSGraph と共通画像ヘッダ ExCmnHead のクラス定義（非推奨）
 @file     ExGdata.h
 @author   Fumi.Iseki
 
@@ -27,8 +27,7 @@ namespace jbxl {
 /**
 @file     ExGdata.h
 
-メモリ管理機能
----
+@section exgdata_memory メモリ管理機能
 
 @par メモリ管理を付ける事の利点：
 色々な関数（クラス）から同時に使用（兼用）できるので，メモリの節約になる．メモリが沢山（無尽蔵に）
@@ -61,11 +60,13 @@ msgにメモリ（データ）が存在する場合，msg = vp; でmsgはその�
 xpがメモリを持っていれば，msgはメモリ管理機能なしになる．@n
 
 @par 参照数変数
-- 1以上 : メモリ（グラフィックデータ）が存在し，参照されている．
-- 0     : メモリ（グラフィックデータ）は存在するが，どこからも参照されていない．
-          通常この状態は一時的であり，次のステップで 1 か -1になる．
-- -1 : メモリ（グラフィックデータ）は存在しない．
-- -2以下 : 通常この状態は -1 に戻される．
+<ul>
+<li>1以上 : メモリ（グラフィックデータ）が存在し，参照されている．</li>
+<li>0     : メモリ（グラフィックデータ）は存在するが，どこからも参照されていない．
+          通常この状態は一時的であり，次のステップで 1 か -1になる．</li>
+<li>-1 : メモリ（グラフィックデータ）は存在しない．</li>
+<li>-2以下 : 通常この状態は -1 に戻される．</li>
+</ul>
   　    
 @attention
 ディストラクタはメモリを解放しないので，必ず手動で解放すること．
@@ -73,14 +74,16 @@ xpがメモリを持っていれば，msgはメモリ管理機能なしになる
 
 
 /**
-`template <typename T=uWord> class ExMSGraph : public MSGraph<T>`
+<code>template &lt;typename T=uWord&gt; class ExMSGraph : public MSGraph&lt;T&gt;</code>
 
+@verbatim
     @deprecated 非推奨 (ファイル先頭の説明を参照)．
 
     必ず参照数変数(refnoの実体)を指定すること．無くても動くかも知れないが，保証は無い．
 
     関数の中からディストラクトされるメモリ（のコピー）をリターンする場合は，returnの前に 
     mfree()を実行させること．
+@endverbatim
 */
 template <typename T=uWord> class ExMSGraph : public MSGraph<T>
 {
@@ -169,7 +172,7 @@ template <typename T>  bool  ExMSGraph<T>::isNull(void)
 
 
 /**
-`template <typename T>  void  ExMSGraph<T>::free(void)` 
+<code>template &lt;typename T&gt;  void  ExMSGraph&lt;T&gt;::free(void)</code>
 
 グラフィックデータを開放する
 
@@ -192,7 +195,7 @@ template <typename T>  void  ExMSGraph<T>::free(void)
 
 
 /**
-`template <typename T>  void  ExMSGraph<T>::mfree(bool azero)` 
+<code>template &lt;typename T&gt;  void  ExMSGraph&lt;T&gt;::mfree(bool azero)</code>
 
 グラフィックデータを開放する
 
@@ -222,7 +225,7 @@ template <typename T>  void  ExMSGraph<T>::mfree(bool azero)
 
 
 /**
-`template <typename T>  void  ExMSGraph<T>::ffree()` 
+<code>template &lt;typename T&gt;  void  ExMSGraph&lt;T&gt;::ffree()</code>
 
 グラフィックデータを強制的に開放する
 */

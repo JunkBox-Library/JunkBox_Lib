@@ -1,4 +1,9 @@
-﻿#include "txml.h"
+﻿/**
+@brief    タグの並びによる XML のノードの検索 (get_xml_node()) を確認する試験プログラム
+@file     xml_test2.c
+*/
+
+#include "txml.h"
 #include "jbxl_state.h"
 
 /*

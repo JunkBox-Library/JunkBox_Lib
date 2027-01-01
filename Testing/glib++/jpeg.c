@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    SUN Raster 画像の回転，拡大，縮小の結果をファイルに保存する試験プログラム
+@file     jpeg.c
+*/
+
 #include  "jpeg.h"
 
 using namespace jbxl;

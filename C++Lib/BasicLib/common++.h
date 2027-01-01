@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_COMMONPP_HEADER_
 
 /**
-@brief    Common Header for C++
+@brief    C++ ライブラリ共通の基本ヘッダ．NULL の判定と，ポインタを解放して NULL にするテンプレートを定義する
 @file     common++.h
 @author   Fumi.Iseki (C)
 */

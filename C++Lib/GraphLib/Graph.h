@@ -2,9 +2,11 @@
 #define  __JBXL_CPP_MEMORY_SIMPLE_GRAPH_H_
 
 /**
-@brief    グラフィックデータ定義用ヘッダ for C++
+@brief    MSGraph の画像に対する図形の描画，塗りつぶし，拡大・縮小・回転，切り出し，複写，特徴抽出，雑音除去のテンプレート関数
 @file     Graph.h
 @author   Fumi.Iseki (C)
+
+直線，三角形，箱，円，球，円柱，円環の描画は 2D/3D の画像に対応する．
 */
 
 #include "Gdata.h"
@@ -84,7 +86,7 @@ template <typename T> void        delete_noise_MSGraph(MSGraph<T> vp, int size, 
 
 
 /**
-`template <typename T>  Vector<double>  dgree_circle_MSGraph(MSGraph<T> vp)`
+<code>template &lt;typename T&gt;  Vector&lt;double&gt;  dgree_circle_MSGraph(MSGraph&lt;T&gt; vp)</code>
 
 2D画像において，vp.zero以外の輝度値のオブジェクトの分散度（円形度の逆数）を計算する．@n
 穴空きのオブジェクトも計算可能．独自アルゴリズム．
@@ -124,7 +126,7 @@ template <typename T>  Vector<double>  dgree_circle_MSGraph(MSGraph<T> vp)
 
 
 /**
-`template <typename T>  Vector<double>  object_feature_MSGraph(MSGraph<T> vp, int mn, int mx)`
+<code>template &lt;typename T&gt;  Vector&lt;double&gt;  object_feature_MSGraph(MSGraph&lt;T&gt; vp, int mn, int mx)</code>
 
 2D画像において，mn〜mxの輝度値のオブジェクトの分散度（円形度の逆数）を計算する．@n
 穴空きのオブジェクトも計算可能．独自アルゴリズム．
@@ -191,7 +193,7 @@ template <typename T>  Vector<double>  object_feature_MSGraph(MSGraph<T> vp, int
 
 
 /**
-`template <typename T>  double  count_around_MSGraph(MSGraph<T> vp)`
+<code>template &lt;typename T&gt;  double  count_around_MSGraph(MSGraph&lt;T&gt; vp)</code>
 
 2D画像において，vp.zero以外の輝度値のオブジェクトの周囲長を測る．@n
 穴空きのオブジェクトも計算可能．独自アルゴリズム(C) 2002 
@@ -199,6 +201,7 @@ template <typename T>  Vector<double>  object_feature_MSGraph(MSGraph<T> vp, int
 面積が 4以下では不正確になる．@n
 縁にかかる画像に関しては正確に計算できない．=> 縁をvp.zeroで埋めること．
 
+@param  vp  対象の画像．変更しない
 @return 周囲長
 */
 template <typename T>  double  count_around_MSGraph(MSGraph<T> vp)
@@ -240,9 +243,12 @@ template <typename T>  double  count_around_MSGraph(MSGraph<T> vp)
 
 
 /**
-`template <typename T>  int  count_area_MSGraph(MSGraph<T> xp)`
+<code>template &lt;typename T&gt;  int  count_area_MSGraph(MSGraph&lt;T&gt; xp)</code>
 
 面積を測る．
+
+@param  xp  対象の画像．3D の場合は体積になる
+@return 輝度値が xp.zero でない画素の数
 */
 template <typename T>  int  count_area_MSGraph(MSGraph<T> xp)
 {
@@ -256,10 +262,13 @@ template <typename T>  int  count_area_MSGraph(MSGraph<T> xp)
 
 
 /**
-`template <typename T>  int  count_object_MSGraph(MSGraph<T> xp, int mn, int mx)`
+<code>template &lt;typename T&gt;  int  count_object_MSGraph(MSGraph&lt;T&gt; xp, int mn, int mx)</code>
 
 2D画像において，mn〜mxの輝度値のオブジェクトの数を数える．
 
+@param  xp  対象の画像．変更しない
+@param  mn  対象とする輝度値の最小値
+@param  mx  対象とする輝度値の最大値
 @return オブジェクトの数
 @retval JBXL_GRAPH_NODATA_ERROR  xp.gp が NULL．
 @retval JBXL_GRAPH_MEMORY_ERROR  作業領域を確保できない (塗りつぶしの失敗を含む)．
@@ -308,7 +317,7 @@ template <typename T>  int  count_object_MSGraph(MSGraph<T> xp, int mn, int mx)
 
 
 /**
-`template <typename T>  RBound<int>  out_around_MSGraph(MSGraph<T> vp, int x, int y, int mode=8)`
+<code>template &lt;typename T&gt;  RBound&lt;int&gt;  out_around_MSGraph(MSGraph&lt;T&gt; vp, int x, int y, int mode=8)</code>
 
 2Dグラフィックデータ構造体 vpの(x,y)にあるオブジェクトの周囲長を得る．
 
@@ -438,9 +447,14 @@ template <typename T>  RBound<int>  out_around_MSGraph(MSGraph<T> vp, int x, int
 
 
 /**
-`template <typename T>  RBound<int>  get_boundary_MSGraph(MSGraph<T> vp, T mn, T mx)`
+<code>template &lt;typename T&gt;  RBound&lt;int&gt;  get_boundary_MSGraph(MSGraph&lt;T&gt; vp, T mn, T mx)</code>
 
 3Dオブジェクト境界を得る．
+
+@param  vp  対象の画像．変更しない
+@param  mn  対象とする輝度値の最小値
+@param  mx  対象とする輝度値の最大値
+@return 輝度値が mn～mx の画素を全て含む境界．画像の rbound の範囲に切り詰める
 */
 template <typename T>  RBound<int>  get_boundary_MSGraph(MSGraph<T> vp, T mn, T mx)
 {
@@ -469,7 +483,7 @@ template <typename T>  RBound<int>  get_boundary_MSGraph(MSGraph<T> vp, T mn, T 
 
 
 /**
-`template <typename T, typename R>  void  cat_MSGraph(MSGraph<R> src, MSGraph<T>& dst)`
+<code>template &lt;typename T, typename R&gt;  void  cat_MSGraph(MSGraph&lt;R&gt; src, MSGraph&lt;T&gt;&amp; dst)</code>
 
 MSGraph<R>型データのバッファ部を MSGraph<T>型のバッファ部へ上書き（追加）する．@n
 位置，サイズは自動調整される．
@@ -523,7 +537,7 @@ template <typename T, typename R>  void  cat_MSGraph(MSGraph<R> src, MSGraph<T>&
 
 
 /**
-`template <typename T, typename R>  void  cat_MSGraph(MSGraph<R>* src, MSGraph<T>* dst)`
+<code>template &lt;typename T, typename R&gt;  void  cat_MSGraph(MSGraph&lt;R&gt;* src, MSGraph&lt;T&gt;* dst)</code>
 
 MSGraph<R>型データのバッファ部を MSGraph<T>型のバッファ部へ上書き（追加）する．@n
 位置，サイズは自動調整される．
@@ -578,7 +592,7 @@ template <typename T, typename R>  void  cat_MSGraph(MSGraph<R>* src, MSGraph<T>
 
 
 /**
-`template <typename R, typename T>  void  copy_MSGraph(MSGraph<R> src, MSGraph<T>& dst)`
+<code>template &lt;typename R, typename T&gt;  void  copy_MSGraph(MSGraph&lt;R&gt; src, MSGraph&lt;T&gt;&amp; dst)</code>
 
 MSGraph<R>型データのバッファ部を MSGraph<T>型のバッファ部へコピーする．@n
 dstのデータ部がある場合は破棄される．
@@ -614,7 +628,7 @@ template <typename R, typename T>  void  copy_MSGraph(MSGraph<R> src, MSGraph<T>
 
 
 /**
-`template <typename R, typename T>  void  copy_MSGraph(MSGraph<R>* src, MSGraph<T>* dst)`
+<code>template &lt;typename R, typename T&gt;  void  copy_MSGraph(MSGraph&lt;R&gt;* src, MSGraph&lt;T&gt;* dst)</code>
 
 MSGraph<R>型データのバッファ部を MSGraph<T>型のバッファ部へコピーする．@n
 dstのデータ部がある場合は破棄される．
@@ -651,7 +665,7 @@ template <typename R, typename T>  void  copy_MSGraph(MSGraph<R>* src, MSGraph<T
 
 
 /**
-`template <typename T>  MSGraph<T>  dup_MSGraph(MSGraph<R> src)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  dup_MSGraph(MSGraph&lt;R&gt; src)</code>
 
 MSGraph<T>型データのコピーを作成する．
 
@@ -683,7 +697,7 @@ template <typename T>  MSGraph<T>  dup_MSGraph(MSGraph<T> src)
 
 
 /**
-`template <typename T>  MSGraph<T>*  dup_MSGraph(MSGraph<T>* src)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;*  dup_MSGraph(MSGraph&lt;T&gt;* src)</code>
 
 MSGraph<T>型データのコピーを作成する．
 
@@ -716,7 +730,7 @@ template <typename T>  MSGraph<T>*  dup_MSGraph(MSGraph<T>* src)
 
 
 /**
-`template <typename T>  void  ToPola(Vector<T> nv, double& cst, double& snt, double& csf, double& snf, double pcsf=0.0, double psnf=1.0)`
+<code>template &lt;typename T&gt;  void  ToPola(Vector&lt;T&gt; nv, double&amp; cst, double&amp; snt, double&amp; csf, double&amp; snf, double pcsf=0.0, double psnf=1.0)</code>
 
 ベクトル nvの単位ベクトルを極座標 (1,θ,φ) へ変換する．
 
@@ -769,7 +783,7 @@ template <typename T>  void  ToPola(Vector<T> nv, double& cst, double& snt, doub
 
 
 /**
-`template <typename T, typename R>`  
+<code>template &lt;typename T, typename R&gt;</code>
 void  Local2World(MSGraph<T> gd, MSGraph<T> vp, Vector<R> oq, Vector<R> op, Vector<R> ex, double pcsf=0.0, double psnf=1.0)
 
 ローカルな観測座標系のグラフィック vpをグローバル座標系のグラフィック gd に埋めこむ．
@@ -825,6 +839,13 @@ template <typename T, typename R>
 }
 
 
+/**
+輝度値が f の画素を全て t に変える．
+
+@param  vp  対象の画像．内容を直接書き換える
+@param  f   変更前の輝度値
+@param  t   変更後の輝度値
+*/
 template <typename T>  void  MSGraph_changeColor(MSGraph<T> vp, int f, int t)
 {
     for (int i=0; i<vp.xs*vp.ys*vp.zs; i++) {
@@ -872,7 +893,7 @@ template <typename T>  inline bool  _MSGraph_paint_target(const T* gp, const uBy
 
 
 /**
-`template <typename T>  int  _MSGraph_paint_region(MSGraph<T> vp, int x, int y, int z, int zs, int mn, int mx, int cc, bool conn8)`
+<code>template &lt;typename T&gt;  int  _MSGraph_paint_region(MSGraph&lt;T&gt; vp, int x, int y, int z, int zs, int mn, int mx, int cc, bool conn8)</code>
 
 vp の (x,y,z) から始めて，mn〜mx の画素を cc で塗る．zs 枚のスライス (0〜zs-1) を対象とする．
 スライス内は 4近傍 (conn8 なら 8近傍)，スライス間は z方向に隣接する画素をつなぐ．
@@ -942,7 +963,7 @@ template <typename T>  int  _MSGraph_paint_region(MSGraph<T> vp, int x, int y, i
 
 
 /**
-`template <typename T>  int  MSGraph_PaintScanline(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)`
+<code>template &lt;typename T&gt;  int  MSGraph_PaintScanline(MSGraph&lt;T&gt; vp, int x, int y, int mn, int mx, int cc, int mode=8)</code>
 
 2Dグラフィックの塗りつぶし．@n
 2Dグラフィック vpの点(x,y)から始めて, mn〜mx の輝度値を cc で塗りつぶす．対象は先頭の 2D スライス．@n
@@ -975,7 +996,18 @@ template <typename T>  int  MSGraph_PaintScanline(MSGraph<T> vp, int x, int y, i
 }
 
 
-/// 従来の公開関数は走査線方式を使用する．
+/**
+従来の公開関数は走査線方式を使用する．
+
+@param  vp    対象の画像．内容を直接書き換える
+@param  x     塗りつぶしを始める点の x座標
+@param  y     塗りつぶしを始める点の y座標
+@param  mn    塗りつぶされる輝度値の最小値
+@param  mx    塗りつぶされる輝度値の最大値
+@param  cc    塗りつぶしの輝度値
+@param  mode  8 または -8: 8近傍，その他: 4近傍でつなぐ
+@return MSGraph_PaintScanline() の戻り値
+*/
 template <typename T>  int  MSGraph_Paint(MSGraph<T> vp, int x, int y, int mn, int mx, int cc, int mode=8)
 {
     return MSGraph_PaintScanline(vp, x, y, mn, mx, cc, mode);
@@ -1060,7 +1092,7 @@ template <typename T>  int  MSGraph_Paint3DRecursive(MSGraph<T> vp, int x, int y
 
 
 /**
-`template <typename T>  int  MSGraph_Paint3DScanline(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)`
+<code>template &lt;typename T&gt;  int  MSGraph_Paint3DScanline(MSGraph&lt;T&gt; vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)</code>
 
 3Dグラフィックの塗りつぶし．@n
 3Dグラフィック vpの点(x,y,z)から始めて, mn〜mx の輝度値を cc で塗りつぶす．@n
@@ -1103,7 +1135,19 @@ template <typename T>  int  MSGraph_Paint3DScanline(MSGraph<T> vp, int x, int y,
 }
 
 
-/// 従来の公開関数は走査線方式を使用する．
+/**
+従来の公開関数は走査線方式を使用する．
+
+@param  vp    対象の画像．内容を直接書き換える
+@param  x     塗りつぶしを始める点の x座標
+@param  y     塗りつぶしを始める点の y座標
+@param  z     塗りつぶしを始める点の z座標
+@param  mn    塗りつぶされる輝度値の最小値
+@param  mx    塗りつぶされる輝度値の最大値
+@param  cc    塗りつぶしの輝度値
+@param  mode  8 または -8: 8近傍，その他: 4近傍でつなぐ
+@return MSGraph_Paint3DScanline() の戻り値
+*/
 template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, int mn, int mx, int cc, int mode=8)
 {
     return MSGraph_Paint3DScanline(vp, x, y, z, mn, mx, cc, mode);
@@ -1111,7 +1155,7 @@ template <typename T>  int  MSGraph_Paint3D(MSGraph<T> vp, int x, int y, int z, 
 
 
 /**
-`template <typename T>  void  MSGraph_Line(MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc)`
+<code>template &lt;typename T&gt;  void  MSGraph_Line(MSGraph&lt;T&gt; vp, int x1, int y1, int x2, int y2, int cc)</code>
 
 2Dのラインの描画．点(x1,y1) から点(x2,y2)へ濃度 cc の線を引く．@n
 座標の範囲チェックあり．
@@ -1173,7 +1217,7 @@ template <typename T>  void  MSGraph_Line(MSGraph<T> vp, int x1, int y1, int x2,
 
 
 /**
-`template <typename T>  int  MSGraph_Triangle(MSGraph<T> vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc, int mode=OFF)`
+<code>template &lt;typename T&gt;  int  MSGraph_Triangle(MSGraph&lt;T&gt; vp, int x1, int y1, int x2, int y2, int x3, int y3, int cc, int mode=OFF)</code>
 
 2Dの三角形の描画．
 
@@ -1212,7 +1256,7 @@ template <typename T>  int  MSGraph_Triangle(MSGraph<T> vp, int x1, int y1, int 
 
 
 /**
-`template <typename T> int  MSGraph_Box(MSGraph<T> vp, int x1, int y1, int x2, int y2, int cc, int mode=OFF)`
+<code>template &lt;typename T&gt; int  MSGraph_Box(MSGraph&lt;T&gt; vp, int x1, int y1, int x2, int y2, int cc, int mode=OFF)</code>
 
 点(x1,y1)-(x2,y2)を対角とした四角形を描く．線の濃度は cc．@n
 modeが 1以上なら，四角形の内部を塗りつぶす．
@@ -1246,7 +1290,7 @@ template <typename T> int  MSGraph_Box(MSGraph<T> vp, int x1, int y1, int x2, in
 
 
 /**
-`template <typename T>  void  MSGraph_Line3D(MSGraph<T> vp, int x1, int y1, int z1, int x2, int y2, int z2, int cc)`
+<code>template &lt;typename T&gt;  void  MSGraph_Line3D(MSGraph&lt;T&gt; vp, int x1, int y1, int z1, int x2, int y2, int z2, int cc)</code>
 
 3Dのラインの描画．点(x1,y1,z1)から点(x2,y2,z2)へ濃度 ccの線を引く．@n
 座標の範囲チェックあり．
@@ -1345,7 +1389,7 @@ template <typename T>  void  MSGraph_Line3D(MSGraph<T> vp, int x1, int y1, int z
 
 
 /**
-`template <typename T>  int  MSGraph_Circle(MSGraph<T> vp, int x, int y, int r, int cc, int mode=OFF)`
+<code>template &lt;typename T&gt;  int  MSGraph_Circle(MSGraph&lt;T&gt; vp, int x, int y, int r, int cc, int mode=OFF)</code>
 
 2Dの円の描画．点(x,y)を中心に半径rで濃度 ccの円を書く．
 
@@ -1455,7 +1499,7 @@ template <typename T>  int  MSGraph_Circle(MSGraph<T> vp, int x, int y, int r, i
 
 
 /**
-`template <typename T>`
+<code>template &lt;typename T&gt;</code>
 int  MSGraph_Circle3D(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int cc, int mode=OFF)
 
 3D円の描画．
@@ -1486,7 +1530,7 @@ template <typename T>  int  MSGraph_Circle3D(MSGraph<T> vp, Vector<> ox, Vector<
 
 
 /**
-`template <typename T>  int  MSGraph_Pool(MSGraph<T> vp, Vector<> a, Vector<> b, int rr, int cc)`
+<code>template &lt;typename T&gt;  int  MSGraph_Pool(MSGraph&lt;T&gt; vp, Vector&lt;&gt; a, Vector&lt;&gt; b, int rr, int cc)</code>
 
 3D円柱の描画．中身はccで塗りつぶされる．
 
@@ -1529,7 +1573,7 @@ template <typename T>  int  MSGraph_Pool(MSGraph<T> vp, Vector<> a, Vector<> b, 
 
 
 /**
-`template <typename T>`
+<code>template &lt;typename T&gt;</code>
 int  MSGraph_Torus(MSGraph<T> vp, Vector<> ox, Vector<> ex, int rr, int ra, int cc)
 
 3Dトーラスの描画．中身はccで塗りつぶされる．
@@ -1582,7 +1626,7 @@ template <typename T>
 
 
 /**
-`template <typename T>  void  MSGraph_Sphere(MSGraph<T> vp, Vector<> a, int r, int cc, int mode=1)`
+<code>template &lt;typename T&gt;  void  MSGraph_Sphere(MSGraph&lt;T&gt; vp, Vector&lt;&gt; a, int r, int cc, int mode=1)</code>
 
 球の描画．境界チェックあり．
 
@@ -1645,7 +1689,7 @@ template <typename T>  void  MSGraph_Sphere(MSGraph<T> vp, Vector<> a, int r, in
 
 
 /**
-`template <typename T>  MSGraph<T>  cut_object_MSGraph(MSGraph<T> vp, int mn, int mx, int blank=BOUNDARY_BLANK, bool ecnt=false)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  cut_object_MSGraph(MSGraph&lt;T&gt; vp, int mn, int mx, int blank=BOUNDARY_BLANK, bool ecnt=false)</code>
 
 グラフィックデータから mn〜mx の輝度値を持つ部分を抜き出す．
 
@@ -1756,7 +1800,7 @@ template <typename T>  MSGraph<T>  cut_object_MSGraph(MSGraph<T> vp, int mn, int
 
 
 /**
-`template <typename T>  MSGraph<T>  cut_object_MSGraph(MSGraph<T> vp, int mn, int mx, RBound<int> rbound, int blank=BOUNDARY_BLANK, bool ecnt=false)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  cut_object_MSGraph(MSGraph&lt;T&gt; vp, int mn, int mx, RBound&lt;int&gt; rbound, int blank=BOUNDARY_BLANK, bool ecnt=false)</code>
 
 グラフィックデータから rboundの範囲で mn〜mx の輝度値を持つ部分を抜き出す．
 
@@ -1868,7 +1912,7 @@ template <typename T>  MSGraph<T>  cut_object_MSGraph(MSGraph<T> vp, int mn, int
 
 
 /**
-`template <typename T>  MSGraph<T>  cut_object_MSGraph(MSGraph<T> vp, RBound<int> rb, bool ecnt=false)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  cut_object_MSGraph(MSGraph&lt;T&gt; vp, RBound&lt;int&gt; rb, bool ecnt=false)</code>
 
 グラフィックデータから rbound の範囲を抜き出す．
 
@@ -1945,7 +1989,7 @@ template <typename T>  MSGraph<T>  cut_object_MSGraph(MSGraph<T> vp, RBound<int>
 
 
 /**
-`template <typename T>  MSGraph<T>  zoom_MSGraph(MSGraph<T> vp, double zm, int mode=ON)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  zoom_MSGraph(MSGraph&lt;T&gt; vp, double zm, int mode=ON)</code>
 
 2Dグラフィックデータ拡大する．
 
@@ -2037,9 +2081,14 @@ template <typename T>  MSGraph<T>  zoom_MSGraph(MSGraph<T> vp, double zm, int mo
 
 
 /**
-`template <typename T>  MSGraph<T>  reduce_MSGraph(MSGraph<T> vp, double rc, int mode=ON)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  reduce_MSGraph(MSGraph&lt;T&gt; vp, double rc, int mode=ON)</code>
 
 画像 vp の幅と高さを 1/rc にした画像を作る（rc が 2 なら半分の大きさ）．Z 方向は変えない．rc の符号は無視する．戻り値は要 free()．
+
+@param  vp    元の画像．変更しない
+@param  rc    縮小の比率．0 は不可
+@param  mode  ON: 対応する範囲の画素の平均を使う，OFF: 対応する 1画素の値を使う
+@return 縮小した画像．失敗した場合は gp が NULL で，state にエラー番号が入る
 */
 template <typename T>  MSGraph<T>  reduce_MSGraph(MSGraph<T> vp, double rc, int mode=ON)
 {
@@ -2120,11 +2169,19 @@ template <typename T>  MSGraph<T>  reduce_MSGraph(MSGraph<T> vp, double rc, int 
 
 
 /**
-`template <typename T>  MSGraph<T>  rotate_MSGraph(MSGraph<T> vp, int xs, int ys, double cst, double snt, int mode=ON)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  rotate_MSGraph(MSGraph&lt;T&gt; vp, int xs, int ys, double cst, double snt, int mode=ON)</code>
 
 反時計回りに画像を回転させる．戻り値は要 free()．
 
 失敗した場合は，画像データを持たない（gp==NULL）MSGraph を返し，state にエラーを設定する．
+
+@param  vp    元の画像．変更しない
+@param  xs    出力する画像の横の画素数
+@param  ys    出力する画像の縦の画素数
+@param  cst   回転角の余弦
+@param  snt   回転角の正弦
+@param  mode  ON: 周囲の 4画素から線形補間する，OFF: 対応する 1画素の値を使う
+@return 回転した画像．元の画像の外になる画素は vp.zero
 @retval JBXL_GRAPH_IVDARG_ERROR @b state vp に画像が無い，vp の大きさ（深さ zs を含む）が不正，xs, ys が正でない，又は cst, snt が有限でない．
 @retval JBXL_GRAPH_MEMORY_ERROR @b state 出力の画像が扱える大きさ（isValidMSGraphSize()）を超える，又はメモリを確保できない．
 */
@@ -2193,12 +2250,17 @@ template <typename T>  MSGraph<T>  rotate_MSGraph(MSGraph<T> vp, int xs, int ys,
 
 
 /**
-`template <typename T>  MSGraph<T>  rotate_MSGraph(MSGraph<T> vp, double th, int mode=ON)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  rotate_MSGraph(MSGraph&lt;T&gt; vp, double th, int mode=ON)</code>
 
 画像 vp を角度 th（ラジアン，正の値で反時計回り）で回転した画像を作る．
 画像の縦と横の大きさは，どちらも元の画像の対角線の長さ（切捨て）+ 1 にする．戻り値は要 free()．
 
 失敗した場合は，画像データを持たない（gp==NULL）MSGraph を返し，state にエラーを設定する．
+
+@param  vp    元の画像．変更しない
+@param  th    回転角（ラジアン）
+@param  mode  ON: 周囲の 4画素から線形補間する，OFF: 対応する 1画素の値を使う
+@return 回転した画像
 @retval JBXL_GRAPH_IVDARG_ERROR @b state vp に画像が無い，vp の大きさ（深さ zs を含む）が正でない，又は th が有限でない．
 @retval JBXL_GRAPH_MEMORY_ERROR @b state 回転後の画像が扱える大きさ（isValidMSGraphSize()）を超える，又はメモリを確保できない．
 */
@@ -2227,7 +2289,7 @@ template <typename T>  MSGraph<T>  rotate_MSGraph(MSGraph<T> vp, double th, int 
 
 
 /**
-`template <typename T>  MSGraph<T>  x_reverse_MSGraph(MSGraph<T> vp, bool ecnt=false)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  x_reverse_MSGraph(MSGraph&lt;T&gt; vp, bool ecnt=false)</code>
 
 グラフィックデータの x軸を反転させる．
 
@@ -2280,7 +2342,7 @@ template <typename T>  MSGraph<T>  x_reverse_MSGraph(MSGraph<T> vp, bool ecnt=fa
 
 
 /**
-`template <typename T>  void  set_around_MSGraph(MSGraph<T> vp, int cc=0, int size=1)`
+<code>template &lt;typename T&gt;  void  set_around_MSGraph(MSGraph&lt;T&gt; vp, int cc=0, int size=1)</code>
 
 2Dグラフィックデータの縁の部分の輝度値を ccにする．
 
@@ -2326,7 +2388,7 @@ template <typename T>  void  set_around_MSGraph(MSGraph<T> vp, int cc=0, int siz
 
 
 /**
-`template <typename T>  MSGraph<T>  grab_MSGraph(MSGraph<T> vp, int x1, int y1, int x2, int y2, int zs=0, int ze=0)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  grab_MSGraph(MSGraph&lt;T&gt; vp, int x1, int y1, int x2, int y2, int zs=0, int ze=0)</code>
 
 MSGraph<T>型データvpの (x1,y1)-(x2,y2)の矩形部分だけを取り出す．@n
 (x1,y1)-(x2,y2)が元のデータの範囲を越える場合は,元のデータに合わせられる．
@@ -2389,7 +2451,7 @@ template <typename T>  MSGraph<T>  grab_MSGraph(MSGraph<T> vp, int x1, int y1, i
 
 
 /**
-`template <typename T>  MSGraph<T>*  grab_MSGraph(MSGraph<T>* vp, int x1, int y1, int x2, int y2, int zs=0, int ze=0)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;*  grab_MSGraph(MSGraph&lt;T&gt;* vp, int x1, int y1, int x2, int y2, int zs=0, int ze=0)</code>
 
 MSGraph<T>型データvpの (x1,y1)-(x2,y2)の矩形部分だけを取り出す．@n
 (x1,y1)-(x2,y2)が元のデータの範囲を越える場合は,元のデータに合わせられる．@n
@@ -2452,7 +2514,7 @@ template <typename T>  MSGraph<T>* grab_MSGraph(MSGraph<T>* vp, int x1, int y1, 
 
 
 /**
-`template <typename T> int addPaint_MSGraph(MSGraph<T> xp, int x, int y, int mn, int mx, int add, int mode=8)`
+<code>template &lt;typename T&gt; int addPaint_MSGraph(MSGraph&lt;T&gt; xp, int x, int y, int mn, int mx, int add, int mode=8)</code>
 
 追加式の 2Dペイント@n
 
@@ -2550,7 +2612,7 @@ template <typename T> int addPaint_MSGraph(MSGraph<T> xp, int x, int y, int mn, 
 
 
 /**
-`template <typename T> MSGraph<T>   Density_Mask(MSGraph<T> vp, double rate, int mode=8, int work_color=0)`
+<code>template &lt;typename T&gt; MSGraph&lt;T&gt;   Density_Mask(MSGraph&lt;T&gt; vp, double rate, int mode=8, int work_color=0)</code>
 
 密度マスク
 
@@ -2641,7 +2703,7 @@ template <typename T> MSGraph<T>   Density_Mask(MSGraph<T> vp, double rate, int 
 
 
 /**
-`template <typename T> MSGraph<T>   Density_Filter(MSGraph<T> vp, int size, double rate, int mode=8, int work_color=0)`
+<code>template &lt;typename T&gt; MSGraph&lt;T&gt;   Density_Filter(MSGraph&lt;T&gt; vp, int size, double rate, int mode=8, int work_color=0)</code>
 
 密度フィルター @n
 画像データの密度マスクを適用して返す．
@@ -2720,10 +2782,15 @@ template <typename T> MSGraph<T>   Density_Filter(MSGraph<T> vp, int size, doubl
 
 
 /**
-`template <typename T> void   delete_noise_MSGraph(MSGraph<T> vp, int size, int mode=8, int work_color=0)`
+<code>template &lt;typename T&gt; void   delete_noise_MSGraph(MSGraph&lt;T&gt; vp, int size, int mode=8, int work_color=0)</code>
 
 背景（vp.zero）に浮かぶ孤立ノイズを除去する．@n
 -work_color〜-1, work_color〜 を作業領域として使用するので，この区間にデータがある場合は誤作動する．
+
+@param  vp          対象の画像（2D）．内容を直接書き換える
+@param  size        この面積（画素数）以下のオブジェクトをノイズとして除去する
+@param  mode        8: 8近傍，4: 4近傍でつながりを調べる
+@param  work_color  作業用の輝度値．0 の場合は 画像の最大値 + 1 を使う
 */
 template <typename T> void   delete_noise_MSGraph(MSGraph<T> vp, int size, int mode=8, int work_color=0)
 {

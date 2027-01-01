@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    オイラー角 (XYZ 順) と回転行列の相互変換を確認する試験プログラム
+@file     rot2.cpp
+
+Y 軸の回転角が -90度になる特別な場合も確認する．
+*/
+
 #include "common++.h"
 #include "Rotation.h"
 

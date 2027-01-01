@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    Base64 の符号化と復号を確認する試験プログラム
+@file     base64.c
+*/
+
 #include "tools.h"
 
 

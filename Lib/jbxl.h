@@ -2,7 +2,7 @@
 #define  __JBXL_JBXL_HEADER_
 
 /** 
-@brief   JunkBox_Lib デフォルトヘッダ
+@brief   Lib の基本的なヘッダ (tools，状態番号，xtools，XML，JSON，ネットワーク，数学) をまとめて取り込むヘッダ
 @file    jbxl.h
 @version 1.5.3
 @author  Fumi.Iseki (C)

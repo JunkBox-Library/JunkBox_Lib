@@ -1,9 +1,11 @@
 ﻿#include  "tools++.h"
 
 /**
-@brief    ツールライブラリ for C++
+@brief    安全なファイル出力を行うクラス SafeOutputFile の実装
 @file     tools++.cpp
 @author   Fumi.Iseki (C)
+
+同じディレクトリの一時ファイルに書き込み，commit() で目的のファイル名に置き換える．途中で失敗した場合は既存のファイルを残す．
 */
 
 #include  <fcntl.h>
@@ -150,11 +152,13 @@ FILE*  SafeOutputFile::open(const char* fname, bool text)
 fname を書き込み用に開く．新規の場合も既存のファイルを置き換える場合も，同じディレクトリに排他的に作成した一時ファイルに書き，
 commit() で fname に確定する．前に開いていたファイルは確定せずに破棄する (discard())．
 
-- 置き換えるのは通常のファイルとシンボリックリンク (リンク自体) だけ．ディレクトリ，FIFO，ソケット，デバイス等の既存の
-  パスと，書き込みが許可されていないファイルは置き換えずに失敗する (NULL)．
-- 一時ファイルの許可属性 (POSIX): 新規とシンボリックリンクの置き換えは 0666 で作成する (umask が適用されるので，従来の
-  fopen(fname, "w") の新規のファイルと同じ)．既存の通常のファイルの置き換えは 0600 で作成し，close() でそのファイルの下位 9 ビットにする．
-- ディレクトリの区切り: POSIX では '/' だけ ('\\' は通常のファイル名の文字)．Windows では '/'，'\\' と ':' (ドライブ)．
+<ul>
+<li>置き換えるのは通常のファイルとシンボリックリンク (リンク自体) だけ．ディレクトリ，FIFO，ソケット，デバイス等の既存の
+  パスと，書き込みが許可されていないファイルは置き換えずに失敗する (NULL)．</li>
+<li>一時ファイルの許可属性 (POSIX): 新規とシンボリックリンクの置き換えは 0666 で作成する (umask が適用されるので，従来の
+  fopen(fname, "w") の新規のファイルと同じ)．既存の通常のファイルの置き換えは 0600 で作成し，close() でそのファイルの下位 9 ビットにする．</li>
+<li>ディレクトリの区切り: POSIX では '/' だけ ('\\' は通常のファイル名の文字)．Windows では '/'，'\\' と ':' (ドライブ)．</li>
+</ul>
 
 @param  fname  出力するファイルのパス
 @param  text   テキストモードで開く (Windows の改行の変換．従来の fopen(fname, "w") と同じ)．POSIX では違いは無い
@@ -203,6 +207,9 @@ bool  SafeOutputFile::close(void)
 書き込みを終えたファイルを閉じる．fflush()，ferror()，fclose() のいずれかが失敗した場合は false．
 既存の通常のファイルを置き換える場合は，閉じる前にその許可属性 (open() の時の下位 9 ビット) を一時ファイルに設定する (POSIX)．
 失敗した場合も二重には閉じない．ファイルは確定しない (commit() を呼ぶ)．
+
+@retval true   成功
+@retval false  失敗した，またはファイルを開いていない
 */
 bool  SafeOutputFile::close(void)
 {
@@ -251,15 +258,20 @@ bool  SafeOutputFile::commit(void)
 
 close() が成功した一時ファイルを出力するファイルに確定する．
 
-- 既存のファイルを置き換える場合: POSIX は rename()，Windows は MoveFileExA(MOVEFILE_REPLACE_EXISTING)．
-- 新規の場合: open() の後に他の出力が同じパスのファイルを作った (確定した) 場合は，それを置き換えずに失敗する (競合)．
+<ul>
+<li>既存のファイルを置き換える場合: POSIX は rename()，Windows は MoveFileExA(MOVEFILE_REPLACE_EXISTING)．</li>
+<li>新規の場合: open() の後に他の出力が同じパスのファイルを作った (確定した) 場合は，それを置き換えずに失敗する (競合)．
   POSIX は link() (既にあれば失敗する) の後に一時ファイルの名前を消す．link() が使えないファイルシステムでは，Linux は
   renameat2(RENAME_NOREPLACE) で確定する．それも使えない場合 (古いカーネル，対応しないファイルシステム，Linux 以外) は，
   置き換えないことを保証できないので失敗する (そのようなファイルシステムには新規の出力ができない)．
-  Windows は MoveFileExA() (MOVEFILE_REPLACE_EXISTING を付けないので置き換えない)．
-- 確定の直前に，出力先が置き換えない種類 (ディレクトリ，FIFO 等) になっていた場合も失敗する．
+  Windows は MoveFileExA() (MOVEFILE_REPLACE_EXISTING を付けないので置き換えない)．</li>
+<li>確定の直前に，出力先が置き換えない種類 (ディレクトリ，FIFO 等) になっていた場合も失敗する．</li>
+</ul>
 
 失敗した場合は false (一時ファイルは discard() で削除される．出力先のファイルは削除も変更もしない)．
+
+@retval true   確定した（既に確定している場合を含む）
+@retval false  失敗した
 */
 bool  SafeOutputFile::commit(void)
 {

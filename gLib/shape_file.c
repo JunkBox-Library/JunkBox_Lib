@@ -1,7 +1,21 @@
 ﻿/**
-@brief    SHAPE FILE TOOL
+@brief    Shapefile のインデックスファイル (.shx) の読み込みと，メインファイル (.shp) のポリゴンの輪郭の 8bit 画像への描画
 @file
 @author   Fumi.Iseki (C)
+
+処理の流れは次の通り．
+<ul>
+<li>read_shape_index_file() で .shx を読み，各レコードの位置と長さを ShapeIndex の配列に格納する．</li>
+<li>read_shape_main_file() で .shp の各レコードを読み，draw_shape_polygon() で輪郭線を画像 (BSGraph) に描く．</li>
+</ul>
+
+対応範囲
+<ul>
+<li>対応する Shape の種類はポリゴン (SHAPE_TYPE_POLYGON) だけである．NULL Shape のレコードは読み飛ばす．ポイント，ポリライン，Z・M 付きの型，マルチパッチには対応しない．</li>
+<li>1つのポリゴンが複数のパート (環) を持つ場合は，パートごとに輪郭線を描く．内部は塗りつぶさない．</li>
+<li>座標はファイルの x, y をそのまま使用する．原点 og と 1画素当たりの大きさ dd で画素の位置に換算し，y の大きい方を画像の上にする．</li>
+<li>属性ファイル (.dbf) と座標参照系のファイル (.prj) は読み込まない．座標系の変換と Shapefile の書き出しは行わない．</li>
+</ul>
 */
 
 #include <limits.h>

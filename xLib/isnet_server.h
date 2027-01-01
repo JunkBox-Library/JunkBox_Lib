@@ -24,6 +24,5 @@ int    command_HELLO  (Buffer operand, Buffer comment, int sock);    // 100
 int    command_BYE    (Buffer operand, Buffer comment, int sock);    // 110
 int    command_USERID (Buffer operand, Buffer comment, int sock);    // 120
 int    command_PASSWD (Buffer operand, Buffer comment, int sock);    // 130
-int    command_NOCHLNG(Buffer operand, Buffer comment, int sock);    // 140
 int    command_KEYEX  (Buffer operand, Buffer comment, int sock);    // 160
 int    command_CRYPT  (Buffer operand, Buffer comment, int sock);    // 170

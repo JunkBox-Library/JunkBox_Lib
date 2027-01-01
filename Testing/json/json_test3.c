@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    キーや文字列の途中で分割した JSON の文字列を，json_parse_seq() で順に解析する試験プログラム
+@file     json_test3.c
+*/
+
+/*
     JSON TEST Program 
 */
 

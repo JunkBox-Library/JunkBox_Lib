@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ssl_relay.c の改良版．待ち時間の延長，送信の完了の確認，エラー処理を追加した SSL/TLS の中継プログラム
+@file     ssl_relay_rev.c
+*/
+
 /*  
   SSL Relay Program     ssl_relay v 1.0
 */

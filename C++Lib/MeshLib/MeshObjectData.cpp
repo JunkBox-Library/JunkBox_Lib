@@ -1,7 +1,9 @@
 ﻿/**
-@brief    Mesh Data用 ツール
+@brief    面のリストから 1つの 3D オブジェクトを構成するクラス MeshObjectData の実装
 @file     MeshObjectData.cpp
 @author   Fumi.Iseki (C)
+
+三角形ポリゴンのデータを面ごとに取り込み，マテリアルの設定と，他のオブジェクトとの結合を行う．
 */
 
 #include  "MeshObjectData.h"
@@ -337,6 +339,12 @@ bool  MeshObjectData::importTriData(TriPolygonData* tridata, int tnum, int pnum)
 /**
 bool  MeshObjectData::addNode(ContourBaseData* facetdata, const char* name, MaterialParam* param)
 
+facetdata から新しいノードを作って追加する．
+@param  facetdata  Contour のデータ
+@param  name       ノードの名前（マテリアルの識別名）
+@param  param      マテリアルのパラメータ．NULL なら設定しない
+@retval true   追加した
+@retval false  失敗した
 */
 bool  MeshObjectData::addNode(ContourBaseData* facetdata, const char* name, MaterialParam* param)
 {
@@ -374,6 +382,9 @@ importTriData() 等で取り込んだデータから，新しいノードを作�
 @param name     ノードの名前（マテリアルの識別名）
 @param param    マテリアルのパラメータ．NULL なら設定しない．
 @param useBrep  BREPを使用して頂点を配置する．
+
+@retval true   追加した
+@retval false  失敗した
 */
 bool  MeshObjectData::addNode(const char* name, MaterialParam* param, bool useBrep)
 {

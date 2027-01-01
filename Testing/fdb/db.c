@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    Berkeley DB の簡易データベースにデータを登録する試験プログラム
+@file     db.c
+*/
+
 #include <sys/types.h>
 #include <stdio.h>
 #include <stdlib.h>

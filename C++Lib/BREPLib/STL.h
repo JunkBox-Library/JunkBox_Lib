@@ -2,7 +2,7 @@
 #define __JBXL_STL_H_
 
 /**
-@brief    STL ファイル入出力用ライブラリ ヘッダ
+@brief    STL ファイル (アスキー形式，バイナリ形式) の入出力関数と，三角形 1枚分のデータ STLData の宣言
 @file     STL.h
 @author   Fumi.Iseki (C)
 

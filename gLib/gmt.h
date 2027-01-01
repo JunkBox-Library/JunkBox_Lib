@@ -2,7 +2,7 @@
 #define  __JBXL_GRAPHIC_MATH_H_
 
 /**
-@brief    グラフィック用数学ライブラリ＆フィルタ ヘッダ
+@brief    画像の微分，曲率，フィルタ，距離変換を行う C 言語用の関数の宣言
 @file     gmt.h
 @version  3.0
 @author   Fumi.Iseki (C)

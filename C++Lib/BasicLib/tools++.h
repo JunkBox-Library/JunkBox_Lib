@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_TOOLSPP_H_
 
 /**
-@brief    ツールライブラリ ヘッダ for C++
+@brief    C++ 用の汎用クラス (パラメータ配列 ArrayParam，Base64，安全なファイル出力 SafeOutputFile) と，tList にオブジェクトを格納するテンプレート
 @file     tools++.h
 @author   Fumi.Iseki (C)
 */
@@ -133,7 +133,7 @@ template <typename T> bool  ArrayParam<T>::set_value(int n, T val)
 
 
 /**
-`template <typename T> bool ArrayParam<T>::dup(ArrayParam<T> a, bool del)`
+<code>template &lt;typename T&gt; bool ArrayParam&lt;T&gt;::dup(ArrayParam&lt;T&gt; a, bool del)</code>
 
 ArrayParam<T> のコピーを作る．@n
 新しい領域へのコピーが成功してから，del が true の場合は古い領域を解放する．
@@ -170,6 +170,9 @@ void  freeArrayParams(ArrayParam<T>* p, int num)
 
 new[] で確保した ArrayParam の配列 (要素数 num) を，各要素の free() の後に delete[] で解放する．@n
 この関数呼び出し後に，必ず p = NULL とすること．
+
+@param  p    解放する配列．NULL なら何もしない
+@param  num  配列の要素数
 */
 template <typename T> void  freeArrayParams(ArrayParam<T>* p, int num)
 {
@@ -231,11 +234,13 @@ inline  char*  GetLocalTime(char deli1='-', char deli2='T', char deli3=':', char
 //
 
 /**
-`template <typename T> tList* add_tList_object(tList* lt, T obj)`
+<code>template &lt;typename T&gt; tList* add_tList_object(tList* lt, T obj)</code>
 
 obj を new したオブジェクトに代入（T の代入演算子でコピー）し，そのポインタを持つノードを lt の後に追加する．@n
 このリストは del_tList() ではなく，必ず del_tList_object<T>() で解放すること．
 
+@param  lt   追加する位置のノード．NULL の場合は新しいリストになる
+@param  obj  追加するオブジェクト
 @return 追加したノードへのポインタ．失敗した場合は NULL
 */
 template <typename T> tList* add_tList_object(tList* lt, T obj)
@@ -252,7 +257,11 @@ template <typename T> tList* add_tList_object(tList* lt, T obj)
 }
 
 
-/// add_tList_object() で作ったリストを，各ノードのオブジェクト（T 型．free() を呼ぶ）を含めて全て削除する．
+/**
+add_tList_object() で作ったリストを，各ノードのオブジェクト（T 型．free() を呼ぶ）を含めて全て削除する．
+
+@param[in,out] lp  リストの先頭へのポインタのアドレス．NULL は不可
+*/
 template <typename T> void   del_tList_object(tList** lp)
 {
     tList* lt = *lp;
@@ -282,19 +291,21 @@ class  SafeOutputFile
 出力ファイルを作成して，書き込みがすべて成功した場合だけ確定する．FBXData::outputFile() と同じ方式を，他の出力形式
 (DAE，OBJ/MTL，glTF/BIN，GLB，STL) でも使えるようにしたもの．
 
-- 新規の場合も既存のファイルを置き換える場合も，同じディレクトリに排他的に作成した一時ファイル (O_CREAT|O_EXCL) に書き，
+<ul>
+<li>新規の場合も既存のファイルを置き換える場合も，同じディレクトリに排他的に作成した一時ファイル (O_CREAT|O_EXCL) に書き，
   close() で fflush()，ferror()，fclose() を確認し，commit() で出力するファイルに確定する．失敗又は破棄した場合は自分の一時ファイル
-  だけを削除する．出力先のパスは削除しないので，他の出力が確定したファイルを消すことはない．
-- 置き換え: 既存の通常のファイルとシンボリックリンク (リンク自体．リンク先には書き込まない．POSIX では lstat()) だけを置き換える
+  だけを削除する．出力先のパスは削除しないので，他の出力が確定したファイルを消すことはない．</li>
+<li>置き換え: 既存の通常のファイルとシンボリックリンク (リンク自体．リンク先には書き込まない．POSIX では lstat()) だけを置き換える
   (POSIX は rename()，Windows は MoveFileExA(MOVEFILE_REPLACE_EXISTING))．ディレクトリ，FIFO，ソケット，デバイス等と，
-  書き込みが許可されていないファイル (Windows では読み取り専用の属性) は置き換えずに open() が失敗する．確定の直前にも種類を調べる．
-- 新規: open() の後に他の出力が同じパスに確定した場合は，置き換えずに commit() が失敗する (競合．POSIX は link()，Windows は
-  置き換えない MoveFileExA())．
-- 許可属性 (POSIX): 新規 (とシンボリックリンクの置き換え) は 0666 で作成するので，従来の fopen(path, "w") と同じく umask に従う．
+  書き込みが許可されていないファイル (Windows では読み取り専用の属性) は置き換えずに open() が失敗する．確定の直前にも種類を調べる．</li>
+<li>新規: open() の後に他の出力が同じパスに確定した場合は，置き換えずに commit() が失敗する (競合．POSIX は link()，Windows は
+  置き換えない MoveFileExA())．</li>
+<li>許可属性 (POSIX): 新規 (とシンボリックリンクの置き換え) は 0666 で作成するので，従来の fopen(path, "w") と同じく umask に従う．
   既存の通常のファイルの置き換えは 0600 で作成して書き，close() でそのファイルの下位 9 ビットにする．umask は変更しない．
-  所有者，ACL，setuid 等の上位のビット，ハードリンクは引き継がない（置き換えると別のファイルになる）．
-- 置き換えにはディレクトリへの書き込みの許可が必要 (読み取り専用のディレクトリの中の既存のファイルは置き換えられない)．
-- ディレクトリの区切りは POSIX では '/' だけ，Windows では '/'，'\\'，':'．
+  所有者，ACL，setuid 等の上位のビット，ハードリンクは引き継がない（置き換えると別のファイルになる）．</li>
+<li>置き換えにはディレクトリへの書き込みの許可が必要 (読み取り専用のディレクトリの中の既存のファイルは置き換えられない)．</li>
+<li>ディレクトリの区切りは POSIX では '/' だけ，Windows では '/'，'\\'，':'．</li>
+</ul>
 
 使い方: open() → (fp に書き込む) → close() → commit()．複数のファイルを一組で出力する場合は，すべての close() が成功してから
 それぞれの commit() を呼ぶ (commit() の途中で失敗した場合，先に確定したファイルは元に戻らない)．commit() しないで破棄する

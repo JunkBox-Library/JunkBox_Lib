@@ -4,7 +4,7 @@
 #include "protocol.h"
 
 /**
-@brief   SIP用ライブラリヘッダ
+@brief   SIP のヘッダと SDP の本文の解析，変更を行う関数の宣言
 @file    sip_tool.h
 @author  Fumi.Iseki (C)
 @date    2009/02/15

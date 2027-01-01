@@ -1,7 +1,9 @@
 ﻿/**
-@brief    汎用リングバッファライブラリ
+@brief    固定サイズのデータを一定数だけ保持する汎用リングバッファ CRingBuffer の実装
 @file     RingBuffer.cpp
 @author   Fumi.Iseki (C)
+
+書き込み位置を基準に，過去のデータを相対位置で取り出すことができる．排他制御は行わない．
 */
 
 #include  "RingBuffer.h"

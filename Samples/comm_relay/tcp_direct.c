@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ファイルまたは標準入力の内容を TCP サーバに送り，応答を標準出力に表示するプログラム
+@file     tcp_direct.c
+*/
+
 /*  
   TCP Redirect Program  tcp_redirect v 1.5
 */

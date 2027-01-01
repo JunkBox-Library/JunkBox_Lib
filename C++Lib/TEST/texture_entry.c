@@ -1,4 +1,9 @@
-﻿/*
+﻿/**
+@brief    OAR のオブジェクトの XML ファイルにある TextureEntry の解析を確認する試験プログラム
+@file     texture_entry.c
+*/
+
+/*
 OAR の objects/*.xml内の TextureEntry タグの処理テスト
 */
 

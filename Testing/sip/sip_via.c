@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    SIP の Via ヘッダの書き換えと追加を確認する試験プログラム
+@file     sip_via.c
+*/
+
 #include "sip_tool.h"
 
 

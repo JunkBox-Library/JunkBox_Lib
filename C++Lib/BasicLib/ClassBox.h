@@ -4,9 +4,12 @@
 
 
 /**
-@brief    C++ ToolBox of Class 
+@brief    GUI などに依存せずに表示，テキスト出力，進行状況の通知を行うための仮想クラス群
 @file     ClassBox.h
 @author   Fumi.Iseki (C)
+
+CVFrame，CVDisplay，CVTextDocument，CVCounter を定義する．基底クラスの関数は何もしない．
+アプリケーションが継承したクラスをグローバルポインタに設定すると，ライブラリの処理から呼び出される．
 
 @par 内容
 便利なクラスや関数，構造体集

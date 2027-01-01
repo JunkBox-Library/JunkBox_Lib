@@ -1,7 +1,9 @@
 ﻿/**
-@brief   ZLIB圧縮用ライブラリ
+@brief   zlib を使った gzip 形式の圧縮と展開 (メモリ上のデータ，ファイル)
 @file
 @author  Fumi.Iseki (C)
+
+展開後の大きさに上限を指定する関数や，ファイルを展開したもので置き換える関数も含む．DISABLE_ZLIB が定義されていると無効になる．
 
 @attention
 このプログラムは zlib を使用しています．@n
@@ -73,15 +75,17 @@ Buffer  gz_decode_data_limit(Buffer enc, size_t max_output)
 gzip/zlib データ encを解凍して返す．解凍後のデータの大きさは max_output バイト以下に制限される．@n
 gz_decode_data() と異なり，成功した場合だけ解凍データを返す．失敗した場合は途中までの解凍データも返さない．
 
-- gzip と zlib の形式を自動判別する（inflateInit2() の windowBits 47）．
-- 圧縮データの後に続く別の圧縮メンバ（gzip/zlib）も続けて解凍する（gz_decode_data() と同じ）．
+<ul>
+<li>gzip と zlib の形式を自動判別する（inflateInit2() の windowBits 47）．</li>
+<li>圧縮データの後に続く別の圧縮メンバ（gzip/zlib）も続けて解凍する（gz_decode_data() と同じ）．
   ただし max_output は全てのメンバの解凍データの合計に適用される（メンバ毎にリセットしない）．
-  メンバの後に圧縮データではない余分なデータ（0x00 の詰め物を含む）がある場合は破損とする．
-- max_output が 0 の場合は，解凍データが空（0バイト）の場合だけ成功する．0 は無制限を意味しない．
-- inflate() が出力したデータは，追加する前に累積サイズを max_output と比較し，超えた場合は直ちに中止する．
+  メンバの後に圧縮データではない余分なデータ（0x00 の詰め物を含む）がある場合は破損とする．</li>
+<li>max_output が 0 の場合は，解凍データが空（0バイト）の場合だけ成功する．0 は無制限を意味しない．</li>
+<li>inflate() が出力したデータは，追加する前に累積サイズを max_output と比較し，超えた場合は直ちに中止する．
   一度の inflate() の出力は max_output の残り +1 バイト以下に制限されるので，内部の一時領域も max_output を大きく超えない．
-  解凍データの領域は実際の出力に応じて拡張され，max_output +1 バイトを超えて確保されることは無い．
-- 入力 enc は変更も解放もしない（所有権は呼び出し側に残る）．
+  解凍データの領域は実際の出力に応じて拡張され，max_output +1 バイトを超えて確保されることは無い．</li>
+<li>入力 enc は変更も解放もしない（所有権は呼び出し側に残る）．</li>
+</ul>
 
 @param  enc         解凍する gzip/zlib データが格納された Buffer変数．enc.vldsz バイトを解凍する（0 <= vldsz <= bufsz）．
 @param  max_output  解凍後のデータの最大バイト数（終端の 0x00 は含まない）．GZ_DECODE_LIMIT_MAX 以下．
@@ -299,14 +303,18 @@ int  gz_decode_fp(FILE* infp, FILE* otfp)
 }
 
 
-/*
+/**
 int  gz_encode_gzfp(FILE* fp, gzFile* gf)
 
 ファイル fpを圧縮して gzipファイル gfへ保存する．fread() で読んで，gzwrite() で書き込む．
 
-@param  fp 読み込み用の通常ファイルへのポインタ．
-@param  gf 書き込み用のgzipファイルへのポインタ．
+@param  fp 読み込み用の通常ファイルへのポインタ．この関数では閉じない．
+@param  gf 書き込み用のgzipファイルへのポインタ．この関数では閉じない．
 @return 読み込んだファイルのサイズ．
+@retval JBXL_ARGS_ERROR         引数が NULL
+@retval JBXL_TOOLS_BUFSZ_ERROR  サイズが INT_MAX を超える
+@retval JBXL_FILE_WRITE_ERROR   書き込みの失敗
+@retval JBXL_FILE_READ_ERROR    読み込みの失敗
 */
 int  gz_encode_gzfp(FILE* fp, gzFile* gf)
 {
@@ -524,7 +532,13 @@ int  gz_decode_file_replace(const char* fn, const char* tempdir)
 }
 
 
-/// データが gzip 形式かどうかを，先頭の 2Byte（0x1f 0x8b）だけで判定する．gzip なら TRUE．
+/**
+データが gzip 形式かどうかを，先頭の 2Byte（0x1f 0x8b）だけで判定する．gzip なら TRUE．
+
+@param  enc  調べるデータ
+@retval TRUE   gzip の識別子 (0x1f 0x8b) で始まる．中身の正しさは調べない
+@retval FALSE  gzip のデータではない
+*/
 int  is_gz_data(Buffer enc)
 {
     if (enc.vldsz<2) return FALSE;

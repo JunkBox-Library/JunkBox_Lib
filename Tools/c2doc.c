@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    C 言語のソースから Doxygen 形式の説明コメントを抜き出し，標準出力に表示するツール
+@file     c2doc.c
+*/
+
 #include "tools.h"
 
 

@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    UDP で受信した 5バイトのパケットの種別 (1バイト) と番号 (4バイト) を表示する試験プログラム (ポート 12000)
+@file     udp_count.c
+*/
+
 #include "network.h"
 #include "tools.h"
 

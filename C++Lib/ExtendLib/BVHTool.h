@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_BVH_TOOL_H_
 
 /**
-@brief    BVH ファイル用ツール ヘッダ for C++
+@brief    BVH 形式のモーションデータを扱うクラス CBVHTool の宣言
 @file     BVHTool.h
 */
 

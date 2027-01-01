@@ -1,4 +1,9 @@
 ﻿/**
+@brief    LLMesh データを三角形ポリゴンに変換し，COLLADA 形式で標準出力に出力する試験プログラム
+@file     meshdump2.c
+*/
+
+/**
 llmeshデータの処理テスト
 
 */

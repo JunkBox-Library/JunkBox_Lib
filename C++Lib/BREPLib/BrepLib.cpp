@@ -1,7 +1,9 @@
 ﻿/**
-@brief   BREPライブラリ
+@brief   メッシュデータから BREP の Solid のリストを作り，STL ファイルへ出力するクラス BrepSolidList の実装
 @file    BrepLib.cpp
 @author  Fumi.Iseki (C)
+
+MeshObjectData を三角形の Solid に変換して追加し，リストの全ての Solid をアスキー形式またはバイナリ形式の STL に出力する．
 */
 
 #include "BrepLib.h"
@@ -159,6 +161,9 @@ bool  BrepSolidList::outputFile(const char* fname, const char* path, bool ascii)
 面を作り直す (getMerge()) 前に，全ての面の頂点の座標と法線が有限であることを調べる．有限でない値があれば何も出力しない
 (既存のファイルは変わらない)．縮退した面などの作り直しの従来の扱いは変えない．
 
+@param  fname  ファイル名
+@param  path   出力先のディレクトリ．NULL の場合はカレントディレクトリ
+@param  ascii  true: アスキー形式，false: バイナリ形式
 @retval true   出力した
 @retval false  ファイル名が NULL，作業領域を確保できない，有限でない値 (NaN，Inf) がある，又はファイルの出力に失敗した
 */

@@ -1,7 +1,9 @@
 ﻿/** 
-@brief   HTTP ツールライブラリ
+@brief   HTTP のヘッダと本文の送受信，ヘッダの解析，簡易 Web プロキシ，TCP の中継
 @file
 @author  Fumi.Iseki (C)
+
+Content-Length，チャンク形式，接続終了までの 3種類の本文の受信に対応する．圧縮された本文の展開には gz_tool を使用する．
 
 @attention
 opensslライブラリが無くても使用できるように https_tool とは分離
@@ -349,6 +351,8 @@ int  find_http_header_end(const unsigned char* data, int len)
 
 受信データ中の HTTPヘッダの終わり（空行）を探す．行末は LF または CR LF．
 
+@param  data  受信データ．終端文字は不要
+@param  len   data の長さ（バイト）
 @return ヘッダの終わり（空行の直後）までの長さ．見つからない場合は -1
 */
 int  find_http_header_end(const unsigned char* data, int len)
@@ -366,6 +370,9 @@ int  find_http_header_end(const unsigned char* data, int len)
 /**
 受信したデータを呼出し側の fp に全て書き込む．fp が NULL なら何もしない．fflush() と fclose() は呼出し側で行う．
 
+@param  data  書き込むデータ
+@param  size  data の長さ（バイト）．0以下なら何もしない
+@param  fp    書き込み先．NULL なら何もしない
 @retval 0                      成功
 @retval JBXL_FILE_WRITE_ERROR  失敗．一部だけ書き込まれている場合もある
 */
@@ -540,7 +547,7 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
                     "Content-Length" が存在しなければ @b HTTP_HEADER_UNKNOWN_LEN (0未満)．
                     チャンク形式なら @b HTTP_HEADER_CHUNKED (0未満)．
                     引き続く1回のセッション内でボディを転送するのなら，@b HTTP_HEADER_CLOSED_SESSION (0未満)．
-                    受信データが HTTP でないなら @b HTTP_HEADER_NOT_HTTP @b (0未満)．
+                    受信データが HTTP でないなら @b HTTP_HEADER_NOT_HTTP (0未満)．
 @param       tm     タイムアウト秒数．
 @param       fp     受信した全てのデータを保存するためのファイルポインタ．NULLの場合は保存しない．
 @param[out]  state  サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
@@ -1146,7 +1153,12 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
 // Tools
 //
 
-/// 受信データ data の先頭のメソッド（または応答の "HTTP/"）を調べ，HTTP_*_METHOD の番号を返す．該当しない場合は HTTP_UNKNOWN_METHOD．
+/**
+受信データ data の先頭のメソッド（または応答の "HTTP/"）を調べ，HTTP_*_METHOD の番号を返す．該当しない場合は HTTP_UNKNOWN_METHOD．
+
+@param  data  HTTPメッセージの先頭．メソッド名と，その長さ分だけを比較する
+@return メソッド番号 (HTTP_..._METHOD)．一致するものが無い場合は HTTP_UNKNOWN_METHOD
+*/
 int  get_http_method(char* data)
 {
     for (int i=0; http_method_tokens[i].token!=NULL; i++) {
@@ -1189,6 +1201,9 @@ int  is_http_header_field(tList* pl, char* field, char* value, int n)
 int  get_http_header_method(tList* pl)
 
 ヘッダ情報の格納された plから，HTTPコマンドとパスを取り出す．
+
+@param  pl  プロトコルヘッダのリスト
+@return メソッド番号 (HTTP_..._METHOD)．リストが NULL または先頭行が無い場合は HTTP_UNKNOWN_METHOD
 */
 int  get_http_header_method(tList* pl)
 {
@@ -1209,6 +1224,10 @@ void  set_http_host_header(tList* pl, const char* hname, unsigned short hport)
 
 HTTPのヘッダ(pl)の Hostを hname:hport に書き換える．
 Hostヘッダが無い場合は，最後に追加．
+
+@param[in,out] pl     プロトコルヘッダのリスト．NULL なら何もしない
+@param         hname  ホスト名．NULL なら何もしない
+@param         hport  ポート番号．常に付加する
 */
 void  set_http_host_header(tList* pl, char* hname, unsigned short hport)
 {
@@ -1235,6 +1254,9 @@ void  set_http_host_header(tList* pl, char* hname, unsigned short hport)
 void  dump_http_header(FILE* fp, tList* pp)
 
 HTTPのヘッダ(pp)の内容をダンプする．キーや値が無いノードは (null) と表示する．
+
+@param  fp  出力先．NULL の場合は標準エラー出力
+@param  pp  表示するリスト．Content-Type が image で始まる場合，コンテンツは 16進で表示する
 */
 void  dump_http_header(FILE* fp, tList* pp)
 {
@@ -1457,7 +1479,12 @@ int  get_chunked_size(char* ptr, int* hdsz, int* tlsz)
 hdsz にChunkで使用されるデータのヘッダのサイズが入る．
 tlsz にChunkで使用されるデータのトレーラのサイズが入る．
 
-*hdsz + ck + *tlsz が全データサイズ
+<code>*hdsz + ck + *tlsz</code> が全データサイズ
+
+@param      ptr   チャンクの先頭．'\0' で終わる文字列であること
+@param[out] hdsz  チャンクの大きさの行の長さ（バイト．CR LF を含む）の格納先．NULL も可
+@param[out] tlsz  データの後の CR LF の長さ（2．無い場合は 0）の格納先．NULL も可
+@return チャンクのデータの大きさ（バイト）．ptr が NULL，または形式が不正か途中までの場合は -1
 */
 int  get_chunked_size(char* ptr, int* hdsz, int* tlsz)
 {
@@ -1477,6 +1504,13 @@ int  get_chunked_size(char* ptr, int* hdsz, int* tlsz)
 
 
 // need free()
+/**
+HTTP のヘッダ用の日時の文字列 ("Sun, 06 Nov 1994 08:49:37 GMT" など) を作る．
+
+時差の表記は環境の strftime() の %Z に依存する．
+@param  date  変換する時刻
+@return 文字列．要 free()．失敗した場合は NULL
+*/
 char*  get_http_header_date(time_t date) 
 {
     char* buf = get_gmt_timestamp(date, "%a, %d %b %Y %H:%M:%S %Z");
@@ -2454,6 +2488,7 @@ int  get_http_status_num(tList* pl)
 
 HTTPレスポンスの一行目からステータス番号を得る．
 
+@param  pl  プロトコルヘッダのリスト
 @return ステータス番号．レスポンスでない場合，または番号が無い場合は 0
 */
 int  get_http_status_num(tList* pl)
@@ -2482,6 +2517,7 @@ float  get_http_version_num(tList* pl)
 HTTPメッセージの一行目から HTTPのバージョン番号を得る．
 レスポンスの場合は 1番目，リクエストの場合は 3番目の項目 (HTTP/x.y) を見る．
 
+@param  pl  プロトコルヘッダのリスト
 @return バージョン番号．項目が無い場合，HTTP/ で始まらない場合，又はバージョン番号が数値でない（有限でない，ロケールに依存しない
         変換ができない場合を含む）場合は 0.0（不明）．NaN は返さない（呼出し側の <=1.0 等の比較で誤らないように）．
 */
@@ -2560,7 +2596,11 @@ int  send_http_res_file(int sofd, char* fname, int mode)
 }
 
 
-/// Basic 認証を要求する応答（401）を送信する．realm は "TTS" に固定．送信の失敗は分からない．
+/**
+Basic 認証を要求する応答（401）を送信する．realm は "TTS" に固定．送信の失敗は分からない．
+
+@param  sofd  送信するソケット．送信の失敗は通知しない
+*/
 void  send_http_passwd_req(int sofd)
 {
     tcp_send(sofd, (char*)"HTTP/1.1 401 Authorization Required\r\n", 0);

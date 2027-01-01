@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    JSON の文字列の解析と，途中への要素の追加を確認する試験プログラム
+@file     json_test1.c
+*/
+
+/*
     JSON TEST Program 
 */
 

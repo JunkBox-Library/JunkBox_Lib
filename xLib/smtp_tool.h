@@ -2,7 +2,7 @@
 #define  __JBXL_SMTP_TOLLS_H_
 
 /**
-@brief   SMTPツールプログラム ヘッダ
+@brief   SMTP のコマンドの解析と，メール本文の終わりの検出を行う関数の宣言
 @file    smtp_tool.h
 @author  Fumi.Iseki (C)
 @date    2005/12/25

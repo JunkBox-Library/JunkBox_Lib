@@ -1,4 +1,9 @@
 ﻿/**
+@brief    標高データの TCP サーバ chbgeo_svr の定数，グローバル変数，関数の宣言
+@file     chbgeo_svr.h
+*/
+
+/**
 */
 
 #ifndef  __CHBGEO_SVR_H_

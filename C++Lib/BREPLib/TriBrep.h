@@ -2,7 +2,7 @@
 #define  __JBXL_TRI_BREP_H_
 
 /**
-@brief    三角Contour(Facet)用ライブラリ ヘッダ for BREP
+@brief    三角形の Contour (Facet) からなる BREP の Solid の生成，検査，修復を行う関数の宣言
 @file     TriBrep.h
 @author   Fumi.Iseki (C)
 

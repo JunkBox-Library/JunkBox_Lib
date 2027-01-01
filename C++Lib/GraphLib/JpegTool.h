@@ -2,11 +2,13 @@
 #define  __JBXL_CPP_JPEG_TOOl_H_
 
 /**
-@brief    JPEGグラフィックデータ定義用ヘッダ  
+@brief    JPEG の画像データのクラス JPEGImage の定義と，読み書き用の関数，MSGraph との変換のテンプレート関数
 @file     JpegTool.h
 @version  0.9
 @date     2009/03/08
 @author   Fumi.Iseki (C)
+
+ENABLE_JPEG が定義されている場合だけ有効になる．
 
 @attention
 this software is based in part on the work of the Independent JPEG Group. http://www.ijg.org/
@@ -92,7 +94,7 @@ JPEGImage   CmnHead2JPEGImage(CmnHead hd);
 
 
 /**
-`template <typename T>  MSGraph<T> JPEGImage2MSGraph(JPEGImage jp)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt; JPEGImage2MSGraph(JPEGImage jp)</code>
 
 Jpegイメージデータを MSGraph型イメージデータに変換する
 
@@ -130,7 +132,7 @@ template <typename T>  MSGraph<T> JPEGImage2MSGraph(JPEGImage jp)
 
 
 /**
-`template <typename T>  JPEGImage  MSGraph2JPEGImage(MSGraph<T> vp)`
+<code>template &lt;typename T&gt;  JPEGImage  MSGraph2JPEGImage(MSGraph&lt;T&gt; vp)</code>
 
 MSGraph型イメージデータを Jpegイメージデータに変換する
 

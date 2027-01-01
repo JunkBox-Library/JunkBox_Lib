@@ -17,7 +17,7 @@
 #ifdef  ENABLE_PNG
 
 /**
-@brief    PNG TOOL HEADER
+@brief    PNG の画像データの型 PNGImage の定義と，読み書き・変換用の C 言語用の関数の宣言
 @file     png_tool.h
 @version  0.9
 @date     2024/07/19

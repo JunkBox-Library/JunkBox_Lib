@@ -1,7 +1,9 @@
 ﻿/**
-@brief    COLLADA用 ツール
+@brief    メッシュデータから COLLADA (.dae) の XML を組み立て，ファイルに出力するクラス ColladaXML の実装
 @file     ColladaTool.cpp
 @author   Fumi.Iseki (C)
+
+形状，マテリアル，テクスチャ，シーンの配置，スキンとジョイントを出力する．読み込みの機能は無い．
 */
 
 #include  "ColladaTool.h"
@@ -20,6 +22,13 @@ ColladaXML::~ColladaXML(void)
 }
 
 
+/**
+メンバ変数を初期化し，COLLADA の基本の要素を作る．既に持っている XML は解放しない．
+
+@param  meter  長さの単位（1単位当たりのメートル）
+@param  axis   上方向の軸．COLLADA_X_UP，COLLADA_Y_UP，COLLADA_Z_UP
+@param  ver    COLLADA の版．NULL の場合は COLLADA_STR_VER
+*/
 void  ColladaXML::init(double meter, int axis, const char* ver)
 {
     this->xml_error = false;
@@ -56,6 +65,13 @@ void  ColladaXML::free(void)
 }
 
 
+/**
+持っているデータを解放して，初期状態に戻す．
+
+@param  meter  長さの単位（1単位当たりのメートル）
+@param  axis   上方向の軸．COLLADA_X_UP，COLLADA_Y_UP，COLLADA_Z_UP
+@param  ver    COLLADA の版．NULL の場合は COLLADA_STR_VER
+*/
 void  ColladaXML::clear(double meter, int axis, const char* ver)
 {
     del_all_xml(&this->xml_tag);
@@ -160,11 +176,16 @@ void  ColladaXML::initCollada(double meter, int axis, const char* ver)
 }
 
 
-/*
+/**
 void  ColladaXML::addShell(MeshObjectData* shelldata, bool collider, SkinJointData* skin_joint, tXML* joints_template)
 
 Collada XMLに一個の SHELLを追加．
 joints_template の所有権は addShell() に移る．使用しない joints_template は addShell() 内で解放する．
+
+@param  shelldata        SHELL のデータ
+@param  collider         コライダーを付けるか
+@param  skin_joint       スキンのジョイントのデータ．無い場合は NULL．mPelvis が無い場合は，静的なメッシュとして出力する
+@param  joints_template  ジョイントのテンプレートの XML．無い場合は NULL
 */
 void  ColladaXML::addShell(MeshObjectData* shelldata, bool collider, SkinJointData* skin_joint, tXML* joints_template)
 {
@@ -255,6 +276,14 @@ void  ColladaXML::closeSolid(void)
 }
 
 
+/**
+geometry に対するスキンの controller 要素を追加する．
+
+@param  geometry_id  addGeometry() で得た ID
+@param  shelldata    SHELL のデータ
+@param  skin_joint  スキンのジョイントのデータ
+@return 作成した controller 要素の ID（先頭に # が付く）．要 %free()（C の関数）．失敗した場合は NULL
+*/
 char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelldata, SkinJointData* skin_joint)
 {
     if (geometry_id==NULL || shelldata==NULL || skin_joint==NULL) return NULL;
@@ -426,6 +455,12 @@ char*  ColladaXML::addController(const char* geometry_id, MeshObjectData* shelld
 }
 
 
+/**
+SHELL の形状を geometry 要素として追加する．
+
+@param  shelldata  SHELL のデータ
+@return 作成した geometry 要素の ID（先頭に # が付く）．要 %free()（C の関数）．失敗した場合は NULL
+*/
 char*  ColladaXML::addGeometry(MeshObjectData* shelldata)
 {
     if (shelldata==NULL) return NULL;
@@ -477,6 +512,13 @@ char*  ColladaXML::addGeometry(MeshObjectData* shelldata)
 }
 
 
+/**
+頂点の座標の source 要素を追加する．
+
+@param  tag        source 要素を追加するノード
+@param  shelldata  SHELL のデータ
+@return 作成した source 要素の ID（先頭に # が付く）．要 %free()（C の関数）．引数が NULL の場合は NULL
+*/
 char*  ColladaXML::addVertexSource(tXML* tag, MeshObjectData* shelldata)
 {
     if (tag==NULL || shelldata==NULL) return NULL;
@@ -519,6 +561,13 @@ char*  ColladaXML::addVertexSource(tXML* tag, MeshObjectData* shelldata)
 }
 
 
+/**
+法線の source 要素を追加する．
+
+@param  tag        source 要素を追加するノード
+@param  shelldata  SHELL のデータ
+@return 作成した source 要素の ID（先頭に # が付く）．要 %free()（C の関数）．引数が NULL の場合は NULL
+*/
 char*  ColladaXML::addNormalSource(tXML* tag, MeshObjectData* shelldata)
 {
     if (tag==NULL || shelldata==NULL) return NULL;
@@ -632,6 +681,10 @@ char*  ColladaXML::addTexcrdSource(tXML* tag, MeshObjectData* shelldata)
 /**
 char*  ColladaXML::addWeightSource(tXML* tag, MeshObjectData* shelldata, Vector<int>* weight_index, int num_joints)
 
+@param  tag        source 要素を追加するノード
+@param  shelldata  SHELL のデータ
+@param[out] weight_index  頂点，ジョイント，データの有無の組の格納先
+@param      num_joints    ジョイントの数
 @retval  weight_index[].x: vertex No.
 @retval  weight_index[].y: joint No.
 @retval  weight_index[].z: FALSE->データなし, TRUE->データあり
@@ -878,6 +931,12 @@ void   ColladaXML::addPolylists(tXML* mesh_tag, MeshObjectData* shelldata, const
 }
 
 
+/**
+テクスチャの image 要素を追加する．同じ ID の要素が既にある場合は追加しない．
+
+@param  fn  画像のファイル名
+@return image 要素の ID．要 %free()（C の関数）．fn が NULL の場合は NULL
+*/
 char*  ColladaXML::addImage(const char* fn)
 {
     if (fn==NULL) return NULL;
@@ -904,6 +963,12 @@ char*  ColladaXML::addImage(const char* fn)
 }
 
 
+/**
+material 要素を追加する．
+
+@param  material_id  マテリアルの ID
+@return 対応する effect 要素の URL（先頭に # が付く）．要 %free()（C の関数）．material_id が NULL の場合は NULL
+*/
 char*  ColladaXML::addMaterial(const char* material_id)
 {
     if (material_id==NULL) return NULL;
@@ -923,6 +988,14 @@ char*  ColladaXML::addMaterial(const char* material_id)
 }
 
 
+/**
+effect 要素を追加する．
+
+@param  material_url  addMaterial() で得た URL
+@param  file_id       addImage() で得た ID
+@param  mparam        マテリアルのパラメータ
+@return 作成した profile 要素．bump map を加える時は addExtraBumpmap() に渡す．引数が NULL の場合は NULL
+*/
 tXML*  ColladaXML::addEffect(const char* material_url, const char* file_id, MaterialParam mparam)
 {
     if (material_url==NULL || file_id==NULL) return NULL;
@@ -1114,6 +1187,15 @@ static bool  _dae_affine_components_ok(AffineTrans<double>& a)
 }
 
 
+/**
+SHELL を配置する node 要素を visual_scene に追加する．
+
+@param  geometry_id    addGeometry() で得た ID
+@param  controller_id  addController() で得た ID．スキンが無い場合は NULL
+@param  shelldata      SHELL のデータ
+@param  collider       コライダーを付けるか
+@param  skin_joint  スキンのジョイントのデータ
+*/
 void  ColladaXML::addScene(const char* geometry_id, char* controller_id, MeshObjectData* shelldata, bool collider, SkinJointData* skin_joint)
 {
     if ((geometry_id==NULL && controller_id==NULL) || shelldata==NULL) return;
@@ -1376,6 +1458,9 @@ XML の構築に失敗している場合 (xml_error．有限でない数値や�
 ファイルは SafeOutputFile で作成し，書き込み，フラッシュ，クローズがすべて成功した場合だけ確定する．
 既存のファイルは置き換えるまで変更しない．失敗した場合は自分で作った不完全なファイルを削除する．
 
+@param  fname  ファイル名
+@param  path   出力先のディレクトリ．NULL の場合はカレントディレクトリ
+@param  mode   XML の出力形式．XML_SPACE_FORMAT など
 @retval true   出力した
 @retval false  出力しなかった (xml_error，ファイル名が NULL，確保の失敗，ファイルの作成・書き込み・確定の失敗)
 */
@@ -1440,6 +1525,11 @@ bool  ColladaXML::output_dae(FILE* fp, int mode)
 
 XML を fp に書く (従来の print_xml() と同じ内容．fp が NULL の場合は stderr)．fp は閉じない (所有権は変わらない)．
 XML の文字列を作れない場合 (確保の失敗)，xml_error の場合，書き込みとフラッシュに失敗した場合 (ferror()) は false．
+
+@param  fp    出力先
+@param  mode  XML の出力形式．XML_SPACE_FORMAT など
+@retval true   出力した
+@retval false  失敗した
 */
 bool  ColladaXML::output_dae(FILE* fp, int mode)
 {
@@ -1495,6 +1585,10 @@ char*  ColladaXML::numToStr(double v)
 bool  ColladaXML::hasPelvisJoint(SkinJointData* skin_joint)
 
 スキンのジョイントに mPelvis があるか．addScene() の判定と同じく，名前の大文字小文字は区別しない．
+
+@param  skin_joint  スキンのジョイントのデータ．NULL の場合は false を返す
+@retval true   mPelvis がある
+@retval false  mPelvis が無い
 */
 bool  ColladaXML::hasPelvisJoint(SkinJointData* skin_joint)
 {
@@ -1590,6 +1684,12 @@ void  ColladaXML::deleteNousedJoints(tXML* delete_tag)
 
 // joints_name にあるジョイントを削除する．
 // 未使用
+/**
+ジョイントの名前の一覧にある node 要素を，top_tag の下から 1つずつ取り除く．
+
+@param  top_tag      検索を始めるノード
+@param  joints_name  取り除くジョイントの名前のリスト．key に名前を入れる
+*/
 void  ColladaXML::deleteListJoints(tXML* top_tag, tList* joints_name)
 {
     if (top_tag==NULL) return;
@@ -1623,6 +1723,10 @@ void  ColladaXML::deleteListJoints(tXML* top_tag, tList* joints_name)
 ////////////////////////////////////////////////////////////////////////////////
 // for UNITY4
 
+/**
+原点の位置を示す空の node 要素を追加する．addCenterScene() を呼び出す．
+
+*/
 void  ColladaXML::addCenterObject(void)
 {
     addCenterScene();
@@ -1631,6 +1735,10 @@ void  ColladaXML::addCenterObject(void)
 
 
 //
+/**
+原点の位置を示す空の node 要素を visual_scene に追加する．
+
+*/
 void  ColladaXML::addCenterScene(void)
 {
     tXML* node_tag = checkXml(add_xml_node(this->visual_scene_tag, "node"));

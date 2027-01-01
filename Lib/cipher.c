@@ -1,5 +1,5 @@
 ﻿/** 
-@brief   暗号用ライブラリ
+@brief   crypt ライブラリの旧 DES API を使った，文字列・バイト列の暗号化と復号
 @file
 @author  Fumi.Iseki (C)
 

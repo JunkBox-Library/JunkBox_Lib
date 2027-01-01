@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    SIP の INVITE の SDP に含まれるアドレスの書き換えを確認する試験プログラム
+@file     sip_sdp.c
+*/
+
 #include "sip_tool.h"
 
 

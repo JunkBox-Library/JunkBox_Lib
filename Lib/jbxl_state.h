@@ -2,7 +2,7 @@
 #define  __JBXL_JBXL_ERROR_HEADER_
 
 /** 
-@brief   JunkBox_Lib 状態ヘッダ
+@brief   JunkBox_Lib の関数が返す状態番号 (エラーコード) の定義と，状態の説明を表示する関数の宣言
 @file    jbxl_state.h
 @version 1.0.1
 @author  Fumi.Iseki (C)

@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    AffineTrans の成分から変換行列を計算し，成分と行列の関係を確認する試験プログラム
+@file     rot7.cpp
+*/
+
 #include "common++.h"
 #include "Rotation.h"
 #include "AffineTrans.h"

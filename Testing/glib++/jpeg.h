@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    jpeg*.c の試験プログラム用の共通ヘッダ．必要なヘッダの取り込みと定数の定義を行う
+@file     jpeg.h
+*/
+
 
 #include  "common++.h"
 #include  "tools++.h"

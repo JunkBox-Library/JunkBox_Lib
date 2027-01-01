@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    SIP のメッセージの先頭行の分解と，REGISTER の場合の URI の書き換えを確認する試験プログラム
+@file     sip_test.c
+*/
+
 #include "xtools.h"
 #include "protocol.h"
 

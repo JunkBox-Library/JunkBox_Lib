@@ -1,10 +1,12 @@
 ﻿/**
-@brief   MySQL用ライブラリ
+@brief   MySQL クライアントライブラリを使った，データベースへの接続と切断
 @file    mysql_tool.c
 @author  Fumi.Iseki (C)
 
+検索などの問い合わせは，接続後に MySQL の関数を直接使用する．
+
 @par ライブラリ
---L/usr/local/mysql/lib/mysql -lmysqlclient 
+<code>-L/usr/local/mysql/lib/mysql -lmysqlclient</code>
 */
 
 

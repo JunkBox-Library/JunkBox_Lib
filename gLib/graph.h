@@ -2,7 +2,7 @@
 #define  __JBXL_GRAPHIC_HEADER_
 
 /**
-@brief    2D & 3D グラフィックライブラリ ヘッダ
+@brief    2D/3D の画像への図形の描画，塗りつぶし，切り出しを行う C 言語用の関数の宣言
 @file     graph.h
 @version  3.0
 @author   Fumi.Iseki (C)

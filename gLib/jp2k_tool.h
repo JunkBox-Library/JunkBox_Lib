@@ -2,7 +2,7 @@
 #define  __JBXL_JP2K_TOOL_H_
 
 /**
-@brief    JP2K TOOL HEADER
+@brief    JPEG 2000 の画像データの型 JPEG2KImage の定義と，読み込み・変換用の C 言語用の関数の宣言
 
 @file     jp2k_tool.h
 @version  0.9

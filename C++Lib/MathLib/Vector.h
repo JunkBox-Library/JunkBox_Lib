@@ -2,9 +2,11 @@
 #define  __JBXL_CPP_VECTOR_H_
 
 /**
-@brief    ベクトルライブラリ for C++
+@brief    3次元ベクトル Vector，4次元ベクトル Vector4，UV 座標 UVMap，領域の範囲 RBound などのテンプレートクラスと演算
 @file     Vector.h
 @author   Fumi.Iseki (C)
+
+内積，外積，正規化，距離，角度，多角形の法線，B スプライン補間の関数も含む．
 */
 
 
@@ -103,7 +105,7 @@ template <typename T> inline double _VectorNorm3(T x, T y, T z, const std::false
 
 
 /**
-`template <typename T> inline double VectorNorm3(T x, T y, T z)`
+<code>template &lt;typename T&gt; inline double VectorNorm3(T x, T y, T z)</code>
 
 3次元ベクトル (x, y, z) のユークリッドノルム．@n
 浮動小数点型では，二乗和が有限で十分に大きい（アンダーフローの影響がない）場合は従来と同じ sqrt(x*x + y*y + z*z) を T で計算する．
@@ -170,7 +172,7 @@ template <typename T> inline double _VectorNorm4(T x, T y, T z, T t, const std::
 
 
 /**
-`template <typename T> inline double VectorNorm4(T x, T y, T z, T t)`
+<code>template &lt;typename T&gt; inline double VectorNorm4(T x, T y, T z, T t)</code>
 
 4次元ベクトル (x, y, z, t) のユークリッドノルム．VectorNorm3() の 4要素版．@n
 浮動小数点型では，二乗和が有限で十分に大きい場合は従来と同じ sqrt(x*x + y*y + z*z + t*t) を T で計算し，
@@ -248,7 +250,7 @@ inline bool _SameVectorDiff(const double* d, int n, double tol)
 
 
 /**
-`template <typename T> inline T _VectorRoundToT(double v)`
+<code>template &lt;typename T&gt; inline T _VectorRoundToT(double v)</code>
 
 整数型の補間結果などを T に変換する．最も近い整数に丸め（0.5 は 0 から遠い方），T の範囲に飽和させる．NaN は 0．
 浮動小数点型では (T)v と同じ．
@@ -282,9 +284,9 @@ template <typename T> inline T _VectorRoundToT(double v)
 //
 
 /**
-`template <typename T=double> class Vector`
+<code>template &lt;typename T=double&gt; class Vector</code>
 
-    ３次元ベクトルの定義
+３次元ベクトルの定義
 
 */
 template <typename T=double> class DllExport Vector
@@ -353,7 +355,7 @@ template <typename T> Vector<T> Vector<T>::normalize(void)
 
 
 /**
-`template <typename T> void Vector<T>::set(T X, T Y, T Z, double N)` 
+<code>template &lt;typename T&gt; void Vector&lt;T&gt;::set(T X, T Y, T Z, double N)</code>
 
 3次元ベクトルに値をセット．@n
 N が正の場合は，N をノルムのキャッシュ n としてそのまま使う（検査しない）．N が 0以下の場合はノルムを計算する．
@@ -523,12 +525,14 @@ template <typename T> inline bool operator < (const Vector<T> v1, const Vector<T
 /**
 v1, v2 が同じ点かチェックする．信頼度は考慮しない．@n
 2点の距離が Vector_Tolerance 以下の場合に true．@n
-- 座標に NaN，±Inf がある場合は false（一致として扱わない）．
-- Vector_Tolerance が 0 の場合は，座標が厳密に一致する場合だけ true．
-- 整数型は差を符号なし 64bit で正確に求める（符号付きオーバーフローと，double への変換による隣接値の同一視を避ける）．
-- 距離は二乗のオーバーフロー／アンダーフローを避けて計算する (_SameVectorDiff())．非正規化数の距離も正しく比べる．
-- T は 64bit 以下の整数型と，double 以下の浮動小数点型 (float，double)．それ以外 (long double など) はコンパイルエラー．
-- 以前は距離の二乗を T で計算して Vector_Tolerance の二乗と比べていたので，距離が tol とほぼ等しい境界では，丸めの違いで結果が変わる場合がある．
+<ul>
+<li>座標に NaN，±Inf がある場合は false（一致として扱わない）．</li>
+<li>Vector_Tolerance が 0 の場合は，座標が厳密に一致する場合だけ true．</li>
+<li>整数型は差を符号なし 64bit で正確に求める（符号付きオーバーフローと，double への変換による隣接値の同一視を避ける）．</li>
+<li>距離は二乗のオーバーフロー／アンダーフローを避けて計算する (_SameVectorDiff())．非正規化数の距離も正しく比べる．</li>
+<li>T は 64bit 以下の整数型と，double 以下の浮動小数点型 (float，double)．それ以外 (long double など) はコンパイルエラー．</li>
+<li>以前は距離の二乗を T で計算して Vector_Tolerance の二乗と比べていたので，距離が tol とほぼ等しい境界では，丸めの違いで結果が変わる場合がある．</li>
+</ul>
 */
 template <typename T> inline bool same_vector(Vector<T> v1, Vector<T> v2)
 {
@@ -663,7 +667,7 @@ template <typename T> inline Vector<T> BSplineInterp4(Vector<T> p0, Vector<T> p1
 //
 
 /**
-`template <typename T=int> class DllExport  PCoordinate`
+<code>template &lt;typename T=int&gt; class DllExport  PCoordinate</code>
 
 多角形の座標の値を格納するクラス
 
@@ -736,7 +740,7 @@ public:
 //
 
 /**
-`template <typename T=int> class RBound` 
+<code>template &lt;typename T=int&gt; class RBound</code>
 
 3Dデータの境界情報を保存する型． @n
 空間 (x, y, z) の演算（enlarge, multiple, fusion, commonarea, cutdown, outofBounds）は汎用の tmin, tmax を更新・参照しない．
@@ -898,7 +902,7 @@ public:
 
 
 /**
-`template <typename T> inline bool disJunctBounds(RBound<T> b1, RBound<T> b2)`
+<code>template &lt;typename T&gt; inline bool disJunctBounds(RBound&lt;T&gt; b1, RBound&lt;T&gt; b2)</code>
     
 境界領域b1とb2が重なっているかどうかをチェック．@n
 接触しているだけ（境界の面が一致する）の場合や，厚さ 0 の境界領域が他の境界の面上にある場合も「重なっていない」とする．@n
@@ -922,7 +926,7 @@ template <typename T> inline bool disJunctBounds(RBound<T> b1, RBound<T> b2)
 //
 
 /**
-`template <typename T=double> class UVMap`
+<code>template &lt;typename T=double&gt; class UVMap</code>
 
 ２次元ベクトルの定義@n
 パラメトリック曲面用
@@ -1031,9 +1035,9 @@ template <typename T, typename R> inline UVMap<T> operator -= (UVMap<T>& a, cons
 //
 
 /**
-`template <typename T=double> class Vector4`
+<code>template &lt;typename T=double&gt; class Vector4</code>
 
-    ４次元ベクトルの定義
+４次元ベクトルの定義
 
 */
 template <typename T=double> class DllExport Vector4
@@ -1108,7 +1112,7 @@ template <typename T> Vector4<T> Vector4<T>::normalize(void)
 
 
 /**
-`template <typename T> inline void Vector4<T>::set(T X, T Y, T Z, T U, double N, double C, int D)` 
+<code>template &lt;typename T&gt; inline void Vector4&lt;T&gt;::set(T X, T Y, T Z, T U, double N, double C, int D)</code>
 
 4次元ベクトルに値をセット．@n
 N が正の場合は，N をノルムのキャッシュ n としてそのまま使う（検査しない）．N が 0以下の場合はノルムを計算する．

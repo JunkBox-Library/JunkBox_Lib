@@ -10,11 +10,13 @@
 メモリ上の画像ファイルのデータ（ファイル全体）を検証する．画像の変換は行わない．
 gdata.h 等の画像の型に依存しないので，C（gLib）と C++（C++Lib/GraphLib）の両方から利用できる．
 
-- PNG の構造の検証（check_png_structure()）には zlib が必要（DISABLE_ZLIB の場合は常に FALSE）．
-- libpng による検証（check_png_by_libpng()）は ENABLE_PNG の場合だけ有効（png_libpng_check_enabled() で確認できる）．
-- 検証に合格した画像が，既存の画像変換 API（read_png_file()，readPNGFile() 等）で変換できるとは限らない（色の種類等）．
-- read_png_fp_limit() は，C の read_png_file() / read_png_file_limit()（png_tool.c）と C++ の PNGImage::readData()
-  / readPNGFileLimit()（PngTool.cpp）が共通に使う PNG の読み込みの本体（ENABLE_PNG の場合だけ有効）．
+<ul>
+<li>PNG の構造の検証（check_png_structure()）には zlib が必要（DISABLE_ZLIB の場合は常に FALSE）．</li>
+<li>libpng による検証（check_png_by_libpng()）は ENABLE_PNG の場合だけ有効（png_libpng_check_enabled() で確認できる）．</li>
+<li>検証に合格した画像が，既存の画像変換 API（read_png_file()，readPNGFile() 等）で変換できるとは限らない（色の種類等）．</li>
+<li>read_png_fp_limit() は，C の read_png_file() / read_png_file_limit()（png_tool.c）と C++ の PNGImage::readData()
+  / readPNGFileLimit()（PngTool.cpp）が共通に使う PNG の読み込みの本体（ENABLE_PNG の場合だけ有効）．</li>
+</ul>
 */
 
 #include "xtools.h"

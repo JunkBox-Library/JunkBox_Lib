@@ -1,5 +1,5 @@
 ﻿/**
-@brief    MSGraph用 数学ライブラリ in Graph Library
+@brief    Gmt.h のテンプレート関数をライブラリに含めるためのファイル（関数の定義は無い）
 @file     Gmt.cpp
 @author   Fumi.Iseki (C)
 */

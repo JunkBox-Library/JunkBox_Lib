@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_OBJ_TOOL_H_
 
 /**
-@brief    Wavefront OBJ ファイル用ツール ヘッダ
+@brief    メッシュデータを Wavefront OBJ 形式で出力するクラス OBJData と，面の形状・マテリアルのリストのクラスの宣言
 @file     OBJDataTool.h
 
   Wavefront OBJ ファイル用ツール

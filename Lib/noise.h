@@ -26,13 +26,15 @@ LGPL-2.1-only）の noise2() と turbulence2() のアルゴリズム（3次の�
 /**
 SplitMix64 の擬似乱数生成器の状態．
 
-- アルゴリズム: SplitMix64（G. L. Steele, D. Lea, C. H. Flood, "Fast Splittable Pseudorandom Number Generators",
-  OOPSLA 2014．定数は Sebastiano Vigna の公開ドメインの参照実装（splitmix64.c）と同じ）．
-- 状態は 64bit．全ての seed（0 を含む）が有効で，周期は 2^64．
-- 符号なし固定幅整数のみで計算するので，同じ seed からはプラットフォームによらず同じ系列になる．
-- 暗号用途（鍵，トークン，パスワード等）には使わないこと．出力から状態を容易に推定できる．
-- 状態は splitmix64_init() で初期化してから使うこと．初期化していない自動変数の任意の内容は検出できない
-  （どの値も有効な状態として扱われる）．
+<ul>
+<li>アルゴリズム: SplitMix64（G. L. Steele, D. Lea, C. H. Flood, "Fast Splittable Pseudorandom Number Generators",
+  OOPSLA 2014．定数は Sebastiano Vigna の公開ドメインの参照実装（splitmix64.c）と同じ）．</li>
+<li>状態は 64bit．全ての seed（0 を含む）が有効で，周期は 2^64．</li>
+<li>符号なし固定幅整数のみで計算するので，同じ seed からはプラットフォームによらず同じ系列になる．</li>
+<li>暗号用途（鍵，トークン，パスワード等）には使わないこと．出力から状態を容易に推定できる．</li>
+<li>状態は splitmix64_init() で初期化してから使うこと．初期化していない自動変数の任意の内容は検出できない
+  （どの値も有効な状態として扱われる）．</li>
+</ul>
 
 NULL の扱い（全ての API で共通）: sm が NULL の場合は何もせず，値を返す関数は 0 を返す．0 は正常な出力にも
 現れるので，NULL を渡さないことは呼び出し側で保証すること．

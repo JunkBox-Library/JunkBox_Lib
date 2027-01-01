@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    JSON のツリーの 2段のキーを検索し，値を設定する試験プログラム
+@file     json_test.c
+*/
+
+/*
     JSON TEST Program 
 */
 

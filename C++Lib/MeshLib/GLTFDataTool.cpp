@@ -1,7 +1,9 @@
 ﻿/**
-@brief    GLTF用 ツール
+@brief    メッシュデータを glTF (.gltf と .bin) または glb 形式で出力するクラス GLTFData の実装
 @file     GLTFDataTool.cpp
 @author   Fumi.Iseki (C)
+
+形状，マテリアル，テクスチャ，ノードの階層，スキンを JSON とバイナリデータに変換する．読み込みの機能は無い．
 */
 
 #include  <algorithm>
@@ -363,10 +365,12 @@ static double  _gltf_stable_length(const double v[3])
 
 /// 有限なアフィン行列 m の線形部分（左上の 3x3）の列を調べる．TRS（平行移動 * 回転 * スケール）の線形部分は回転行列の各列を
 /// スケールした行列なので，0 でない列は互いに直交する（せん断を含まない）．
-/// - 全ての成分が厳密に 0 の列だけをスケール 0 の列とする (zero[k]=true)．絶対的な閾値も，最大の列に対する相対的な閾値も使わない
-///   (1e-30 等の極小の 0 でない列もスケールとして残す．極小でも他の列と直交しない列は，丸めの残りとして消さずに TRS で表せないとする)．
-/// - 0 でない列は，最大の絶対値で縮尺して長さ len[k] と単位方向 u[k] を求め，直交は単位方向の内積の絶対値が JBXL_GLTF_TRS_ORTHO_EPS
-///   以下で判定する（大きな列があっても小さな列の方向を無視しない）．
+/// <ul>
+/// <li>全ての成分が厳密に 0 の列だけをスケール 0 の列とする (zero[k]=true)．絶対的な閾値も，最大の列に対する相対的な閾値も使わない
+///   (1e-30 等の極小の 0 でない列もスケールとして残す．極小でも他の列と直交しない列は，丸めの残りとして消さずに TRS で表せないとする)．</li>
+/// <li>0 でない列は，最大の絶対値で縮尺して長さ len[k] と単位方向 u[k] を求め，直交は単位方向の内積の絶対値が JBXL_GLTF_TRS_ORTHO_EPS
+///   以下で判定する（大きな列があっても小さな列の方向を無視しない）．</li>
+/// </ul>
 /// @retval false  有限でない，又は直交しない 0 でない列がある (TRS で表せない)．
 static bool  _gltf_trs_columns(const double m[4][4], double len[3], double u[3][3], bool zero[3])
 {
@@ -1160,6 +1164,7 @@ int  GLTFData::fillEmptyWeights(MeshFacetNode* facet)
 
 SHELL の中で重みを持たない（重みの合計が 0 の）頂点に，最も近い（メッシュ座標で）重みを持つ頂点の重みをコピーする．
 
+@param  facet  SHELL の FACET のリスト
 @retval  0  正常．すべての頂点が重みを持つ．
 @retval  1  SHELL の中に重みを持つ頂点が無い．何もしない．
 @retval -1  作業領域を確保できない．エラーを表示する．facet の weight_value は一部だけ書き換えられている．
@@ -1176,13 +1181,16 @@ bool  GLTFData::checkSkinJoints(SkinJointData* skin_joint)
 
 スキンを出力する前に，ジョイントの情報が揃っているかを確認する．
 
-- joints_list (先頭はアンカー) の要素数，skin_joint->num_joints (逆バインド行列の数) が一致すること．
-  skins の joints, 逆バインド行列, JOINTS_0 の値はいずれも joints_list の順番で出力される．
-- joints_list の各要素の id が 0〜num_joints-1 の範囲にあり，重複しないこと．
-- joints_list の各要素の名前が skin_joint->joint_names[id] と一致すること (順序の確認)．
-- JOINTS_0 は unsigned short で出力するので，num_joints が 65536 以下であること．
-- SHELL 毎にジョイントの数や種類が違っても良い．スケルトンは registerSkinJoints() で名前によって統合される．
+<ul>
+<li>joints_list (先頭はアンカー) の要素数，skin_joint->num_joints (逆バインド行列の数) が一致すること．
+  skins の joints, 逆バインド行列, JOINTS_0 の値はいずれも joints_list の順番で出力される．</li>
+<li>joints_list の各要素の id が 0〜num_joints-1 の範囲にあり，重複しないこと．</li>
+<li>joints_list の各要素の名前が skin_joint->joint_names[id] と一致すること (順序の確認)．</li>
+<li>JOINTS_0 は unsigned short で出力するので，num_joints が 65536 以下であること．</li>
+<li>SHELL 毎にジョイントの数や種類が違っても良い．スケルトンは registerSkinJoints() で名前によって統合される．</li>
+</ul>
 
+@param  skin_joint  確認するジョイントのデータ
 @retval true   問題なし．
 @retval false  不一致がある．エラーを表示する．
 */
@@ -1687,6 +1695,7 @@ bool  GLTFData::setJointsHierarchy(tList* hierarchy)
 hierarchy は joints_list と同じ形式のリスト（先頭はアンカー．ldat.id は ID，ldat.lv は親の ID，ldat.val は " が付いた名前）．
 内容は複製する（所有権は移らない）．NULL の場合は，以後の SHELL の正規の階層を不明にする．
 
+@param  hierarchy  ジョイントの階層のリスト
 @retval false  ID や名前の重複，親子の循環がある．警告を表示して，以後の SHELL の正規の階層を不明にする．
               std::bad_alloc の場合は data_error にする．
 */
@@ -2413,8 +2422,10 @@ void  GLTFData::addMaterials(MeshFacetNode* facet)
 OpenSim (Blinn-Phong) のパラメータから PBR の smoothness (= 1 - roughness) を求める．
 
 Unity 用の SelectOARShader.cs (URP) の GetSmoothness() と同じ表．どちらかを変更する場合は両方を直すこと．
-  - OpenSim の Materials（Glossiness = SpecExp，Environment = EnvIntensity）が設定されている場合: Glossiness
-  - それ以外はレガシーの Shiny から: なし 0.0，低 0.3，中 0.5，高 0.7（経験的な値）
+  <ul>
+  <li>OpenSim の Materials（Glossiness = SpecExp，Environment = EnvIntensity）が設定されている場合: Glossiness</li>
+  <li>それ以外はレガシーの Shiny から: なし 0.0，低 0.3，中 0.5，高 0.7（経験的な値）</li>
+  </ul>
 */
 static float  _gltf_smoothness(MaterialParam* param)
 {
@@ -2830,6 +2841,10 @@ void  GLTFData::createBinDataSeqAoS(MeshFacetNode* facet, int shell_indexes, int
 GLTFの Geometoryデータを AoS形式で 逐次作成し，this->bin_bufferに追加していく．
 最終的に作成された this->bin_buffer はそのまま出力できる． 
 this->shellNode は使用しない．
+
+@param  facet           SHELL の FACET のリスト
+@param  shell_indexes   SHELL 全体のインデックスの数
+@param  shell_vertexes  SHELL 全体の頂点の数
 */
 void  GLTFData::createBinDataSeqAoS(MeshFacetNode* facet, int shell_indexes, int shell_vertexes)
 {
@@ -3096,6 +3111,9 @@ SoA
     .........................................
     Ixn, Vxm, Nxm, Uxm, Jxm ,Wxm ...... facet
 
+@param  facet           SHELL の FACET のリスト
+@param  shell_indexes   SHELL 全体のインデックスの数
+@param  shell_vertexes  SHELL 全体の頂点の数
 */
 void  GLTFData::createBinDataSeqSoA(MeshFacetNode* facet, int shell_indexes, int shell_vertexes)
 {
@@ -3742,6 +3760,10 @@ data_error の場合は出力しない．形状の無いデータは出力しな
 glTF の確定は BIN，JSON の順で，途中で失敗した場合は先に確定した BIN は元に戻らない．
 出力の処理で JSON を変更する (buffers の追加，テクスチャのパスの変換) ので，同じデータで2回以上は呼ばない (従来と同じ)．
 
+@param  fname     ファイル名
+@param  out_dirn  出力するディレクトリ
+@param  tex_dirn  テクスチャのディレクトリ
+@param  bin_dirn  BIN ファイルのディレクトリ（out_dirn からの相対パス）
 @retval true   出力した，又は形状が無いので出力しなかった
 @retval false  出力に失敗した，又は data_error
 */
@@ -3801,6 +3823,13 @@ bool  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_
 
 glTF の JSON ファイルと BIN ファイルを出力する (outputFile() から呼ぶ)．両方の書き込みが成功した場合だけ確定する．
 JSON の文字列を作れない場合，ファイルの作成・書き込み・確定に失敗した場合は false．
+
+@param  fn        ファイル名（拡張子無し）
+@param  out_dirn  出力するディレクトリ
+@param  tex_dirn  テクスチャのディレクトリ
+@param  bin_dirn  BIN ファイルのディレクトリ（out_dirn からの相対パス）
+@retval true   出力した
+@retval false  失敗した
 */
 bool  GLTFData::output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
 {
@@ -3934,6 +3963,13 @@ GLB ファイルを出力する (outputFile() から呼ぶ)．大きさの上限
 失敗した場合は false (ファイルを確定しない)．存在しない，又は大きさが 0 か 4GB 以上の画像は従来どおり埋め込まずに uri を残す
 (getGLBTextureInfo()．エラーではない)．埋め込むことにした画像を読めない場合 (開けない，読み込みの不足，確保の失敗) は，
 0 で埋めた不正な GLB を出力せずに false を返す．
+
+@param  fn        ファイル名（拡張子無し）
+@param  out_dirn  出力するディレクトリ
+@param  tex_dirn  テクスチャのディレクトリ
+@param  bin_dirn  BIN ファイルのディレクトリ（out_dirn からの相対パス）
+@retval true   出力した
+@retval false  失敗した
 */
 bool  GLTFData::output_glb(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn)
 {

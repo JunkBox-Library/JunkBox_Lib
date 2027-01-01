@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    simple_web_proxy() を使った簡易 Web プロキシのサンプルプログラム
+@file     web_proxy.c
+
+接続ごとに子プロセスを作る．
+*/
+
 /*  
   WEB Relay Program     ssl_relay v 1.0
 */

@@ -3,6 +3,11 @@
 #ifndef  __EXTRACT_PHOTO_H
 #define  __EXTRACT_PHOTO_H
 
+/**
+@brief    写真の切り出しの試験プログラムで使用する関数の宣言
+@file     jpeg4.h
+*/
+
 
 
 #include  "common++.h"

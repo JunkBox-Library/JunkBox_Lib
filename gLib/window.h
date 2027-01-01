@@ -2,7 +2,7 @@
 #define  __JBXL_WINDOW_H_
 
 /**
-@brief   グラフィック用ワールド座標系サポート ヘッダ
+@brief   ワールド座標系で WSGraph の画像に点と線を描く関数の宣言
 @file    window.h
 @version 2.1
 @author  Fumi.Iseki (C)

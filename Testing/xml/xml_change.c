@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    標準入力の XML の，指定したタグの並びに一致するノードの内容を書き換える試験プログラム
+@file     xml_change.c
+*/
+
 #include "txml.h"
 #include "jbxl_state.h"
 

@@ -1,5 +1,5 @@
 ﻿/**
-@brief    細線化関数
+@brief    3D 画像の細線化で，ボクセルを削除できるかどうかを判定する関数の実装
 @file     Thinning.cpp
 @author   Fumi.Iseki (C)
 

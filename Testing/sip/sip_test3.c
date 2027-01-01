@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    SIP の Via ヘッダなどの書き換えと追加を確認する試験プログラム（関数の引数が現在と異なる旧版）
+@file     sip_test3.c
+*/
+
 #include "sip_tool.h"
 
 

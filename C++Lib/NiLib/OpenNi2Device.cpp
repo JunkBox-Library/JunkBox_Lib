@@ -1,5 +1,8 @@
 ﻿/**
+@brief    OpenNI2/NiTE2 によるデバイスの接続，カラー画像・深度・ユーザ情報の取得，録画を行うクラス COpenNi2Device の実装
+@file     OpenNi2Device.cpp
 
+ENABLE_OPENNI2 が定義されている場合だけ有効になる．
 */
 
 #include  "OpenNi2Device.h"

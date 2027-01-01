@@ -2,7 +2,7 @@
 #define  __JBXL_PASSWORD_H_
  
 /** 
-@brief   パスワードライブラリ ヘッダ
+@brief   Linux のパスワード情報の取得，照合，解放を行う関数の宣言
 @file    password.h
 @author  Fumi.Iseki (C)
 */

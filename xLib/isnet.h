@@ -2,7 +2,7 @@
 #define  __JBXL_INFO_SYSTEM_NET_H_
 
 /**
-@brief   ISNETプロトコル用ライブラリ ヘッダ
+@brief   ISNET プロトコル (認証，鍵交換，暗号化通信) のヘッダ．サーバ側とクライアント側のヘッダを取り込む
 @file    isnet.h
 @author  Fumi.Iseki (C)
 
@@ -19,9 +19,11 @@
 command_*() の戻り値の意味はコマンドごとに異なる（各関数の説明を参照）．全コマンドに共通の規則は無い．
 例えば command_HELLO()，command_BYE() は，成功すると OK の送信バイト数（正の値）を返す．
 次の2点は，暗号状態（共有鍵・暗号方式）を切り替える経路についての要件である．
-- command_KEYEX() の SPKI と command_CRYPT() が JBXL_NET_SEND_ERROR を返した場合は，OK を送れず，
-  クライアントと暗号状態が食い違っている可能性がある．接続を終了すること（暗号状態は切り替えていない）．
-- 暗号化中の受信で get_plain_message()／get_plain_sBuffer() が buf==NULL を返した場合は，不正なメッセージとして接続を終了すること．
+<ul>
+<li>command_KEYEX() の SPKI と command_CRYPT() が JBXL_NET_SEND_ERROR を返した場合は，OK を送れず，
+  クライアントと暗号状態が食い違っている可能性がある．接続を終了すること（暗号状態は切り替えていない）．</li>
+<li>暗号化中の受信で get_plain_message()／get_plain_sBuffer() が buf==NULL を返した場合は，不正なメッセージとして接続を終了すること．</li>
+</ul>
 */
 
 #include "password.h"

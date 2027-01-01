@@ -1,9 +1,11 @@
 ﻿/**
-@brief    JPEG TOOL
+@brief    libjpeg を使った JPEG 画像の読み込みと書き出し，WSGraph・BSGraph との変換 (C 言語用)
 @file
 @version  0.9
 @date     2009/03/08
 @author   Fumi.Iseki (C)
+
+書き出しはファイルとメモリに対応する．ENABLE_JPEG が定義されている場合だけ有効になる．
 
 @attention
 this software is based in part on the work of the Independent JPEG Group. http://www.ijg.org/
@@ -258,6 +260,9 @@ int  write_jpeg_mem(unsigned char** buf, unsigned long* len, JPEGImage* jp, int 
 WSGraph  JPEGImage2WSGraph(JPEGImage jp)
 
 JPEGデータをチャンネル分解して，WSGraphに格納する．
+
+@param  jp  JPEG 画像データ．変更しない
+@return 成分ごとに z方向の面に分けた画像 (zs = jp.col)．要 free_WSGraph()．失敗した場合は gp が NULL で，state にエラー番号が入る
 */
 WSGraph  JPEGImage2WSGraph(JPEGImage jp)
 {
@@ -292,6 +297,9 @@ WSGraph  JPEGImage2WSGraph(JPEGImage jp)
 BSGraph  JPEGImage2BSGraph(JPEGImage jp)
 
 JPEGデータをチャンネル分解して，BSGraphに格納する．
+
+@param  jp  JPEG 画像データ．変更しない
+@return 成分ごとに z方向の面に分けた画像 (zs = jp.col)．要 free_BSGraph()．失敗した場合は gp が NULL で，state にエラー番号が入る
 */
 BSGraph  JPEGImage2BSGraph(JPEGImage jp)
 {
@@ -324,6 +332,10 @@ BSGraph  JPEGImage2BSGraph(JPEGImage jp)
 
 /**
 JPEGImage  WSGraph2JPEGImage(WSGraph vp)
+
+成分ごとに z方向の面に分かれた WSGraph を，JPEG 画像データに変換する．
+@param  vp  変換する画像．zs が成分の数になる．輝度値は下位 8bit だけを使用する
+@return JPEG 画像データ．要 free_JPEGImage()．失敗した場合は gp が NULL で，state にエラー番号が入る
 */
 JPEGImage  WSGraph2JPEGImage(WSGraph vp)
 {
@@ -355,6 +367,10 @@ JPEGImage  WSGraph2JPEGImage(WSGraph vp)
 
 /**
 JPEGImage  BSGraph2JPEGImage(BSGraph vp)
+
+成分ごとに z方向の面に分かれた BSGraph を，JPEG 画像データに変換する．
+@param  vp  変換する画像．zs が成分の数になる
+@return JPEG 画像データ．要 free_JPEGImage()．失敗した場合は gp が NULL で，state にエラー番号が入る
 */
 JPEGImage  BSGraph2JPEGImage(BSGraph vp)
 {
@@ -386,6 +402,13 @@ JPEGImage  BSGraph2JPEGImage(BSGraph vp)
 
 /**
 JPEGImage  make_JPEGImage(int xs, int ys, int col)
+
+JPEG 画像データの領域を確保する．画素の値は初期化しない．
+@param  xs   横の画素数
+@param  ys   縦の画素数
+@param  col  成分の数（1: グレースケール，3: RGB）．1 より小さい場合は 3 とする
+@return JPEG 画像データ．要 free_JPEGImage()．失敗した場合は gp が NULL で，state にエラー番号が入る
+@n      state の値: JBXL_GRAPH_IVDARG_ERROR（大きさが不正），JBXL_GRAPH_MEMORY_ERROR（メモリ不足）
 */
 JPEGImage  make_JPEGImage(int xs, int ys, int col)
 {
@@ -431,6 +454,9 @@ JPEGImage  make_JPEGImage(int xs, int ys, int col)
 
 /**
 void  free_JPEGImage(JPEGImage* jp)
+
+JPEG 画像データの領域を解放する．構造体自体は解放しない．
+@param[in,out] jp  解放するデータ．NULL なら何もしない
 */
 void  free_JPEGImage(JPEGImage* jp)
 {
@@ -499,9 +525,11 @@ GLOBAL(void)  jpeg_mem_dest(j_compress_ptr cinfo, unsigned char** buf, unsigned 
 
 JPEG の圧縮データの出力先をメモリにする．libjpeg の版が 8 より前（JPEG_LIB_VERSION < 80）の場合だけ定義される代用の関数．
 
-- cinfo: 圧縮用のオブジェクト
-- buf: 出力バッファ．予め確保しておく．不足した場合は別の領域に変わるので，圧縮後に *buf を調べること
-- len: *buf の大きさ．圧縮後は圧縮データの長さになる
+<ul>
+<li>cinfo: 圧縮用のオブジェクト</li>
+<li>buf: 出力バッファ．予め確保しておく．不足した場合は別の領域に変わるので，圧縮後に *buf を調べること</li>
+<li>len: *buf の大きさ．圧縮後は圧縮データの長さになる</li>
+</ul>
 */
 GLOBAL(void)  jpeg_mem_dest(j_compress_ptr cinfo, unsigned char** buf, unsigned long* len)
 {

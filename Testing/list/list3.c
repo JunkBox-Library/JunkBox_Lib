@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    tList の途中へ，リンクを直接書き換えて別のノードを挿入する試験プログラム
+@file     list3.c
+*/
+
 #include "tlist.h"
 
 int main(void)

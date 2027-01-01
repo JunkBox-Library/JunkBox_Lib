@@ -28,7 +28,7 @@
 #ifdef  ENABLE_JPEG
 
 /**
-@brief    JPEG TOOL HEADER
+@brief    JPEG の画像データの型 JPEGImage の定義と，読み書き・変換用の C 言語用の関数の宣言
 @file     jpeg_tool.h
 @version  0.9
 @date     2009/03/08

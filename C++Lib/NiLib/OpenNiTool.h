@@ -2,9 +2,11 @@
 #define  __JBXL_OPENNI_TOOL_H_
 
 /**
-@brief    OpenNI用 ツール ヘッダ
+@brief    OpenNI 1/NITE 用の，ユーザの追跡とジョイントのデータの取得を行うクラス COpenNiTool の宣言
 @file     OpenNiTool.h
 @author   Fumi.Iseki (C)
+
+ENABLE_OPENNI2 が定義されている場合は，代わりに OpenNi2Tool.h のクラスを使用する．
 */
 
 

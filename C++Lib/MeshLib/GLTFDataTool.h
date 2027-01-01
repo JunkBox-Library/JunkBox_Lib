@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_GLTF_TOOL_H_
 
 /**
-@brief    glTF/glb ファイル用ツール ヘッダ
+@brief    メッシュデータを glTF/glb 形式で出力するクラス GLTFData と，ノード，骨格，glb のヘッダの型の宣言
 @file     GLTFDataTool.h
 
   glTF/glb ファイル用ツール
@@ -100,6 +100,7 @@ namespace jbxl {
 
 
 
+/// FACET の頂点座標などの最小値と最大値．GLTFData::getFacetMinMax() が設定するのは頂点座標だけ．
 typedef struct _gltf_facet_min_max {
     int    index_max;
     int    index_min;
@@ -122,6 +123,7 @@ typedef struct _gltf_facet_min_max {
 }  gltfFacetMinMax;
 
 
+/// GLB ファイルのヘッダ (12Byte)．
 typedef struct _glb_file_header {
     uDWord    magic;
     uDWord    version;
@@ -129,6 +131,7 @@ typedef struct _glb_file_header {
 }  glbFileHeader;
      
 
+/// GLB のチャンク（JSON または BIN）．
 typedef struct _glb_data_chunk {
     uDWord    length;   ///< データサイズ + PAD
     uDWord    type;
@@ -137,11 +140,12 @@ typedef struct _glb_data_chunk {
 }  glbDataChunk;
 
 
+/// GLB に埋め込むテクスチャの情報のリスト．
 typedef struct _glb_texture_info {
     uDWord    length;   ///< 画像データのサイズ
     uDWord    pad;      ///< 4Byte 境界のパッド
-    Buffer*   fname;
-    tJson*    json;
+    Buffer*   fname;   ///< 画像ファイルのパス．所有する
+    tJson*    json;   ///< images の uri のノードへの参照．所有しない
     struct _glb_texture_info* next; 
 }  glbTextureInfo;
 
@@ -162,7 +166,7 @@ public:
     unsigned int    shell_indexes;  ///< この SHELL での vi の総数
     unsigned int    shell_vertexes; ///< この SHELL での vv の総数 (vn, vu に対しても同じ数)
 
-    bool            collider;
+    bool            collider;   ///< コライダーを使用するか
 
     unsigned int    num_facets;     ///< この SHELL での FACET の総数   
     unsigned int*   facet_index;    ///< 各 FACET での vi の数を格納した配列
@@ -180,8 +184,8 @@ public:
     GLTFShellNode* next;            ///< 次の SHELL ノードへのポインタ
 
 public:
-    void   init(void);
-    void   free(void);
+    void   init(void);   ///< 初期値を設定する．持っている領域は解放しない
+    void   free(void);   ///< 持っている配列を解放する
     void   delete_next(void);       ///< 次の SHELLノードを再帰的に呼び出して削除する
 };
 
@@ -247,6 +251,8 @@ struct  GLTFSkinJoints
 /**
  GLTFデータ
  GLTF のデータを格納するクラス 
+
+ setEngine() などで設定した後，addShell() で SHELL を追加し，closeSolid() の後に outputFile() で出力する．
 */
 class  GLTFData
 {
@@ -255,10 +261,10 @@ public:
     virtual ~GLTFData(void);
 
 public:
-    Buffer  gltf_name;
+    Buffer  gltf_name;   ///< シーンの名前．空の場合は，最初の SHELL の data_name（無ければ "Object"）になる
     Buffer  alt_name;
-    bool    phantom_out;
-    bool    no_offset;
+    bool    phantom_out;   ///< 最後に追加した SHELL がコライダーを使用しない場合は true
+    bool    no_offset;   ///< true: 最初の SHELL の位置を center に入れ，原点に移動して出力する．既定は false
 
     int     bin_mode;           ///< JBXL_GLTF_BIN_AOS or JBXL_GLTF_BIN_SOA
     bool    bin_seq;            ///< binデータを逐次的に作成．false の場合，createShellGeoData() で一度に binデータを生成．
@@ -266,22 +272,22 @@ public:
     bool    glb_out;            ///< glb ファイルを出力．
     bool    tree_alpha_mask;    ///< 木（Kind 'T'）のマテリアルを BLEND に固定せず，アルファモードが MASKING なら MASK で出力する．既定は false
 
-    bool    forUnity;
-    bool    forUE;
-    int     engine;
+    bool    forUnity;   ///< Unity 用の出力．setEngine() で設定する
+    bool    forUE;   ///< Unreal Engine 用の出力．setEngine() で設定する
+    int     engine;   ///< 出力先の 3Dエンジン (JBXL_3D_ENGINE_...)．setEngine() で設定する．既定は JBXL_3D_ENGINE_UNITY
 
-    bool    has_joints;
-    bool    has_skeleton_node;
-    tList*  joints_list;
+    bool    has_joints;   ///< 処理中の SHELL がジョイントを持つか
+    bool    has_skeleton_node;   ///< スケルトンのノードを出力したか．closeSolid() で true になる
+    tList*  joints_list;   ///< ジョイントの連結情報．所有する．addShell() を参照
 
-    tList*  image_list;
-    tList*  material_list;
+    tList*  image_list;   ///< 登録した画像のファイル名のリスト
+    tList*  material_list;   ///< 登録したマテリアルの名前のリスト
 
-    Vector<double>       center;
-    AffineTrans<double>  affineRoot;
+    Vector<double>       center;   ///< no_offset が true の場合の，元の位置
+    AffineTrans<double>  affineRoot;   ///< Root ノードの行列．平行移動だけを持つ
 
-    Buffer  bin_buffer;
-    unsigned int bin_offset;
+    Buffer  bin_buffer;   ///< 出力する BIN のデータ
+    unsigned int bin_offset;   ///< bufferViews に次に割り当てる，BIN 内の位置 (Byte)
     //
     //Buffer  matrix_buffer;
     //unsigned int matrix_offset;
@@ -297,11 +303,11 @@ public:
     unsigned int  material_no;              ///< materials の要素（material）の通し番号
     unsigned int  image_no;                 ///< images の要素（image）の通し番号． material.index -> texture.source -> image
 
-    unsigned int  num_joints;
+    unsigned int  num_joints;   ///< 処理中の SHELL のジョイントの数
     unsigned int  node_offset;
     unsigned int  joint_offset;
 
-    tJson*  json_data;
+    tJson*  json_data;   ///< glTF の JSON 全体．以下の要素はこの中への参照
     tJson*  scenes;
     tJson*  scenes_name;
     tJson*  scenes_nodes;
@@ -315,7 +321,7 @@ public:
     tJson*  textures;
     tJson*  images;
 
-    tJson*  nodes_children;
+    tJson*  nodes_children;   ///< Root ノードの children への参照
 
     GLTFShellNode* shellNode;   // 
 
@@ -330,7 +336,7 @@ public:
 public:
     void    init(void);   ///< 初期値を設定する．持っている領域は解放しない
     void    free(void);   ///< 持っているデータを全て解放する
-    void    initGLTF(void);
+    void    initGLTF(void);   ///< glTF の JSON の骨組み（asset，scenes，nodes など）を作る．init() から呼ばれる
 
     void    setUnity(bool b) { this->forUnity = b;}   ///< Unity 用の出力にするかのフラグだけを変える．通常は setEngine() を使う
     void    setUE(bool b)    { this->forUE    = b;}   ///< Unreal Engine 用の出力にするかのフラグだけを変える．通常は setEngine() を使う
@@ -342,17 +348,17 @@ public:
     bool    checkShellSize(MeshFacetNode* facet, int* shell_indexes, int* shell_vertexes);
     int     fillEmptyWeights(MeshFacetNode* facet);     ///< 0: 正常，1: SHELL に重みを持つ頂点が無い，-1: エラー
 
-    void    addScenes(void);
-    void    addRootNode(AffineTrans<double>* affine);
+    void    addScenes(void);   ///< 最初の SHELL の場合だけ，シーンの名前と Root ノードを設定する
+    void    addRootNode(AffineTrans<double>* affine);   ///< Root ノードを追加する．affine は平行移動だけを使い，変更しない．NULL の場合は行列を出力しない
     bool    setJointsHierarchy(tList* hierarchy);
-    bool    registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double>* affine);
-    void    addSkeletonNodes(void);
-    void    addNodes(AffineTrans<double>* affine);
+    bool    registerSkinJoints(SkinJointData* skin_joint, AffineTrans<double>* affine);   ///< SHELL のジョイントをスケルトンに登録する．失敗した場合は false
+    void    addSkeletonNodes(void);   ///< スケルトン毎に Armature とジョイントのノードを出力する．closeSolid() から呼ばれる
+    void    addNodes(AffineTrans<double>* affine);   ///< 処理中の SHELL のノードを Root の下に追加する．affine は SHELL の変換．NULL の場合は単位変換
 
-    void    addTextures(MeshFacetNode* facet);
-    void    addMeshes(MeshFacetNode* facet);
-    void    addSkins(void);
-    void    addMaterials(MeshFacetNode* facet);
+    void    addTextures(MeshFacetNode* facet);   ///< facet 以降のテクスチャを images と textures に追加する．同じ名前の画像は 1回だけ
+    void    addMeshes(MeshFacetNode* facet);   ///< facet 以降の各 FACET を，プリミティブとして meshes に追加する
+    void    addSkins(void);   ///< ジョイントを持つ SHELL の場合に，skins に要素を追加する
+    void    addMaterials(MeshFacetNode* facet);   ///< facet 以降のマテリアルを materials に追加する．同じ名前のマテリアルは 1回だけ
     void    addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_no=-1);
 
     void    closeSolid(void);   ///< 全ての SHELL を加えた後，ファイルに出力する前に呼ぶ．スケルトンのノードなどを仕上げる
@@ -377,23 +383,23 @@ public:
     void    createBinDataSoA(void);
 
     // IBM
-    void    addBufferViewsIBM(void);
-    void    addAccessorsIBM(void);
-    void    createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>* ue_trans=NULL);
+    void    addBufferViewsIBM(void);   ///< Inverse Bind Matrix の bufferView を追加する
+    void    addAccessorsIBM(void);   ///< Inverse Bind Matrix の accessor を追加する
+    void    createBinDataIBM(SkinJointData* skin_joint, AffineTrans<double>* ue_trans=NULL);   ///< joints_list の順に，Inverse Bind Matrix を BIN のデータに追加する．ue_trans は Unreal Engine 用の出力の時だけ使う
 
     // output
     bool    outputFile (const char* fn, const char* out_dirn, const char* tex_dirn, const char* bin_dirn);    ///< 失敗した場合は false
     bool    output_gltf(char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
     bool    output_glb (char* fn, char* out_dirn, char* tex_dirn, char* bin_dirn);
-    void    convertJson_TexturePath(char* tex_dirn);
+    void    convertJson_TexturePath(char* tex_dirn);   ///< images の uri の前に，テクスチャのディレクトリ tex_dirn を付ける．NULL なら何もしない
 
-    gltfFacetMinMax getFacetMinMax(MeshFacetNode* facet);
+    gltfFacetMinMax getFacetMinMax(MeshFacetNode* facet);   ///< FACET の頂点座標の最小値と最大値を求める
     bool    addAccessorPositionMinMax(int view, unsigned int offset, int count, gltfFacetMinMax& mm);
 
     // GLB
     uDWord  convertJson_gltf2glb(glbTextureInfo* tex_info);
-    glbTextureInfo*  getGLBTextureInfo(const char* tex_dirn);
-    void    freeGLBTextureInfo(glbTextureInfo* tex_info);
+    glbTextureInfo*  getGLBTextureInfo(const char* tex_dirn);   ///< 埋め込むテクスチャのリストを作る．無いファイルは含めない．要 freeGLBTextureInfo()．失敗した場合は NULL で，data_error が true になる
+    void    freeGLBTextureInfo(glbTextureInfo* tex_info);   ///< getGLBTextureInfo() のリストを解放する
 
 private:
     // スケルトンの統合 (registerSkinJoints() の内部処理)．登録の途中の状態 (shell_skin 等) に依存するので外部からは呼ばない
@@ -403,6 +409,7 @@ private:
 };
 
 
+/// new した GLTFData を解放する．呼び出し側のポインタは NULL にならない．
 inline void  freeGLTFData(GLTFData* gltf) { if(gltf!=NULL) { gltf->free(); delete gltf; gltf=NULL;} }
 
 

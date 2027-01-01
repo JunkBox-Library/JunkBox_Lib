@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    要求されたファイルを返す簡易 HTTP サーバの試験プログラム（1接続ずつ処理する版）
+@file     http_server.c
+
+要求されたパスの検査を行わないので，公開するサーバには使用しないこと．
+*/
+
 #include "network.h"
 #include "tlist.h"
 #include "http_tool.h"

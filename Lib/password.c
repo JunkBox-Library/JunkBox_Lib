@@ -1,5 +1,5 @@
 ﻿/** 
-@brief   パスワードライブラリ
+@brief   Linux のパスワードファイル，シャドウパスワード，NIS からのパスワード情報の取得と照合
 @file
 @author  Fumi.Iseki (C)
 */

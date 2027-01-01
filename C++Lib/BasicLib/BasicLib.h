@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_BASICLIB_H_
 
 /**
-@brief    Basic Library for C++
+@brief    BasicLib の C++ 用ヘッダをまとめて取り込むヘッダ．BasicLib の変更履歴を含む
 @file     BasicLib.h
 @author   Fumi.Iseki (C)
 @version  5.0

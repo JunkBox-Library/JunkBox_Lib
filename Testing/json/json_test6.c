@@ -1,4 +1,9 @@
-﻿/*  
+﻿/**
+@brief    json_array_parse() による配列の解析と逆変換を確認する試験プログラム
+@file     json_test6.c
+*/
+
+/*
     JSON TEST Program 
 */
 

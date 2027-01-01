@@ -1,8 +1,11 @@
 ﻿//
 /** 
-@brief   ネットワーク用ライブラリ for IPv4/IPv6
+@brief   TCP/UDP のソケットの作成，接続，送受信と，ホスト名・IP アドレスの変換 (IPv4/IPv6)
 @file
 @author  Fumi.Iseki (C)
+
+タイムアウト付きの受信と送信の待機，使用できるポートの検索，自分の IP アドレスとネットマスクの取得も行う．
+Windows では使用前に init_network()，終了時に cleanup_network() を呼び出す．暗号化通信は ssl_tool にある．
 */
 
 #ifdef CPLUSPLUS
@@ -943,6 +946,9 @@ int  socket_close(int sofd)
 /**
 int   set_nonblock_socket(int sock)
 
+ソケットをノンブロッキングモードにする．
+@param  sock  ソケット記述子
+@return sock．設定の失敗は通知しない
 */
 int   set_nonblock_socket(int sock)
 {
@@ -960,6 +966,9 @@ int   set_nonblock_socket(int sock)
 /**
 int   set_block_socket(int sock)
 
+ソケットをブロッキングモードにする．
+@param  sock  ソケット記述子
+@return sock．設定の失敗は通知しない
 */
 int   set_block_socket(int sock)
 {
@@ -2036,6 +2045,12 @@ char*  get_myipaddr(int family)
 #endif
 
 
+/**
+自分の IPアドレスとネットマスクをバイナリで返す．
+
+@param  family  AF_INET または AF_INET6．AF_INET6 以外は AF_INET とみなす
+@return アドレスとネットマスクを続けて格納した領域（IPv4 は 4+4 バイト，IPv6 は 16+16 バイト）．要 free()．失敗した場合は NULL
+*/
 unsigned char*  get_myipaddr_num(int family) 
 {
     int   len, err;
@@ -2180,7 +2195,8 @@ unsigned char*  get_mynetaddr_num(int family)
 
 自分のネットワークアドレスを返す
 
-@return ネットワークアドレス(バイナリ)へのポインタ（長さ4byte）．要 free
+@param  family  AF_INET または AF_INET6
+@return ネットワークアドレス(バイナリ)へのポインタ（長さは IPv4 が 4byte，IPv6 が 16byte）．要 free．失敗した場合は NULL
 */
 unsigned char*  get_mynetaddr_num(int family)
 {
@@ -2395,10 +2411,12 @@ static int  _parse_netmask(const char* str, unsigned char* mask, int family)
 空白，又は ',' 以降は無視する（アドレスのリストのコメント等）．
 
 次の形式を受け付ける．それ以外は失敗とする．
-- 数字だけ：プレフィックス長（IPv4: 0-32，IPv6: 0-128）．@n
-  IPv4 の場合は，最初のオクテットだけのネットマスクも受け付ける（128，192，224，240，248，252，254，255）．例：255 → 255.0.0.0
-- IPv4：'.' 区切りの 1-4個のオクテット．省略された場所は 0とみなす．例：255.255 → 255.255.0.0
-- IPv6：IPv6 アドレスの表記．後ろを省略した場合は 0とみなす．例：ffff:ffff → ffff:ffff::
+<ul>
+<li>数字だけ：プレフィックス長（IPv4: 0-32，IPv6: 0-128）．@n
+  IPv4 の場合は，最初のオクテットだけのネットマスクも受け付ける（128，192，224，240，248，252，254，255）．例：255 → 255.0.0.0</li>
+<li>IPv4：'.' 区切りの 1-4個のオクテット．省略された場所は 0とみなす．例：255.255 → 255.255.0.0</li>
+<li>IPv6：IPv6 アドレスの表記．後ろを省略した場合は 0とみなす．例：ffff:ffff → ffff:ffff::</li>
+</ul>
 
 '.' や ':' で書かれたネットマスクのビットが連続しているかどうかはチェックしない．
 
@@ -2647,6 +2665,16 @@ void  udp_hole_punching(int sock, struct addrinfo* addr, int nm)
 // for IPv4 only
 //
 
+/**
+UDP (IPv4) のソケットを作り，送信先のアドレスを sv_addr に設定する．
+
+@param      hostname  送信先のホスト名または IPアドレス
+@param      port      送信先のポート番号
+@param[out] sv_addr   送信先のアドレスの格納先．NULL は不可
+@return ソケット記述子
+@retval JBXL_NET_INFO_ERROR    引数が不正，またはホストの情報を得られない
+@retval JBXL_NET_SOCKET_ERROR  ソケットを作れない
+*/
 int  udp_client_socket_sockaddr_in(char* hostname, int port, struct sockaddr_in* sv_addr)
 {
     int  sofd;
@@ -2673,6 +2701,15 @@ int  udp_client_socket_sockaddr_in(char* hostname, int port, struct sockaddr_in*
 }
 
 
+/**
+UDP (IPv4) のデータを受信する．
+
+@param      sock     ソケット記述子
+@param[out] rmsg     受信データの格納先．受信の前に 0 で埋める
+@param      size     rmsg の大きさ（バイト）
+@param[out] sv_addr  送信元のアドレスの格納先
+@return 受信した長さ（バイト）．sv_addr が NULL の場合は 0，失敗した場合は負の値
+*/
 int  udp_recv_sockaddr_in(int sock, char* rmsg, int size, struct sockaddr_in* sv_addr)
 {
     int cc;
@@ -2688,6 +2725,15 @@ int  udp_recv_sockaddr_in(int sock, char* rmsg, int size, struct sockaddr_in* sv
 }
 
 
+/**
+UDP (IPv4) のデータを送信する．
+
+@param  sock     ソケット記述子
+@param  smsg     送信するデータ
+@param  size     送信する長さ（バイト）．0以下の場合は smsg を文字列とみなして長さを求める
+@param  sv_addr  送信先のアドレス
+@return 送信した長さ（バイト）．sv_addr が NULL の場合は 0，失敗した場合は負の値
+*/
 int  udp_send_sockaddr_in(int sock, char* smsg, int size, struct sockaddr_in* sv_addr)
 {
     int cc;
@@ -2700,6 +2746,17 @@ int  udp_send_sockaddr_in(int sock, char* smsg, int size, struct sockaddr_in* sv
 }
 
 
+/**
+受信できるまで最大 tm 秒待ってから，UDP (IPv4) のデータを受信する．
+
+@param      sock     ソケット記述子
+@param[out] rmsg     受信データの格納先
+@param      size     rmsg の大きさ（バイト）
+@param[out] sv_addr  送信元のアドレスの格納先
+@param      tm       待ち時間（秒）
+@return 受信した長さ（バイト）
+@retval JBXL_NET_RECV_TIMEOUT  時間内に受信できない
+*/
 int  udp_recv_wait_sockaddr_in(int sock, char* rmsg, int size, struct sockaddr_in* sv_addr, int tm)
 {
     int  cc;

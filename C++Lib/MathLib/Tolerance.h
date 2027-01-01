@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_TOLERANCE_H_
 
 /**
-@brief    各種トレランス ヘッダ
+@brief    計算で使用する許容誤差の変数の宣言と，値を設定する関数
 @file     Tolerance.h
 @author   Fumi.Iseki (C)
 */

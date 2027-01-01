@@ -1,11 +1,13 @@
 /**
-@brief   Diffie-Hellman用 ライブラリ
+@brief   OpenSSL を使った Diffie-Hellman 鍵交換の，鍵の生成，公開鍵 (SPKI) の入出力，共有鍵の計算
 @file
 @author  Fumi.Iseki (C)
 
+ENABLE_SSL が定義されている場合だけ有効になる．OpenSSL 3 以降と，それより前の版では異なる処理を使用する．
+
 @par ライブラリ
---L/usr/local/ssl/lib -lssl -lcrypto 
---L/usr/lib64 -lssl -lcrypto -lcrypt
+<code>-L/usr/local/ssl/lib -lssl -lcrypto</code>@n
+<code>-L/usr/lib64 -lssl -lcrypto -lcrypt</code>
 
 @par 転送データ（テキスト）形式
 @code
@@ -115,9 +117,11 @@ DH Key の生成．for OpenSSL3
 
 @param  params  DHの鍵パラメータ．NULL の場合は新たにパラメータ(P,G)を生成する．
 @param  mode    params!=NULL の場合
-                - 1: params の内容（P,G,公開鍵[,秘密鍵]）をそのまま取り込む．
-                - 2: params の P,G をドメインパラメータとして取り込み，新たに鍵ペアを生成する．
-                params==NULL の場合は 鍵長(Bit)．512/1024/2048 を指定．その他の値は 2048 とする．
+                <ul>
+                <li>1: params の内容（P,G,公開鍵[,秘密鍵]）をそのまま取り込む．</li>
+                <li>2: params の P,G をドメインパラメータとして取り込み，新たに鍵ペアを生成する．
+                params==NULL の場合は 鍵長(Bit)．512/1024/2048 を指定．その他の値は 2048 とする．</li>
+                </ul>
 @return EVP_PKEY へのポインタ．要 EVP_PKEY_free(). エラーの場合は NULL．
 */
 EVP_PKEY*  JBXL_DH_new(OSSL_PARAM* params, int mode)
@@ -181,8 +185,10 @@ DH鍵から公開鍵の完全な情報（X.509の SubjectPublicKeyInfo）のDER�
 
 OpenSSL v1.x 版と同じく join_DHpubkey() で作成し，バージョンによらず同じ形式の SPKI を出力する．
 i2d_PUBKEY() の出力とは次の点が異なる．
-  - DHパラメータに [INT P-keysize - 1] が付く．
-  - Y鍵の INTEGER に符号用の 0x00 が付かない．
+  <ul>
+  <li>DHパラメータに [INT P-keysize - 1] が付く．</li>
+  <li>Y鍵の INTEGER に符号用の 0x00 が付かない．</li>
+  </ul>
 
 失敗した場合は *p_dhkey を解放し，NULL を設定する．
 
@@ -935,9 +941,11 @@ Generate DH SPKI from File.
 ファイルから Diffie-Hellman の鍵を読み込む．
 
 ただし以下の場合にはksのサイズの鍵を新たに生成し，ファイルに保存してから返す．
--# ファイルが存在しないか，鍵を読み込めない
--# ファイルにプライベート鍵が保存されていない
--# ファイルの中の鍵の長さが ksより短い
+<ol>
+<li>ファイルが存在しないか，鍵を読み込めない</li>
+<li>ファイルにプライベート鍵が保存されていない</li>
+<li>ファイルの中の鍵の長さが ksより短い</li>
+</ol>
 
 p_dhkey に DHの鍵パラメータが返る．
 

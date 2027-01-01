@@ -1,4 +1,9 @@
-﻿#include "network.h"
+﻿/**
+@brief    TCP サーバに接続し，受信した文字列を 1回分表示するクライアントのサンプルプログラム
+@file     cl.c
+*/
+
+#include "network.h"
 
 
 int main(int argc, char** argv)

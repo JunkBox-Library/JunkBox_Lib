@@ -8,7 +8,7 @@ rewrite configure.ac, doxygen.conf
 working now ..... v2.0.0
 	doxygen.conf, C++Lib/doxygen.conf，各ヘッダとソースのコメント
 		Doxygen を整備する (プログラムの動作は変更しない)．Doxygen 1.19 に合わせて廃止された設定を除き，条件付きコンパイルのマクロ名を
-		直す (SSL，JPEG，PNG，OpenJPEG 等の関数が文書に載っていなかった)．mainpage.md (機能とファイルの索引) と
+		直す (SSL，JPEG，PNG，OpenJPEG 等の関数が文書に載っていなかった)．mainpage.dox (機能とファイルの索引) と
 		doxygen_check.conf (説明の不足の確認用) を追加する．関数の説明を追加し，別の関数に付いていた説明の位置や，引数名の誤りを直す．2027/01/01
 	C++Lib/GraphLib/Graph.h
 		rotate_MSGraph(vp, th, mode) が sin(th) の代わりに cos(th) を使っていて，正しく回転しない誤りを直す．

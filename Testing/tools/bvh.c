@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    BVH ファイルを読み込み，ジョイントの木と内容を表示する試験プログラム
+@file     bvh.c
+*/
+
 #include "xtools.h"
 #include "bvh_tool.h"
 

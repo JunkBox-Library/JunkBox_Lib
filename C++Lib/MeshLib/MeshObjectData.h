@@ -2,8 +2,10 @@
 #define  __JBXL_CPP_MESHOBJECTDATA_H_
 
 /**
-@brief    3Dオブジェクトの最終的なデータ形式 ヘッダ
+@brief    1つの 3D オブジェクトの最終的なデータ (面のリスト，名前，アフィン変換) を保持するクラス MeshObjectData の宣言
 @file     MeshObjectData.h
+
+各形式への出力クラス (ColladaXML，OBJData，FBXData，GLTFData，BrepSolidList) の入力になる．
 */
 
 #include  "MeshFacetNode.h"

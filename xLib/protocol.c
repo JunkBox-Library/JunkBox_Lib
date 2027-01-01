@@ -1,8 +1,10 @@
 ﻿/**
-@brief   プロトコル解析ライブラリ
+@brief   HTTP や SIP などで使用される「キー: 値」形式のヘッダの解析，検索，変更，復元
 @file
 @author  Fumi.Iseki (C)
 @date    2009/02/05
+
+ヘッダと本文を tList に分解し，リストからヘッダや本文を組み立て直す．
 */
 
 #include "protocol.h"
@@ -51,6 +53,12 @@ Buffer  restore_protocol_header(tList* list, char* deli, int mode, int* hdsz)
 mode==ON なら listに紛れ込んでいるコンテンツの内容も加えて返す．
 
 get_protocol_header_list() の逆．
+
+@param  list  プロトコルヘッダのリスト
+@param      deli  キーと値の区切りの文字列．NULL は不可
+@param      mode  ON: コンテンツの内容も加える
+@param[out] hdsz  ヘッダ部（最後の空行を含む）の長さ（バイト）の格納先．NULL も可
+@return 復元したデータ．要 free_Buffer()．失敗した場合は buf==NULL
 */
 Buffer  restore_protocol_header(tList* list, char* deli, int mode, int* hdsz)
 {
@@ -103,6 +111,7 @@ Buffer  restore_protocol_contents(tList* list)
  
 リスト listに保存されたデータからコンテンツを復元する．
 
+@param  list  プロトコルヘッダのリスト
 @return 復元したコンテンツ．メモリ確保に失敗した場合は buf==NULL, state==JBXL_MALLOC_ERROR
 */
 Buffer  restore_protocol_contents(tList* list)
@@ -134,6 +143,9 @@ Buffer  restore_protocol_contents(tList* list)
 /**
 void    set_protocol_contents(tList* list, Buffer contents)
 
+コンテンツのノードの値を contents の複製で置き換える．
+@param  list  プロトコルヘッダのリスト
+@param  contents  設定するコンテンツ．複製して設定する
 @attention プロトコルに依存するので，コンテンツサイズの再計算は行わない．
 */
 void    set_protocol_contents(tList* list, Buffer contents)
@@ -624,6 +636,7 @@ int  search_crlfcrlf(char* mesg)
 
 文字列中の空行を探す．改行コードは 0x0d, 0x0a または 0x0a
 
+@param  mesg  検索する文字列．NULL の場合は JBXL_ARGS_ERROR を返す
 @return 空行後の次の行の先頭の位置．0 の場合は空行無し．
 */
 int  search_crlfcrlf(char* mesg) 
@@ -633,7 +646,7 @@ int  search_crlfcrlf(char* mesg)
     int i;
 
     if (mesg==NULL)    return JBXL_ARGS_ERROR;
-    if (mesg[0]==0x0a) return 2;
+    if (mesg[0]==0x0a) return 1;
     if (mesg[0]==0x0d && mesg[1]==0x0a) return 2;
 
     i = 0;
@@ -656,6 +669,10 @@ int  is_header_continue(tList* pp)
 
 pp が指しているヘッダ値が次のリストへ続いているかどうか判定する．
 プロトコル上では，ヘッダ値が複数行に渡る場合に相当する．
+
+@param  pp  調べるノード
+@retval TRUE   次のノードへ続いている
+@retval FALSE  続いていない，または pp が NULL
 */
 int  is_header_continue(tList* pp)
 {
@@ -669,6 +686,9 @@ int  is_header_continue(tList* pp)
 int  print_protocol_header(tList* pp)
 
 pp のヘッダ部分（以外）を stderr に出力する．
+
+@param  pp       プロトコルヘッダのリスト
+@param  content  ON: コンテンツも表示する
 */
 void  print_protocol_header(tList* pp, int content)
 {
@@ -689,8 +709,10 @@ void  print_protocol_header(tList* pp, int content)
 /**
 HDLIST_END_KEY のひとつ前のリストへのリンクを返す．
 HDLIST_END_KEY が無ければ HDLIST_CONTENTS_KEY のひとつ前，HDLIST_CONTENTS_KEY もなければ最後のリストへのリンクを返す．
-*/
 
+@param  lp  プロトコルヘッダのリスト
+@return ヘッダ部の最後のノード
+*/
 tList*  find_protocol_end(tList* lp)
 {
     tList* end = search_key_tList(lp, HDLIST_END_KEY, 1);

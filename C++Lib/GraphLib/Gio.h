@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_GRAPHIC_IO_H_
 
 /**
-@brief    グラフィック用ファイル入出力関数ヘッダ  
+@brief    画像ファイルの入出力関数の宣言と，MSGraph へ直接読み書きするテンプレート関数
 @file     Gio.h
 @author   Fumi.Iseki (C)
 
@@ -25,8 +25,7 @@ namespace jbxl {
 /**
 @file   Gio.h
 
-ファイル形式とヘッダ種別
----
+@section gio_file_format ファイル形式とヘッダ種別
 @par Common形式
 @code
     CmnHead_Entry  cmhd   : common header. 36Byte. 
@@ -128,19 +127,21 @@ int        dicomHeader()            dicom_header()   for C
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
 // ファイル名によるI/Oサポート
 /**
-`template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* chd=NULL, bool cnt=false)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt; readGraphicFile(const char* fname, CmnHead* chd=NULL, bool cnt=false)</code>
 
 色々なグラフィックファイルを読み込んで，MSGraph<T>に格納．@n
 
 サポートしているデータ形式は, 
-- Common 形式    : Common 形式にしたがって読み込む．(CT_RGN_SLは未サポート)
-- Sun Raster     : Common 形式に変換する．ヘッダは RAS_DATA になる 
-- Moon(CT)       : Common 形式に変換する．ヘッダは MOON_DATA になる．
-- USERSET_DATA   : CmnHead* chd でヘッダ情報を指定して，読み込みを行う．ヘッダは USERSET_DATAになる．
-- DICOM_DATA     : DICOM ファイル
-- JPEG_RGB_DATA  : JPEG ファイル
-- JPEG_MONO_DATA : モノクロ JPEG
-- unkonwn        : ファイルをそのまま，hd->grptrへ読み込む．ヘッダは UN_KNOWN_DATA になる．
+<ul>
+<li>Common 形式    : Common 形式にしたがって読み込む．(CT_RGN_SLは未サポート)</li>
+<li>Sun Raster     : Common 形式に変換する．ヘッダは RAS_DATA になる</li>
+<li>Moon(CT)       : Common 形式に変換する．ヘッダは MOON_DATA になる．</li>
+<li>USERSET_DATA   : CmnHead* chd でヘッダ情報を指定して，読み込みを行う．ヘッダは USERSET_DATAになる．</li>
+<li>DICOM_DATA     : DICOM ファイル</li>
+<li>JPEG_RGB_DATA  : JPEG ファイル</li>
+<li>JPEG_MONO_DATA : モノクロ JPEG</li>
+<li>unkonwn        : ファイルをそのまま，hd->grptrへ読み込む．ヘッダは UN_KNOWN_DATA になる．</li>
+</ul>
 
 ただし，UN_KNOWN_DATAの場合は CmnHaedの hd->kind, hd->lsize, hd->gptr のみ有効．
 
@@ -158,11 +159,19 @@ int        dicomHeader()            dicom_header()   for C
 @retval JBXL_GRAPH_MEMORY_ERROR  @b state メモリエラー．
 
 @par CmnHeadのヘッダ情報 (chd!=NULLのときのみ) @b chd->kind 
-- HEADER_NONE:  データ読み込み失敗．
-- UN_KNOWN_DATA: ヘッダが解析できないのでファイルイメージのまま chd->grptrに格納した．
-    - chd->kind, chd->lsize, chd->gptrのみ有効．MSGraph<T>.gp は NULL．
-- その他: MSGraph<T> に画像データが入る．*chd にはヘッダ情報のみが入る．
-    - chd->buf, chd->gptr は NULL.  CT_DATA, RAS_DATA, CT_3DM など．
+<ul>
+<li>HEADER_NONE:  データ読み込み失敗．</li>
+<li>UN_KNOWN_DATA: ヘッダが解析できないのでファイルイメージのまま chd->grptrに格納した．
+    <ul>
+    <li>chd->kind, chd->lsize, chd->gptrのみ有効．MSGraph<T>.gp は NULL．</li>
+    </ul>
+</li>
+<li>その他: MSGraph<T> に画像データが入る．*chd にはヘッダ情報のみが入る．
+    <ul>
+    <li>chd->buf, chd->gptr は NULL.  CT_DATA, RAS_DATA, CT_3DM など．</li>
+    </ul>
+</li>
+</ul>
 
 @bug Common 形式の画素深度が 24,32bitの場合のエンディアン処理が未実装
 */
@@ -229,7 +238,7 @@ template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* ch
 
 
 /**
-`template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, int fnd, CmnHead* chd=NULL, bool cnt=false)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  readGraphicSlices(const char* fmt, int fst, int fnd, CmnHead* chd=NULL, bool cnt=false)</code>
 
 色々なグラフィックファイルをスライスデータとして読み込んで，3D画像として
 MSGraph<T>に格納．また，chd!=NULL ならCommon(CmnHead)形式にも変換する．
@@ -432,13 +441,15 @@ template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, i
 
 
 /**
-`template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, int kind=0, int mlt=FALSE, int fnum=0, int tnum=0, bool cnt=false)`
+<code>template &lt;typename T&gt;  int  writeGraphicFile(const char *fname, MSGraph&lt;T&gt; vp, int kind=0, int mlt=FALSE, int fnum=0, int tnum=0, bool cnt=false)</code>
 
 グラフィックデータvpをファイルとして書き出す．
 
 kind でファイルの種別を指定可能．ただし kind==0 の場合は
-- vp.zs<=1 なら CT_DATAとして保存される．
-- vp.zs >1 なら CT_3DM として保存される．
+<ul>
+<li>vp.zs<=1 なら CT_DATAとして保存される．</li>
+<li>vp.zs >1 なら CT_3DM として保存される．</li>
+</ul>
 
 サポートするデータ形式 @n
 @b CT_DATA, @b CT_3DM, @b MOON_DATA, @b RAS_DATA, @b JPEG_RGB_DATA, @b JPEG_MONO_DATA
@@ -570,10 +581,12 @@ template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, i
 
 
 /**
-`template <typename T>  int  writeRasFile(const char *fname, MSGraph<T> vp)`
+<code>template &lt;typename T&gt;  int  writeRasFile(const char *fname, MSGraph&lt;T&gt; vp)</code>
 
 画像 vp を SUN ラスタ形式のファイル fname に書き出す．
 
+@param  fname  ファイル名
+@param  vp     書き出す画像
 @retval JBXL_NORMAL 成功
 @retval 負数        エラー．JBXL_GRAPH_IVDARG_ERROR（fname が NULL），JBXL_GRAPH_OPFILE_ERROR，JBXL_FILE_WRITE_ERROR など
 */
@@ -595,7 +608,11 @@ template <typename T>  int  writeRasFile(const char *fname, MSGraph<T> vp)
 
 
 /**
-`template <typename T>  MSGraph<T>  readRasFile(const char *fname)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  readRasFile(const char *fname)</code>
+
+SUN ラスタ形式のファイルを読み込む．
+@param  fname  ファイル名
+@return 読み込んだ画像．要 free()．失敗した場合は gp が NULL で，state にエラー番号が入る
 */
 template <typename T>  MSGraph<T>  readRasFile(const char *fname)
 {

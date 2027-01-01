@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_GRAPHIC_MATH_H_
 
 /**
-@brief    MSGraph用 数学ライブラリ ヘッダ in Graph Library
+@brief    MSGraph の画像に対する微分 (Sobel)，ラプラシアン，ナブラ，メディアンフィルタ，エッジ強調，ユークリッド距離変換のテンプレート関数
 @file     Gmt.h
 @author   Fumi.Iseki (C)
 */
@@ -42,7 +42,7 @@ template <typename R, typename T>  MSGraph<R>  MSMaskFilter(MSGraph<R> vp, MSGra
 //   テンプレート定義
 
 /**
-`template <typename R, typename T> MSGraph<R>  Laplacian(MSGraph<T> vp, int mode=0)`
+<code>template &lt;typename R, typename T&gt; MSGraph&lt;R&gt;  Laplacian(MSGraph&lt;T&gt; vp, int mode=0)</code>
 
 2Dグラフィックデータのラプラシアンを計算する．
 
@@ -144,7 +144,7 @@ template <typename R, typename T> MSGraph<R>  Laplacian(MSGraph<T> vp, int mode=
 
 
 /**
-`template <typename R, typename T>  MSGraph<R>  xSobel(MSGraph<T> vp)`
+<code>template &lt;typename R, typename T&gt;  MSGraph&lt;R&gt;  xSobel(MSGraph&lt;T&gt; vp)</code>
 
 グラフィックデータの X方向微分(Sobel)を計算する．
 
@@ -209,7 +209,7 @@ template <typename R, typename T>  MSGraph<R>  xSobel(MSGraph<T> vp)
 
 
 /**
-`template<typename R, typename T>  MSGraph<R>  ySobel(MSGraph<T> vp)`
+<code>template&lt;typename R, typename T&gt;  MSGraph&lt;R&gt;  ySobel(MSGraph&lt;T&gt; vp)</code>
 
 グラフィックデータの Y方向微分(Sobel)を計算する．
 
@@ -274,7 +274,7 @@ template<typename R, typename T>  MSGraph<R>  ySobel(MSGraph<T> vp)
 
 
 /**
-`template<typename R, typename T>  MSGraph<R>  zSobel(MSGraph<T> vp)`
+<code>template&lt;typename R, typename T&gt;  MSGraph&lt;R&gt;  zSobel(MSGraph&lt;T&gt; vp)</code>
 
 グラフィックデータの Z方向微分(Sobel)を計算する．
 
@@ -367,7 +367,7 @@ template<typename R, typename T>  MSGraph<R>  zSobel(MSGraph<T> vp)
 
 
 /**
-`template<typename R, typename T>  MSGraph<R>  xxSobel(MSGraph<T> vp)`
+<code>template&lt;typename R, typename T&gt;  MSGraph&lt;R&gt;  xxSobel(MSGraph&lt;T&gt; vp)</code>
 
 グラフィックデータの X方向の 2階微分(Sobel)を計算する．
 
@@ -460,7 +460,7 @@ template<typename R, typename T>  MSGraph<R>  xxSobel(MSGraph<T> vp)
 
 
 /**
-`template<typename R, typename T>  MSGraph<R>  yySobel(MSGraph<T> vp)`
+<code>template&lt;typename R, typename T&gt;  MSGraph&lt;R&gt;  yySobel(MSGraph&lt;T&gt; vp)</code>
 
 グラフィックデータの Y方向の 2階微分(Sobel)を計算する．
 
@@ -554,7 +554,7 @@ template<typename R, typename T>  MSGraph<R>  yySobel(MSGraph<T> vp)
 
 
 /**
-`template<typename R, typename T>  MSGraph<R> zzSobel(MSGraph<T> vp)`
+<code>template&lt;typename R, typename T&gt;  MSGraph&lt;R&gt; zzSobel(MSGraph&lt;T&gt; vp)</code>
 
 グラフィックデータの Z方向の 2階微分(Sobel)を計算する．
 
@@ -631,7 +631,7 @@ template<typename R, typename T>  MSGraph<R> zzSobel(MSGraph<T> vp)
 
 
 /**
-`template <typename R, typename T>  MSGraph<Vector<R> >  vNabla(MSGraph<T> vp)`  
+<code>template &lt;typename R, typename T&gt;  MSGraph&lt;Vector&lt;R&gt; &gt;  vNabla(MSGraph&lt;T&gt; vp)</code>
 
 グラフィックデータの ナブラを計算する(Sobel)．
 
@@ -697,7 +697,7 @@ template <typename R, typename T>  MSGraph<Vector<R> >  vNabla(MSGraph<T> vp)
 
 
 /**
-`template <typename R, typename T>  MSGraph<R>  Nabla(MSGraph<T> vp)`  
+<code>template &lt;typename R, typename T&gt;  MSGraph&lt;R&gt;  Nabla(MSGraph&lt;T&gt; vp)</code>
 
 グラフィックデータの ナブラの絶対値を計算する(Sobel)．
 
@@ -754,7 +754,7 @@ template <typename R, typename T>  MSGraph<R>  Nabla(MSGraph<T> vp)
 
 
 /**
-`template <typename R, typename T>  MSGraph<R>  edgeEnhance(MSGraph<T> gd, int mode=0)`
+<code>template &lt;typename R, typename T&gt;  MSGraph&lt;R&gt;  edgeEnhance(MSGraph&lt;T&gt; gd, int mode=0)</code>
 
 グラフィックデータのラプラシアンを使ったエッジ強調．(2Dのみ)
 
@@ -788,7 +788,7 @@ template <typename R, typename T>  MSGraph<R>  edgeEnhance(MSGraph<T> gd, int mo
 
 
 /**
-`template <typename T>  MSGraph<T>  MedianFilter(WSGraph<T> xp, int ms=3)` 
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt;  MedianFilter(WSGraph&lt;T&gt; xp, int ms=3)</code>
 
 メディアンフィルタ処理を行なう．３D処理可．
 
@@ -850,7 +850,7 @@ template <typename T>  MSGraph<T>  MedianFilter(MSGraph<T> xp, int ms=3)
 
 
 /**
-`template <typename T>  MSGraph<int> EuclidDistance(MSGraph<T> vp, int bc, int& rr)`
+<code>template &lt;typename T&gt;  MSGraph&lt;int&gt; EuclidDistance(MSGraph&lt;T&gt; vp, int bc, int&amp; rr)</code>
 
 WSGグラフィック上を 2値化し,各点における輝度値0の点からの
 ユークリッド距離の 2乗の最小を求める．

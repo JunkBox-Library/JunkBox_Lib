@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    STL ファイルから BREP の Solid を作り，COLLADA DOM を使って sample.dae に書き出す試験プログラム
+@file     dae.cpp
+
+COLLADA DOM と旧版のクラス名・関数名を使用しており，現在の BREPLib の名前とは一致していない．
+*/
+
 #include <dae.h>
 #include <dae/daeUtils.h>
 #include <dom/domCOLLADA.h>

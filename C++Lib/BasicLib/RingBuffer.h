@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_RINGBUFFER_H_
 
 /**
-@brief    汎用リングバッファライブラリ ヘッダ
+@brief    固定サイズのデータを一定数だけ保持する汎用リングバッファ CRingBuffer のクラス定義
 @file     RingBuffer.h
 @author   Fumi.Iseki (C)
 */

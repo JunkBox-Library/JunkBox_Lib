@@ -1,4 +1,9 @@
-﻿#include <stdio.h>
+﻿/**
+@brief    libjpeg を直接使用して，256x256 のグラデーション画像 a.jpg を作る試験プログラム
+@file     create_jpeg.c
+*/
+
+#include <stdio.h>
 #include <stdlib.h>
 #include <memory.h>
 #include <jpeglib.h>

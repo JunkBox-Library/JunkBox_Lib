@@ -1,9 +1,11 @@
 ﻿/** 
-@brief   Tiny Tree Graph 構造ライブラリ
+@brief   多分木 tTree のノードの生成，挿入，移動，削除，併合，複製，照合，検索，表示
 @file
 @version 
 @author  Fumi.Iseki (C)
 @date    2008/02/01
+
+ノードの型は tList と同じで，親子と姉妹のリンクを使って木を表す．XML と JSON のライブラリの基礎になっている．
 */
 
 #include  "ttree.h"
@@ -365,6 +367,7 @@ tTree*  free_tTree_node(tTree* node)
 
 ツリーノードの削除．削除されたノードが子ノードを持つ場合は，その子ノードを格上げする（木構造を詰める）@n
 
+@param  node  削除するノード．NULL の場合は NULL を返す
 @return 削除したノードの親ノードへのポインタ．
 */
 tTree*  free_tTree_node(tTree* node) 
@@ -554,8 +557,10 @@ void    del_delete_node_tTree(tTree** pp)
 
 ctrl または　ctrl_alt が TREE_DELETE_NODE の ノードを削除する
 
-*pp は アンカーノードである必要がある．
+<code>*pp</code> は アンカーノードである必要がある．
 アンカーノードでない場合，*ppが削除されるとリストを見失う．
+
+@param[in,out] pp  ツリーの先頭へのポインタ．NULL なら何もしない
 */
 void    del_delete_node_tTree(tTree** pp)
 {
@@ -600,8 +605,10 @@ void    del_non_keep_node_tTree(tTree** pp)
 
 ctrl または ctrl_alt が TREE_KEEP_NODE 以外のノードを削除する
 
-*pp は アンカーノードである必要がある．
+<code>*pp</code> は アンカーノードである必要がある．
 アンカーノードでない場合，*ppが削除されるとリストを見失う．
+
+@param[in,out] pp  ツリーの先頭へのポインタ．NULL なら何もしない
 */
 void    del_non_keep_node_tTree(tTree** pp)
 {
@@ -786,7 +793,7 @@ tTree*  del_sisters_children_tTree(tTree** pp)
 void  del_all_tTree(tTree** pp)
 
 ツリーの全ノードの削除．ポインタ ppのノードを含むツリー全体を削除する．@n
-*pp はツリー中であれば，どこを指していても良い．
+<code>*pp</code> はツリー中であれば，どこを指していても良い．
 
 @param  *pp  削除を開始するノードへのポインタ．ツリー中であれば，どこを指していても良い．
 */
@@ -1197,6 +1204,9 @@ void  print_tTree(FILE* fp, tTree* pp)
 tTree*  find_tTree_end(tTree* pp)
 
 ツリーの最終ノードを見つける．最終ノード：最後に追加されたノード．
+
+@param  pp  ツリーの中の任意のノード
+@return 最終ノード．pp が NULL の場合は NULL
 */
 tTree*  find_tTree_end(tTree* pp)
 {
@@ -1447,8 +1457,10 @@ int find_match_tTree(tTree* pp, tTree* pt)
 のポインタが格納される．
 
 check_match_tTree() との違い．
-- check_match_tTree() では比べる枝の開始ノードはppに固定される．
-- find_match_tTree() は pp内を移動しながら検索できる．
+<ul>
+<li>check_match_tTree() では比べる枝の開始ノードはppに固定される．</li>
+<li>find_match_tTree() は pp内を移動しながら検索できる．</li>
+</ul>
 
 @param  pp    検索対象のツリー
 @param  pt    検索パターンのツリー

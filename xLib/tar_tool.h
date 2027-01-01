@@ -10,20 +10,25 @@
 gzip の解凍は gz_tool の gz_decode_data() 等で行い，解凍した tar データをこのモジュールに渡す．
 
 対応範囲
-- 512Byte ブロック，8進数の数値フィールド，チェックサム（符号なし／符号付き），データ長とパディング，終端ブロック．
-- 通常ファイル（typeflag '\0', '0', '7'），ディレクトリ（'5'．古い形式の '/' で終わる名前を含む）．
-- ustar の prefix，GNU の長い名前（'L'），POSIX pax 拡張ヘッダ（'x'）の path．
-- GNU の長いリンク先名（'K'）は読み飛ばす．pax のグローバルヘッダ（'g'）は無視する．
-- リンク，デバイス，FIFO 等（'1'〜'4', '6' 等）のエントリは作成せずに飛ばす（tar_count_files() の数には含む）．
-- 未対応でデータの位置，論理的な大きさ，名前を正しく決められないものは，壊れたデータとしてエラーにする
+<ul>
+<li>512Byte ブロック，8進数の数値フィールド，チェックサム（符号なし／符号付き），データ長とパディング，終端ブロック．</li>
+<li>通常ファイル（typeflag '\0', '0', '7'），ディレクトリ（'5'．古い形式の '/' で終わる名前を含む）．</li>
+<li>ustar の prefix，GNU の長い名前（'L'），POSIX pax 拡張ヘッダ（'x'）の path．</li>
+<li>GNU の長いリンク先名（'K'）は読み飛ばす．pax のグローバルヘッダ（'g'）は無視する．</li>
+<li>リンク，デバイス，FIFO 等（'1'〜'4', '6' 等）のエントリは作成せずに飛ばす（tar_count_files() の数には含む）．</li>
+<li>未対応でデータの位置，論理的な大きさ，名前を正しく決められないものは，壊れたデータとしてエラーにする
   （tar_count_files() と tar_extract_data() の最初の全体の検証で検出し，何も書き込まない）．
-  - GNU の base-256 の数値，GNU の sparse（'S'），pax の size がヘッダと異なる場合．
-  - pax の sparse（GNU.sparse.*．GNU tar の sparse 形式 0.0，0.1，1.0），マルチボリューム（GNU.volume.*），その他の GNU.*
-    （GNU.dumpdir を除く），star の SCHILY.realsize，SCHILY.offset，SCHILY.filetype．
-  - pax のグローバルヘッダ（'g'）の path，size，linkpath（以降の全てのエントリの名前・位置を変える）．
-- pax のそれ以外のキーワード（mtime，atime，ctime，uid，gid，uname，gname，comment，charset，hdrcharset，linkpath，
-  SCHILY.xattr.*，LIBARCHIVE.* 等）は，展開の結果に影響しないので無視する（所有者，時刻，拡張属性は復元しない）．
-- データの大きさは Buffer の int の範囲（2GB 未満）．全体をメモリ上で扱う．
+  <ul>
+  <li>GNU の base-256 の数値，GNU の sparse（'S'），pax の size がヘッダと異なる場合．</li>
+  <li>pax の sparse（GNU.sparse.*．GNU tar の sparse 形式 0.0，0.1，1.0），マルチボリューム（GNU.volume.*），その他の GNU.*
+    （GNU.dumpdir を除く），star の SCHILY.realsize，SCHILY.offset，SCHILY.filetype．</li>
+  <li>pax のグローバルヘッダ（'g'）の path，size，linkpath（以降の全てのエントリの名前・位置を変える）．</li>
+  </ul>
+</li>
+<li>pax のそれ以外のキーワード（mtime，atime，ctime，uid，gid，uname，gname，comment，charset，hdrcharset，linkpath，
+  SCHILY.xattr.*，LIBARCHIVE.* 等）は，展開の結果に影響しないので無視する（所有者，時刻，拡張属性は復元しない）．</li>
+<li>データの大きさは Buffer の int の範囲（2GB 未満）．全体をメモリ上で扱う．</li>
+</ul>
 */
 
 #include "xtools.h"
@@ -67,20 +72,22 @@ typedef  struct _header_ustar  Tar_Header;
 
 コールバックは全て省略可（NULL）．ctx は全てのコールバックにそのまま渡される．
 
-- filter_name(name, ctx)
+<ul>
+<li>filter_name(name, ctx)
     エントリ名（tar に記録された名前の複製．'\0' で終端し，途中に '\0' を含まない）を変換する．name の内容は書き換えて
     よい（free_Buffer() して別の Buffer に置き換えることも可）．name の所有権は tar_extract_data() にあり，呼出しの後で
     解放される．戻り値が負数の場合は展開を中止し，その値を tar_extract_data() が返す（JBXL_MALLOC_ERROR など）．
     返す name は buf!=NULL，0<=vldsz<=bufsz，buf[vldsz]=='\0' で，途中に '\0' を含まないこと（違反は JBXL_ARGS_ERROR で中止）．
     元の名前と変換後の名前の両方に対して，危険な名前の検査を行う（変換で危険な名前を作った場合も飛ばす）．
-    異なる元の名前を同じ名前に変換した場合は衝突（後のエントリは失敗）となる．
-- on_entry(rel, type, size, ctx)
+    異なる元の名前を同じ名前に変換した場合は衝突（後のエントリは失敗）となる．</li>
+<li>on_entry(rel, type, size, ctx)
     ファイルの書き込み・クローズ・確定，またはディレクトリの作成が成功した後に呼ばれる．
     rel は展開先からの相対パス（'/' 区切り）で，呼出しの間だけ有効．size はファイルの大きさ（ディレクトリは 0）．
-    展開先自身を表すディレクトリ（"./" 等）では呼ばれない．
-- on_step(ctx)
+    展開先自身を表すディレクトリ（"./" 等）では呼ばれない．</li>
+<li>on_step(ctx)
     tar_count_files() が数えるエントリ 1つの処理（成功，スキップ，失敗のいずれでも）の後に呼ばれる．
-    0以外を返すと展開を中止し，tar_extract_data() は JBXL_CANCEL を返す．
+    0以外を返すと展開を中止し，tar_extract_data() は JBXL_CANCEL を返す．</li>
+</ul>
 */
 typedef struct _tar_extract_option {
     mode_t  dir_mode;               ///< 作成するディレクトリのモード（umask が適用される）

@@ -1,4 +1,9 @@
-﻿#include "tools.h"
+﻿/**
+@brief    UUID の文字列とバイナリの相互変換を確認する試験プログラム
+@file     uuid.c
+*/
+
+#include "tools.h"
 
 
 int main ()

@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ファイルの内容を fdump() で 16進表示する試験プログラム
+@file     fdump.c
+*/
+
 #include "common.h"
 #include "tools.h"
 #include "buffer.h"

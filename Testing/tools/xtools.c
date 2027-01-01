@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    相対パスの計算，URL の分解，時刻の文字列化などを確認する試験プログラム
+@file     xtools.c
+
+固定のパスのディレクトリを再帰的に削除する処理 (rm_dir_rcsv()) を含むので，実行前に確認すること．
+*/
+
 #include "xtools.h"
 #include "protocol.h"
 

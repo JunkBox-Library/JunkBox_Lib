@@ -3,6 +3,11 @@
 #ifndef  __EXTRACT_GRAPH_H
 #define  __EXTRACT_GRAPH_H
 
+/**
+@brief    画像の中の複数の写真の検出，切り出し，傾きの補正を行う関数の宣言
+@file     extract_graph.h
+*/
+
 
 
 #include  "common++.h"

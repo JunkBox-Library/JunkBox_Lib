@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    画像の中の複数の写真を検出し，頂点の検出，切り出し，傾きの補正を行う関数
+@file     extract_graph.cpp
+
+cut_photo.cpp から使用する．
+*/
+
 
 #include  "extract_graph.h"
 

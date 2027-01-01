@@ -1,5 +1,5 @@
 ﻿/**
-@brief    メモリ管理機能付グラフィックデータ定義ライブラリ 
+@brief    参照数によるメモリ管理機能を持つ共通画像ヘッダ ExCmnHead の実装（非推奨）
 @file     ExGdata.cpp
 @author   Fumi.Iseki
 */
@@ -24,6 +24,13 @@ void  ExCmnHead::init(void)
 
 
 //
+/**
+境界 rb の大きさの画像領域を確保し，0 で初期化する．今の領域は開放しない．
+
+@param  rb  境界．各方向の大きさは 最大値 - 最小値 + 1 になる
+@param  d   色深度（bit）
+@param  rn  参照数の変数．NULL の場合は今のものを使う
+*/
 void  ExCmnHead::set(RBound<int> rb, int d, int* rn) {
     set(rb.xmax-rb.xmin+1, rb.ymax-rb.ymin+1, rb.zmax-rb.zmin+1, d, rn);
     return;
@@ -31,6 +38,16 @@ void  ExCmnHead::set(RBound<int> rb, int d, int* rn) {
 
 
 //
+/**
+x*y*z の画像領域を確保し，0 で初期化する．今の領域は開放しない．
+
+確保できない場合（大きさが unsigned int で表せない場合を含む）は grptr が NULL になり，state に JBXL_GRAPH_MEMORY_ERROR が入る．
+@param  x   x方向のサイズ．0以下の場合は 1 とする
+@param  y   y方向のサイズ．0以下の場合は 1 とする
+@param  z   z方向のサイズ．0以下の場合は 1 とする
+@param  d   色深度（bit）．0以下の場合は 8 とする
+@param  rn  参照数の変数．NULL の場合は今のものを使う
+*/
 void  ExCmnHead::set(int x, int y, int z, int d, int* rn) 
 { 
     init_CmnHead(this);
@@ -48,6 +65,15 @@ void  ExCmnHead::set(int x, int y, int z, int d, int* rn)
 
 
 //
+/**
+x*y*z のグラフィックデータ領域だけを確保し，0 で初期化する．今の領域は開放しない．
+
+確保できない場合（大きさが unsigned int で表せない場合を含む）は grptr が NULL になり，state に JBXL_GRAPH_MEMORY_ERROR が入る．
+@param  x  x方向のサイズ．0以下の場合は 1 とする
+@param  y  y方向のサイズ．0以下の場合は 1 とする
+@param  z  z方向のサイズ．0以下の場合は 1 とする
+@param  d  色深度（bit）．0以下の場合は 8 とする
+*/
 void  ExCmnHead::getm(int x, int y, int z, int d)
 {
     if (x<=0) x = 1;
@@ -61,10 +87,11 @@ void  ExCmnHead::getm(int x, int y, int z, int d)
     depth = d;
     state = 0;
 
-    dbyte = (d+7)/8;
-    lsize = x*y*z*dbyte;
+    dbyte = d/8 + (d%8!=0);
+    lsize = cmn_image_data_size(this);      // 桁あふれする場合は 0
 
-    grptr = (uByte*)malloc(lsize*sizeof(uByte));
+    if (lsize>0) grptr = (uByte*)malloc(lsize*sizeof(uByte));
+    else         grptr = NULL;
     if (grptr==NULL) {
         init_CmnHead(this);
         state = JBXL_GRAPH_MEMORY_ERROR;
@@ -75,6 +102,11 @@ void  ExCmnHead::getm(int x, int y, int z, int d)
 
 
 //
+/**
+参照数の変数を設定する．値は，画像があれば 1，無ければ -1 になる．
+
+@param  rn  参照数の変数．所有権は移らない．NULL の場合はメモリ管理をしない
+*/
 void  ExCmnHead::setRefer(int* rn)
 {
     refno = rn;
@@ -109,6 +141,8 @@ void  ExCmnHead::mfree(bool azero)
 
 メモリ管理をしている場合は，参照数を減らす．
 メモリ管理をしていない場合は，何もしない．
+
+@param  azero  true: 参照数が 0 になっても開放しない
 */
 void  ExCmnHead::mfree(bool azero)
 {

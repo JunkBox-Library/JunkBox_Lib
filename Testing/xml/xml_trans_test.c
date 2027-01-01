@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    別のプログラム sl_relay の関数 transform_cap_xml() による XML の書き換えを確認する試験プログラム
+@file     xml_trans_test.c
+*/
+
 #include "txml.h"
 #include "sl_relay_voice_io.h"
 

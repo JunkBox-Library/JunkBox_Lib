@@ -2,16 +2,16 @@
 #define  __JBXL_LDAP_TOOL_H_
 
 /**
-@brief   LDAP用ライブラリ ヘッダ
+@brief   LDAP サーバの接続先 (JBXL_LDAP_Host) と識別名 (JBXL_LDAP_Dn) の型の定義と，接続・認証を行う関数の宣言
 @file    ldap_tool.h
 @author  Fumi.Iseki (C)
 @date    2023/10/18
 
 @par コンパイルオプション
---I/usr/include -L/usr/lib -lldap
+<code>-I/usr/include -L/usr/lib -lldap</code>
 
 @par ライブラリ
---L/usr/lib -lldap -llber
+<code>-L/usr/lib -lldap -llber</code>
 
 @attention
 このプログラムは OpenLDAP を使用しています．@n

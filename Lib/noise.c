@@ -18,6 +18,9 @@
 void  splitmix64_init(SplitMix64* sm, uint64_t seed)
 
 SplitMix64 を seed で初期化する．全ての seed（0 を含む）が有効．
+
+@param[out] sm    乱数の状態．NULL なら何もしない
+@param      seed  乱数の種
 */
 void  splitmix64_init(SplitMix64* sm, uint64_t seed)
 {
@@ -31,6 +34,9 @@ uint64_t  splitmix64_next(SplitMix64* sm)
 
 SplitMix64 の次の 64bit の値を返す．状態に定数 0x9e3779b97f4a7c15 を加え，その値を混合したものを出力する．
 周期は 2^64．sm が NULL の場合は 0 を返す．
+
+@param[in,out] sm  乱数の状態
+@return 64bit の乱数
 */
 uint64_t  splitmix64_next(SplitMix64* sm)
 {
@@ -50,6 +56,9 @@ uint64_t  splitmix64_next(SplitMix64* sm)
 uint32_t  splitmix64_next32(SplitMix64* sm)
 
 SplitMix64 の次の値の上位 32bit を返す．sm が NULL の場合は 0 を返す．
+
+@param[in,out] sm  乱数の状態
+@return 32bit の乱数
 */
 uint32_t  splitmix64_next32(SplitMix64* sm)
 {
@@ -63,6 +72,10 @@ uint32_t  splitmix64_bounded(SplitMix64* sm, uint32_t n)
 0～n-1 の一様な整数を返す．剰余の偏りは棄却法で取り除く（2^32 を n で割った余りの数だけ小さい値を棄却する）．
 sm が NULL の場合，及び n が 0 の場合は 0 を返す（エラー時の規約．状態は変更しない）．
 NULL の sm からは常に 0 が得られるので，検査しないと棄却が終わらない．
+
+@param[in,out] sm  乱数の状態
+@param         n   乱数の範囲
+@return 0～n-1 の乱数
 */
 uint32_t  splitmix64_bounded(SplitMix64* sm, uint32_t n)
 {
@@ -89,11 +102,13 @@ int  perlin_noise2d_init(PerlinNoise2D* pn, uint64_t seed)
 2次元 Perlin noise の勾配と順列の表を seed から作る．確保は行わない．
 
 表の作り方（この順序で SplitMix64 の値を消費する）
-- 勾配: 添字 0 から 255 の順に，次の値の上位 32bit から 2つの整数 gx = (r>>23)-256，gy = (r2>>23)-256（-256～255）を
+<ul>
+<li>勾配: 添字 0 から 255 の順に，次の値の上位 32bit から 2つの整数 gx = (r>>23)-256，gy = (r2>>23)-256（-256～255）を
   作り，0 < gx^2+gy^2 <= 256^2 の場合に採用する（円の内側による棄却．ゼロ長のベクトルは使わない）．
-  採用したベクトルを sqrt() で正規化する（sqrt() と除算は IEEE 754 で正しく丸められるので，表はビット単位で同じになる）．
-- 順列: 0～255 を並べた後，i=255 から 1 まで，j = splitmix64_bounded(i+1) と i を入れ替える（Fisher-Yates）．
-- perm[256～511] は perm[0～255] の複写．
+  採用したベクトルを sqrt() で正規化する（sqrt() と除算は IEEE 754 で正しく丸められるので，表はビット単位で同じになる）．</li>
+<li>順列: 0～255 を並べた後，i=255 から 1 まで，j = splitmix64_bounded(i+1) と i を入れ替える（Fisher-Yates）．</li>
+<li>perm[256～511] は perm[0～255] の複写．</li>
+</ul>
 
 @param  pn    初期化する状態．
 @param  seed  seed（0 を含む全ての値が有効）．
@@ -164,13 +179,20 @@ double  perlin_noise2d(const PerlinNoise2D* pn, double x, double y)
 
 座標 (x, y) の2次元 Perlin noise の値を返す（古典的な勾配ノイズ）．
 
-- 格子点 (i, j) の勾配は grad[perm[perm[i]+j]]．格子は 256 で繰り返す．
-- 格子点からの相対位置と勾配の内積を，補間曲線 s(t) = t*t*(3-2t)（古典的な Perlin noise の3次曲線．改良 Perlin noise の
-  5次曲線ではない）で X，Y の順に線形補間する．
-- 値は符号付きで，およそ -0.71～0.71（単位長さの勾配の場合の理論上の最大値は sqrt(2)/2）．格子点では 0．
-- x, y が有限でない場合，及び pn が NULL または初期化されていない場合は 0.0 を返す．
-- 演算は double で行う．同じ表で同じ座標なら，IEEE 754 の double の演算が同じ処理系では同じ値になる
-  （x87 の拡張精度や FMA の縮約等により，処理系間で最下位のビットが異なる可能性はある）．
+<ul>
+<li>格子点 (i, j) の勾配は grad[perm[perm[i]+j]]．格子は 256 で繰り返す．</li>
+<li>格子点からの相対位置と勾配の内積を，補間曲線 s(t) = t*t*(3-2t)（古典的な Perlin noise の3次曲線．改良 Perlin noise の
+  5次曲線ではない）で X，Y の順に線形補間する．</li>
+<li>値は符号付きで，およそ -0.71～0.71（単位長さの勾配の場合の理論上の最大値は sqrt(2)/2）．格子点では 0．</li>
+<li>x, y が有限でない場合，及び pn が NULL または初期化されていない場合は 0.0 を返す．</li>
+<li>演算は double で行う．同じ表で同じ座標なら，IEEE 754 の double の演算が同じ処理系では同じ値になる
+  （x87 の拡張精度や FMA の縮約等により，処理系間で最下位のビットが異なる可能性はある）．</li>
+</ul>
+
+@param  pn  初期化した PerlinNoise2D
+@param  x   X 座標
+@param  y   Y 座標
+@return ノイズの値
 */
 double  perlin_noise2d(const PerlinNoise2D* pn, double x, double y)
 {
@@ -216,6 +238,12 @@ double  perlin_turbulence2d(const PerlinNoise2D* pn, double x, double y, double 
 
 freq が 1 未満または有限でない場合は 0.0 を返す（加える項がない）．freq は最大でも約 1024 項になる．
 pn が NULL または初期化されていない場合は 0.0 を返す．
+
+@param  pn    初期化した PerlinNoise2D
+@param  x     X 座標
+@param  y     Y 座標
+@param  freq  最大の周波数
+@return 加えた値
 */
 double  perlin_turbulence2d(const PerlinNoise2D* pn, double x, double y, double freq)
 {

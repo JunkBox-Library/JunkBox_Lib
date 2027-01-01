@@ -1,9 +1,12 @@
 ﻿/**
-@brief   LLSD用ライブラリヘッダ（サブセット版）
+@brief   LLSD のバイナリ形式・XML 形式のデータの解析と検査，LLMesh のブロックの取り出し（サブセット版）
 @file
 @author  Fumi.Iseki (C)
 @sa https://wiki.secondlife.com/wiki/LLSD
 @sa https://polaris.star-dust.jp/pukiwiki/?LLSD
+
+バイナリ形式の LLSD を tXML のツリーに変換し，LLMesh のヘッダから指定したブロック (high_lod など) を展開して取り出す．
+メッシュのスキンの重みの取り出しと，データの構造の検査も行う．全ての LLSD の仕様には対応していない．
 */
 
 #ifdef CPLUSPLUS
@@ -39,6 +42,10 @@ static unsigned long long llsd_read_u64(const uByte* ptr)
 @brief ストリングマーカーの要素を返す．ポインタは次に進む．
 
 @param *ptr LLSD_MAKER_STR ('s') の次のデータを指すポインタ
+
+@return 取り出した文字列．要 free_Buffer()．失敗した場合は buf==NULL
+@attention 残りのデータの長さは渡せないので，検査もしない．この値を含む LLSD の値全体を，先頭のマーカーから正しい大きさと共に
+llsd_bin_get_length() か llsd_bin_check() で検証し，その後に変更していない範囲だけで使うこと．
 */
 Buffer  llsd_bin_get_str(uByte** ptr)
 {
@@ -56,6 +63,10 @@ Buffer  llsd_bin_get_str(uByte** ptr)
 @brief 整数マーカーの要素を返す．ポインタは次に進む．
 
 @param *ptr LLSD_MAKER_INT ('i') の次のデータを指すポインタ
+
+@return 整数の値．ptr が NULL の場合は 0
+@attention 残りのデータの長さは渡せないので，検査もしない．この値を含む LLSD の値全体を，先頭のマーカーから正しい大きさと共に
+llsd_bin_get_length() か llsd_bin_check() で検証し，その後に変更していない範囲だけで使うこと．
 */
 int  llsd_bin_get_int(uByte** ptr)
 {
@@ -72,6 +83,10 @@ int  llsd_bin_get_int(uByte** ptr)
 @brief デイトマーカーの要素を返す．ポインタは次に進む．
 
 @param *ptr LLSD_MAKER_DATE ('d') の次のデータを指すポインタ
+
+@return 8バイトの値（ビッグエンディアンの 64bit 整数として読んだもの）．ptr が NULL の場合は 0
+@attention 残りのデータの長さは渡せないので，検査もしない．この値を含む LLSD の値全体を，先頭のマーカーから正しい大きさと共に
+llsd_bin_get_length() か llsd_bin_check() で検証し，その後に変更していない範囲だけで使うこと．
 */
 unsigned long long int llsd_bin_get_date(uByte** ptr)
 {
@@ -88,6 +103,10 @@ unsigned long long int llsd_bin_get_date(uByte** ptr)
 @brief 実数マーカーの要素を返す．ポインタは次に進む．
 
 @param *ptr LLSD_MAKER_REAL ('r') の次のデータを指すポインタ
+
+@return 実数の値．NaN の場合と，ptr が NULL の場合は 0.0
+@attention 残りのデータの長さは渡せないので，検査もしない．この値を含む LLSD の値全体を，先頭のマーカーから正しい大きさと共に
+llsd_bin_get_length() か llsd_bin_check() で検証し，その後に変更していない範囲だけで使うこと．
 */
 double  llsd_bin_get_real(uByte** ptr)
 {
@@ -108,6 +127,10 @@ double  llsd_bin_get_real(uByte** ptr)
 @brief UUIDマーカーの要素を返す．ポインタは次に進む．
 
 @param *ptr LLSD_MAKER_UUID ('u') の次のデータを指すポインタ
+
+@return 16バイトの UUID．要 free_Buffer()．失敗した場合は buf==NULL
+@attention 残りのデータの長さは渡せないので，検査もしない．この値を含む LLSD の値全体を，先頭のマーカーから正しい大きさと共に
+llsd_bin_get_length() か llsd_bin_check() で検証し，その後に変更していない範囲だけで使うこと．
 */
 Buffer  llsd_bin_get_uuid(uByte** ptr)
 {
@@ -131,6 +154,10 @@ Buffer  llsd_bin_get_uuid(uByte** ptr)
 @brief バイナリマーカーの要素を返す．ポインタは次に進む．
 
 @param *ptr LLSD_MAKER_BIN ('b') の次のデータを指すポインタ
+
+@return 取り出したデータ．要 free_Buffer()．失敗した場合は buf==NULL
+@attention 残りのデータの長さは渡せないので，検査もしない．この値を含む LLSD の値全体を，先頭のマーカーから正しい大きさと共に
+llsd_bin_get_length() か llsd_bin_check() で検証し，その後に変更していない範囲だけで使うこと．
 */
 Buffer  llsd_bin_get_bin(uByte** ptr)
 {
@@ -772,7 +799,14 @@ uWord*  llsd_bin_get_skin_weight(uByte* buf, int sz, int vertex_num, int* joints
 // XML LLSD of Single Data
 //
 
-/// LLSD XML の最上位の map に，キー key があるかどうかを調べる．あれば TRUE．
+/**
+LLSD XML の最上位の map に，キー key があるかどうかを調べる．あれば TRUE．
+
+@param  xml  LLSD の XML
+@param  key  探すキー
+@retval TRUE   ある
+@retval FALSE  無い，または引数が NULL
+*/
 int  llsd_xml_contain_key(tXML* xml, const char* key)
 {
     if (xml==NULL || key==NULL) return FALSE;
@@ -1125,6 +1159,9 @@ static int  _llsd_check_value(const uByte* buf, int sz, int pos, int depth, cons
 void  llsd_bin_init_checker(LLSDBinChecker* chk, int flags)
 
 llsd_bin_check() の設定を初期化する．max_depth は LLSD_CHECK_DEFAULT_DEPTH，コールバックは NULL になる．
+
+@param[out] chk    初期化する設定．NULL なら何もしない
+@param      flags  検査の条件 (LLSD_CHECK_...) の組み合わせ
 */
 void  llsd_bin_init_checker(LLSDBinChecker* chk, int flags)
 {
@@ -1146,21 +1183,25 @@ int  llsd_bin_check(const uByte* buf, int sz, LLSDBinChecker* chk)
 型（未知のマーカーはエラー），string/binary/uri/key の長さ（負数はエラー），array/map の宣言された要素数と実際の要素，
 終了マーカー（']'，'}'），map のキーと値の組．
 chk->flags で選択する項目:
-- LLSD_CHECK_FINITE_REAL  real の NaN/Inf を拒否する（LLSD としては有効な値．用途による制限）．
-- LLSD_CHECK_NO_NUL       key，string，uri の埋め込み NUL を拒否する（binary は対象外）．
-- LLSD_CHECK_UNIQUE_KEY   map の重複キーを拒否する（map 毎に O(n log n)．作業領域は要素数に比例）．
-- LLSD_CHECK_WHOLE        値の後にデータがあれば拒否する（完全な単一の LLSD として読む場合）．指定しない場合は後続データを許す．
+<ul>
+<li>LLSD_CHECK_FINITE_REAL  real の NaN/Inf を拒否する（LLSD としては有効な値．用途による制限）．</li>
+<li>LLSD_CHECK_NO_NUL       key，string，uri の埋め込み NUL を拒否する（binary は対象外）．</li>
+<li>LLSD_CHECK_UNIQUE_KEY   map の重複キーを拒否する（map 毎に O(n log n)．作業領域は要素数に比例）．</li>
+<li>LLSD_CHECK_WHOLE        値の後にデータがあれば拒否する（完全な単一の LLSD として読む場合）．指定しない場合は後続データを許す．</li>
+</ul>
 
 chk->callback が NULL でなければ，値（LLSD_CHECK_EV_VALUE），array/map の開始（LLSD_CHECK_EV_ARRAY/MAP），
 終了（LLSD_CHECK_EV_END）毎に，データの順に呼ぶ．ev のポインタは buf の内部を指す（buf が有効な間だけ有効．'\0' で
 終端していない）．値の型・長さ・NaN・NUL は，その値のイベントの前に検査する．
 コールバックの契約:
-- コールバックが負数を返した場合は検査を中止し，その値を返す（chk->canceled = TRUE，chk->error = LLSD_CHECK_MSG_CALLBACK）．
-  この戻り値と理由は，重複キーの検査等で上書きしない．中止した場合も確保した作業領域は解放する．
-- 重複キーと map の終了マーカーは map の最後で検査するので，後で不正と判定される map の要素のイベントも呼ばれる
+<ul>
+<li>コールバックが負数を返した場合は検査を中止し，その値を返す（chk->canceled = TRUE，chk->error = LLSD_CHECK_MSG_CALLBACK）．
+  この戻り値と理由は，重複キーの検査等で上書きしない．中止した場合も確保した作業領域は解放する．</li>
+<li>重複キーと map の終了マーカーは map の最後で検査するので，後で不正と判定される map の要素のイベントも呼ばれる
   （後続のデータの不正も同様）．コールバックで受け取った値は，llsd_bin_check() が JBXL_NORMAL を返すまで確定した情報と
-  して使わないこと．
-- データの不正（JBXL_ERROR，JBXL_INCOMPLETE）の場合，同じ map の中でそれより前に重複キーがあれば，重複キーを報告する．
+  して使わないこと．</li>
+<li>データの不正（JBXL_ERROR，JBXL_INCOMPLETE）の場合，同じ map の中でそれより前に重複キーがあれば，重複キーを報告する．</li>
+</ul>
 
 入れ子の深さは max_depth で制限し，処理量は sz に比例する（重複キーの検査を除く）．
 
@@ -1393,23 +1434,30 @@ int  llsd_xml_check(tXML* node, int flags, int max_depth)
 
 LLSD XML の値の要素 node（@<map@>，@<array@>，スカラー要素）の形式を検査する．
 
-- map は @<key@> と値の要素の対の並び．array は値の要素の並び．要素の間には空白とコメントだけを許す．
-- スカラー要素（undef, boolean, integer, real, uuid, string, date, uri, binary）は子に要素を持たない（内容とコメントだけ）．
-  内容の値（数値の書式等）は検査しない．
-- 入れ子の深さは node が 0 で，max_depth まで（上限 LLSD_CHECK_MAX_DEPTH）．
-- flags に LLSD_CHECK_UNIQUE_KEY を指定した場合，map の重複キーを拒否する．
+<ul>
+<li>map は @<key@> と値の要素の対の並び．array は値の要素の並び．要素の間には空白とコメントだけを許す．</li>
+<li>スカラー要素（undef, boolean, integer, real, uuid, string, date, uri, binary）は子に要素を持たない（内容とコメントだけ）．
+  内容の値（数値の書式等）は検査しない．</li>
+<li>入れ子の深さは node が 0 で，max_depth まで（上限 LLSD_CHECK_MAX_DEPTH）．</li>
+<li>flags に LLSD_CHECK_UNIQUE_KEY を指定した場合，map の重複キーを拒否する．</li>
+</ul>
 
 キーの比較（重複キーの検査と llsd_xml_map_value() で同じ）
-- @<key@> の内容ノードを連結した文字列（コメントは除く）を，空白を含めて完全に一致するかで比べる．内容の無い @<key@> は空文字列．
-- tXML のパーサ（xml_parse()）は内容ノードの前後の空白を除き，空白だけの内容ノードを作らないため，XML のテキストから
+<ul>
+<li>@<key@> の内容ノードを連結した文字列（コメントは除く）を，空白を含めて完全に一致するかで比べる．内容の無い @<key@> は空文字列．</li>
+<li>tXML のパーサ（xml_parse()）は内容ノードの前後の空白を除き，空白だけの内容ノードを作らないため，XML のテキストから
   作った tXML では，キーの前後の空白と，コメントの前後の空白は区別されない（"a <!-- c --> b" は "ab"）．
-  これは tXML のパーサの仕様であり，XML の文字データの厳密な比較ではない．
-- 実体参照（&amp; 等）と CDATA は展開しない（CDATA を含む @<key@> は不正な形式とする）．
-- llsd_bin_parse() 等で作った tXML（内容ノードに前後の空白がある場合）では，前後の空白も区別する（バイナリ LLSD の
-  llsd_bin_check() の重複キーの検査と同じ）．
+  これは tXML のパーサの仕様であり，XML の文字データの厳密な比較ではない．</li>
+<li>実体参照（&amp; 等）と CDATA は展開しない（CDATA を含む @<key@> は不正な形式とする）．</li>
+<li>llsd_bin_parse() 等で作った tXML（内容ノードに前後の空白がある場合）では，前後の空白も区別する（バイナリ LLSD の
+  llsd_bin_check() の重複キーの検査と同じ）．</li>
+</ul>
 
 この関数は構造（要素の並び）の検査であり，LLSD の値の妥当性（数値，UUID，日付，Base64 等の書式）は検査しない．
 
+@param  node       値の要素
+@param  flags      検査の条件 (LLSD_CHECK_...)
+@param  max_depth  許容する入れ子の深さ
 @retval JBXL_NORMAL        正しい．
 @retval JBXL_ERROR         不正な形式．
 @retval JBXL_MALLOC_ERROR  メモリの確保に失敗した．

@@ -1,4 +1,9 @@
-﻿/**  
+﻿/**
+@brief    Jupyter Notebook のファイル (.ipynb) の各コードセルのタグに，ファイル名とセルの番号を書き込む変換プログラム
+@file     ipynb_conv.c
+*/
+
+/**
     pynb_conv.c : ipnb ファイル 変換 v0.9.3
         filename: と codenum: を metadata の tags の配列に追加 
                                                    

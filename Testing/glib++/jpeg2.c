@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    JPEG 画像をグレースケールに変換し，輪郭 (ナブラの絶対値) の画像を保存する試験プログラム
+@file     jpeg2.c
+*/
+
 
 #include  "JpegTool.h"
 #include  "Gio.h"

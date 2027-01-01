@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    接続した相手に固定の文字列を送る TCP サーバの試験プログラム
+@file     tcp_hell.c
+*/
+
 #include "network.h"
 
 int main(int argc, char** argv)

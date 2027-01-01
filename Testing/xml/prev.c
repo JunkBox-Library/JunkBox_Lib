@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    標準入力の XML から，引数で指定したタグの並びに一致する全てのノードを検索して表示する試験プログラム
+@file     prev.c
+*/
+
 #include "txml.h"
 #include "jbxl_state.h"
 

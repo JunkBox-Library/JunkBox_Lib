@@ -1,4 +1,11 @@
-﻿#include "network.h"
+﻿/**
+@brief    要求されたファイルを返す，最小限の HTTP サーバのサンプルプログラム
+@file     shttp_s.c
+
+要求されたパスの検査を行わないので，公開するサーバには使用しないこと．
+*/
+
+#include "network.h"
 #include "tlist.h"
 #include "http_tool.h"
 

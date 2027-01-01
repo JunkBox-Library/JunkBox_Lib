@@ -2,7 +2,7 @@
 #define  __JBXL_CPP_LOG_RING_BUFFER_H__
 
 /**
-@brief    Log用 Ring Buffer ツール ヘッダ
+@brief    ログ表示用の行単位のリングバッファ CLogRingBuffer のクラス定義と，データの種類・入力元の定数
 @file     LogRingBuffer.h
 @author   Fumi.Iseki (C)
 */

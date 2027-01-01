@@ -2,7 +2,7 @@
 #define  __JBXL_NETWORK_H_
 
 /** 
-@brief   ネットワーク用ライブラリヘッダ for IPv4/IPv6
+@brief   TCP/UDP 通信とホスト名・IP アドレス変換の関数の宣言と，Windows/Linux のソケットの差を吸収する定義
 @file    network.h
 @author  Fumi.Iseki (C)
 */
@@ -296,7 +296,9 @@ void   udp_hole_punching_sockaddr_in(int sock, struct sockaddr_in addr, int nm);
 
 /**
 //////////////////////////////////////////////////////////////////////
-- Network 構造体
+<ul>
+<li>Network 構造体</li>
+</ul>
 @code
     struct in_addr {
         u_int32_t s_addr;           // 32bit

@@ -2,11 +2,13 @@
 #define  __JBXL_CPP_PNG_TOOl_H_
 
 /**
-@brief    PNGグラフィックデータ定義用ヘッダ  
+@brief    PNG の画像データのクラス PNGImage の定義と，読み書き用の関数，MSGraph との変換のテンプレート関数
 @file
 @version  0.9
 @date     2009/03/08
 @author   Fumi.Iseki (C)
+
+ENABLE_PNG が定義されている場合だけ有効になる．
 
 @attention
 */
@@ -120,7 +122,7 @@ int         writePNGData(FILE* fp, PNGImage* png);
 
 
 /**
-`template <typename T>  MSGraph<T> PNGImage2MSGraph(PNGImage png)`
+<code>template &lt;typename T&gt;  MSGraph&lt;T&gt; PNGImage2MSGraph(PNGImage png)</code>
 
 PNGイメージデータを MSGraph型イメージデータに変換する
 
@@ -171,7 +173,7 @@ template <typename T>  MSGraph<T> PNGImage2MSGraph(PNGImage png)
 
 
 /**
-`template <typename T>  PNGImage  MSGraph2PNGImage(MSGraph<T> vp)`
+<code>template &lt;typename T&gt;  PNGImage  MSGraph2PNGImage(MSGraph&lt;T&gt; vp)</code>
 
 MSGraph型イメージデータを PNGイメージデータに変換する
 ヘッダ情報は変換しない（別途変換する）．

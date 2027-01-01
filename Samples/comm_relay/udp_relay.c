@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    クライアントとサーバの間の UDP の通信を中継するプログラム
+@file     udp_relay.c
+
+-d を指定すると，中継したデータを標準出力に表示する．
+*/
+
 /*  
   UDP Relay Program     udp_relay v 1.0
 */

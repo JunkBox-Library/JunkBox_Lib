@@ -33,6 +33,8 @@
 void  png_init_check_limit(PNGCheckLimit* lim)
 
 PNG の検証の制限値を既定値（PNG_CHECK_DEFAULT_*）にする．
+
+@param[out] lim  設定する制限値．NULL なら何もしない
 */
 void  png_init_check_limit(PNGCheckLimit* lim)
 {
@@ -71,13 +73,15 @@ static uint32_t  _be32u(const unsigned char* p)
 int  check_png_structure(const unsigned char* data, size_t size, const PNGCheckLimit* lim)
 
 PNG の構造を検査する（独自の検査．libpng は使わない）．
-- 署名，全てのチャンクの長さ・範囲・種類・CRC，最初のチャンクが IHDR（13バイト），最後のチャンクが IEND（0バイト）で，その後にデータが無い．
-- 未知の必須チャンク（種類の1文字目が大文字で，IHDR，PLTE，IDAT，IEND 以外）は不正とする．未知の補助チャンクは許可する．
-- IHDR の幅・高さ（1～lim->max_dim），ビット深度と色の種類の組み合わせ，圧縮・フィルタ・インターレースの方式．
-- PLTE（色の種類 3 では必須で，個数は 2^ビット深度 以下．0, 4 では不可．IDAT より前），IDAT は連続し，1個以上．
-- IDAT の zlib データを（一時領域だけで）解凍し，各行のフィルタの種類と，解凍後の大きさ（lim->max_raw 以下）が画像の大きさと
-  一致し，zlib データが完結していること．zlib データの終わりの後の IDAT は，長さ 0 の場合だけ許可する．
-- パレットの色番号の範囲は検査しない（check_png_by_libpng() で検査する）．
+<ul>
+<li>署名，全てのチャンクの長さ・範囲・種類・CRC，最初のチャンクが IHDR（13バイト），最後のチャンクが IEND（0バイト）で，その後にデータが無い．</li>
+<li>未知の必須チャンク（種類の1文字目が大文字で，IHDR，PLTE，IDAT，IEND 以外）は不正とする．未知の補助チャンクは許可する．</li>
+<li>IHDR の幅・高さ（1～lim->max_dim），ビット深度と色の種類の組み合わせ，圧縮・フィルタ・インターレースの方式．</li>
+<li>PLTE（色の種類 3 では必須で，個数は 2^ビット深度 以下．0, 4 では不可．IDAT より前），IDAT は連続し，1個以上．</li>
+<li>IDAT の zlib データを（一時領域だけで）解凍し，各行のフィルタの種類と，解凍後の大きさ（lim->max_raw 以下）が画像の大きさと
+  一致し，zlib データが完結していること．zlib データの終わりの後の IDAT は，長さ 0 の場合だけ許可する．</li>
+<li>パレットの色番号の範囲は検査しない（check_png_by_libpng() で検査する）．</li>
+</ul>
 
 @param  data  PNG ファイルのデータ（全体）．
 @param  size  data の大きさ．
@@ -352,6 +356,9 @@ static void  _png_check_warning(png_structp png, png_const_charp msg)
 int  png_libpng_check_enabled(void)
 
 check_png_by_libpng() が有効（ENABLE_PNG でコンパイルされている）か．
+
+@retval TRUE   有効
+@retval FALSE  無効
 */
 int  png_libpng_check_enabled(void)
 {
@@ -367,13 +374,15 @@ int  png_libpng_check_enabled(void)
 int  check_png_by_libpng(const unsigned char* data, size_t size, const PNGCheckLimit* lim, size_t* peak)
 
 libpng で PNG を最後まで読んで検証する（行単位．画像全体の領域は確保しない）．
-- libpng の致命的エラー（未知の必須チャンク，CRC，画像データの過不足等）と警告（benign error を含む）は全て不正とする．
-- 幅・高さの上限は lim->max_dim（png_set_user_limits()），補助チャンク1個の展開の上限は lim->max_chunk，
-  libpng が確保する領域の合計の上限は lim->max_alloc．
-- IHDR，PLTE，tRNS，IDAT，IEND 以外のチャンクは展開せずに読み飛ばす．
-- 色の種類 3（パレット）は，全ての画素の色番号がパレットの個数未満であることを確認する．
-- png_read_end() で IDAT の後のチャンクまで読む．
-- 先に check_png_structure() で構造を検査しておくこと（check_png_data()）．
+<ul>
+<li>libpng の致命的エラー（未知の必須チャンク，CRC，画像データの過不足等）と警告（benign error を含む）は全て不正とする．</li>
+<li>幅・高さの上限は lim->max_dim（png_set_user_limits()），補助チャンク1個の展開の上限は lim->max_chunk，
+  libpng が確保する領域の合計の上限は lim->max_alloc．</li>
+<li>IHDR，PLTE，tRNS，IDAT，IEND 以外のチャンクは展開せずに読み飛ばす．</li>
+<li>色の種類 3（パレット）は，全ての画素の色番号がパレットの個数未満であることを確認する．</li>
+<li>png_read_end() で IDAT の後のチャンクまで読む．</li>
+<li>先に check_png_structure() で構造を検査しておくこと（check_png_data()）．</li>
+</ul>
 
 @param  data  PNG ファイルのデータ（全体）．
 @param  size  data の大きさ．
@@ -505,15 +514,17 @@ int  read_png_fp_limit(FILE* fp, int sig_bytes, const PNGCheckLimit* lim, PNGRea
 （png_read_png() のように libpng に確保させない）．
 
 制限（lim が NULL でない場合）
-- 幅・高さが lim->max_dim を超える場合はエラー（JBXL_GRAPH_IVDDATA_ERROR）．libpng の既定の上限（1000000）も適用される．
-- 画像データの大きさ（変換前の 1行のバイト数＋1（フィルタ）×高さ，および 変換後の幅×高さ×チャンネル数）が
-  lim->max_raw を超える場合はエラー（JBXL_GRAPH_IVDDATA_ERROR）．
-- libpng（と zlib）が内部で確保する領域の合計は lim->max_alloc 以下（超える場合と，その確保の malloc() の失敗は
-  JBXL_GRAPH_MEMORY_ERROR）．画像の領域と行へのポインタの配列は含まない（max_raw で制限される）．
-- 補助チャンク 1個の展開の上限は lim->max_chunk．画像の変換に不要な補助チャンクと未知のチャンクは展開せずに読み飛ばす．
-- lim が NULL の場合は，従来と同じく libpng の既定の制限だけを使う（補助チャンクも従来どおり libpng が処理する．
+<ul>
+<li>幅・高さが lim->max_dim を超える場合はエラー（JBXL_GRAPH_IVDDATA_ERROR）．libpng の既定の上限（1000000）も適用される．</li>
+<li>画像データの大きさ（変換前の 1行のバイト数＋1（フィルタ）×高さ，および 変換後の幅×高さ×チャンネル数）が
+  lim->max_raw を超える場合はエラー（JBXL_GRAPH_IVDDATA_ERROR）．</li>
+<li>libpng（と zlib）が内部で確保する領域の合計は lim->max_alloc 以下（超える場合と，その確保の malloc() の失敗は
+  JBXL_GRAPH_MEMORY_ERROR）．画像の領域と行へのポインタの配列は含まない（max_raw で制限される）．</li>
+<li>補助チャンク 1個の展開の上限は lim->max_chunk．画像の変換に不要な補助チャンクと未知のチャンクは展開せずに読み飛ばす．</li>
+<li>lim が NULL の場合は，従来と同じく libpng の既定の制限だけを使う（補助チャンクも従来どおり libpng が処理する．
   libpng の内部の確保の失敗は，従来と同じく libpng のエラー（JBXL_FILE_READ_ERROR）になる）．
-  ただし，どちらの場合も大きさの検査（int とアドレスの範囲）は行う．
+  ただし，どちらの場合も大きさの検査（int とアドレスの範囲）は行う．</li>
+</ul>
 
 @param  fp         読み込むファイル．
 @param  sig_bytes  呼び出し側で既に読んで確認したシグネチャのバイト数（0〜8．png_set_sig_bytes()）．
@@ -665,6 +676,9 @@ int  check_png_data(const unsigned char* data, size_t size, const PNGCheckLimit*
 
 PNG を検証する．check_png_structure() の後，libpng が有効なら check_png_by_libpng() で最後まで読む．
 
+@param  data  PNG のデータ
+@param  size  data の長さ（バイト）
+@param  lim   検証の制限値．NULL の場合は既定値を使う
 @retval TRUE   正しい．
 @retval FALSE  不正．
 */
@@ -691,6 +705,8 @@ TGA の構造を検査する．カラーマップ無しの種類 2, 3（非圧�
 非圧縮は画素データの大きさ，RLE は全てのパケットの範囲と画素数を確認する．サイズの計算は uint64_t で行う．
 画素データの後のデータ（TGA 2.0 の拡張領域・フッタ等）は許可する．
 
+@param  data  TGA のデータ
+@param  size  data の長さ（バイト）
 @retval TRUE   正しい．
 @retval FALSE  不正．
 */

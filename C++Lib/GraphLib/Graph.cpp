@@ -1,7 +1,9 @@
 ﻿/**
-@brief    グラフィックライブラリ for C++
+@brief    画像の回転などで使用する，座標の回転の関数の実装
 @file     Graph.cpp
 @author   Fumi.Iseki (C)
+
+画像処理の大部分はテンプレート関数なので Graph.h にある．
 
 */
 

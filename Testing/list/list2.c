@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    tList の途中へのノードの追加の結果を確認する試験プログラム
+@file     list2.c
+*/
+
 
 #include "tlist.h"
 

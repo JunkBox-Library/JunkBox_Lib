@@ -1,4 +1,10 @@
-﻿
+﻿/**
+@brief    台紙に並んだ複数の写真を含む JPEG 画像から，写真を 1枚ずつ切り出して保存する試験プログラム
+@file     cut_photo.cpp
+
+切り出しの処理は extract_graph.cpp にある．
+*/
+
 
 
 #include  "extract_graph.h"

@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    Berkeley DB の環境 (ロック，トランザクション) を使ってデータベースを開く試験プログラム
+@file     db_lock.c
+*/
+
 #include "fdb.h"
 
 

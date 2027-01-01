@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ファイルの内容を，指定した位置から 16進表示するツール
+@file     fdump.c
+*/
+
 #include "common.h"
 #include "tools.h"
 

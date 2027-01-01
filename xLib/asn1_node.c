@@ -1,5 +1,5 @@
 ﻿/** 
-@brief   ASN1 NODE用ライブラリ
+@brief   ASN.1 のタグの種類の判定と，タグ番号・オブジェクト識別子の名前の表示
 @file
 @author  Fumi.Iseki (C)
 */
@@ -83,7 +83,12 @@ void  asn1_id_type(int id, int* type, int* cnst, int* tag)
 }
 
 
-/// ASN.1 の識別子 id の内容（クラス，構造化フラグ，タグ）を fp に表示する．
+/**
+ASN.1 の識別子 id の内容（クラス，構造化フラグ，タグ）を fp に表示する．
+
+@param  fp  出力先
+@param  id  ASN.1 の識別子のオクテット
+*/
 void  asn1_print_id(FILE* fp, int id)
 {
     int cnst, type, tag;
@@ -100,7 +105,13 @@ void  asn1_print_id(FILE* fp, int id)
 }
 
 
-/// 識別子 id の値 buf を fp に表示する．整数と OCTET STRING 以外は "......." と表示する．
+/**
+識別子 id の値 buf を fp に表示する．整数と OCTET STRING 以外は "......." と表示する．
+
+@param  fp   出力先
+@param  id   ASN.1 の識別子のオクテット
+@param  buf  ノードの値．整数と OCTET STRING だけ内容を表示し，その他は "......." とする
+*/
 void  asn1_print_tag_value(FILE* fp, int id, Buffer buf)
 {
     if (buf.vldsz<=0) return;

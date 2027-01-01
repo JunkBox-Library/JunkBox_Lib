@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    XML ファイルの属性でノードを検索し，内容を書き換えて表示する試験プログラム
+@file     xml_file.c
+*/
+
 #include "txml.h"
 
 

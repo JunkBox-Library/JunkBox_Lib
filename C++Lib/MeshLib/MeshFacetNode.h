@@ -1,6 +1,11 @@
 ﻿#ifndef  __JBXL_CPP_MESHFACETNODE_H_
 #define  __JBXL_CPP_MESHFACETNODE_H_
 
+/**
+@brief    メッシュの 1つの面のポリゴンデータ (頂点，法線，UV，重み，マテリアル) を保持するリスト構造のクラス MeshFacetNode の定義
+@file     MeshFacetNode.h
+*/
+
 #include  "tools++.h"
 #include  "txml.h"
 

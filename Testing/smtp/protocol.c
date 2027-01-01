@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    ファイル sip.dat のプロトコルヘッダを読み込み，先頭行を空白で分割して表示する試験プログラム
+@file     protocol.c
+*/
+
 
 
 #include "protocol.h"

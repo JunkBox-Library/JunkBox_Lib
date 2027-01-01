@@ -1,4 +1,9 @@
-﻿/*
+﻿/**
+@brief    簡易 UDP チャットのサーバ．受信した発言を登録済みの全クライアントに送る
+@file     udp_chat_server.c
+*/
+
+/*
 演習用　簡易UDP_CHATシステム サーバ v2.1.0
                         by Fumi.Iseki '25 6/20
 

@@ -1,7 +1,10 @@
 ﻿/**
-@brief    STL ファイル入出力用ライブラリ
+@brief    STL ファイル (アスキー形式，バイナリ形式) の読み込みと書き出し
 @file     STL.cpp
 @author   Fumi.Iseki (C)
+
+STL の三角形を STLData の配列に読み込む処理と，STLData の配列または BREP の Contour のリストを書き出す処理を行う．
+色などの拡張情報は扱わない．
 
 @note バイナリ STL はリトルエンディアンで読み書きする．
 */
@@ -164,6 +167,10 @@ STLData*  jbxl::readSTLFile(char* fname, long int* fno)
 STLファイルを読み込む．バイナリのファイル長が面数と一致するかどうかで形式を判別する．
 成功時に面数を fno に設定する．エラー時は NULL を返し，fno を 0 にする．@n
 アスキー形式では，全ての facet が endfacet で閉じられ，最後の solid が endsolid で閉じられていることを確認する (途中までのファイルはエラー)．
+
+@param      fname  ファイル名
+@param[out] fno    面の数の格納先．NULL は不可
+@return 面の配列．要 freeSTL()
 */
 DllExport STLData*  jbxl::readSTLFile(char* fname, long int* fno)
 {
@@ -188,6 +195,11 @@ STLファイルを書き込むラッパー関数．
 
 アスキー，バイナリを指定する．デフォルトはバイナリ(ascii==false)．
 書き込んだファセットの数を返す．
+
+@param  fname  ファイル名
+@param  solid  書き出すソリッド
+@param  ascii  true: アスキー形式，false: バイナリ形式
+@return 書き込んだ面の数．失敗した場合は -1
 */
 DllExport int  jbxl::writeSTLFile (char* fname, BREP_SOLID* solid, bool ascii)
 {
@@ -208,6 +220,11 @@ STLファイルを書き込むラッパー関数．
 
 アスキー，バイナリを指定する．デフォルトはバイナリ(ascii==false)．
 書き込んだファセットの数を返す．
+
+@param  fname       ファイル名
+@param  solid_list  書き出すソリッドのリスト
+@param  ascii       true: アスキー形式，false: バイナリ形式
+@return 書き込んだ面の数．失敗した場合は -1
 */
 DllExport int  jbxl::writeSTLFile (char* fname, BREP_SOLID_LIST solid_list, bool ascii)
 {
@@ -225,6 +242,10 @@ DllExport int  jbxl::writeSTLFile (char* fname, BREP_SOLID_LIST solid_list, bool
 STLData*  jbxl::readSTLFileA(char* fname, long int* fno)
 
 アスキー形式の STL を読み込む．各面の法線と3頂点の座標を検証する．
+
+@param      fname  ファイル名
+@param[out] fno    面の数の格納先．NULL は不可
+@return 面の配列．要 freeSTL()．失敗した場合は NULL（fno は 0 になる）
 */
 DllExport STLData*  jbxl::readSTLFileA(char* fname, long int* fno)
 {
@@ -243,6 +264,10 @@ DllExport STLData*  jbxl::readSTLFileA(char* fname, long int* fno)
 STLData*  jbxl::readSTLFileB(char* fname, long int* fno)
 
 バイナリ形式の STL を読み込む．ヘッダの面数とファイル長が一致する場合に限り確保する．
+
+@param      fname  ファイル名
+@param[out] fno    面の数の格納先．NULL は不可
+@return 面の配列．要 freeSTL()．失敗した場合は NULL（fno は 0 になる）
 */
 DllExport STLData*  jbxl::readSTLFileB(char* fname, long int* fno)
 {
@@ -305,6 +330,9 @@ int  jbxl::writeSTLFileA(char* fname, BREP_SOLID* solid)
 BREP_SOLID のデータをアスキー形式の STLファイルとして書き込む．
 ファイルは SafeOutputFile で作成し，書き込み，フラッシュ，クローズがすべて成功した場合だけ確定する（既存のファイルは
 置き換えるまで変更しない．失敗した場合は自分で作った不完全なファイルを削除する）．
+
+@param  fname  ファイル名
+@param  solid  書き出すソリッド
 @return 書き込んだ面の数．
 @retval -1 引数が NULL，ファイルを開けない，書き込み・クローズ・確定に失敗した，法線か頂点に有限でない値 (NaN，Inf) がある，又は面の数が int の範囲を超える．
 */
@@ -401,6 +429,11 @@ int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
 
 BREP_SOLID のデータをバイナリ形式の STLファイルとして書き込む．ファイルの作成と確定は writeSTLFileA() と同じ．
 成功時は面数，引数が NULL，入出力エラー，有限でない値 (NaN，Inf) 又は float の範囲を超える値，又は表現範囲を超える面数の場合は -1 を返す．
+
+@param  fname  ファイル名
+@param  solid  書き出すソリッド
+
+@return 書き込んだ面の数．失敗した場合は -1
 */
 DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
 {
@@ -433,6 +466,9 @@ DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID* solid)
 DllExport int  jbxl::writeSTLFileA(char* fname, BREP_SOLID_LIST solid_list)
 
 全ソリッドを1つのアスキー形式の STLファイルとして書き込む．ファイルの作成と確定は writeSTLFileA(char*, BREP_SOLID*) と同じ．
+
+@param  fname       ファイル名
+@param  solid_list  書き出すソリッドのリスト
 @return 書き込んだ面の数．
 @retval -1 引数が NULL，ファイルを開けない，書き込み・クローズ・確定に失敗した，法線か頂点に有限でない値 (NaN，Inf) がある，又は面の数が int の範囲を超える．
 */
@@ -472,6 +508,11 @@ int  jbxl::writeSTLFileB(char* fname, BREP_SOLID_LIST solid_list)
 
 全ソリッドを1つのバイナリ STLファイルとして書き込む．ファイルの作成と確定は writeSTLFileA() と同じ．
 成功時は面数，引数が NULL，入出力エラー，有限でない値 (NaN，Inf) 又は float の範囲を超える値，又は表現範囲を超える面数の場合は -1 を返す．
+
+@param  fname       ファイル名
+@param  solid_list  書き出すソリッドのリスト
+
+@return 書き込んだ面の数．失敗した場合は -1
 */
 DllExport int  jbxl::writeSTLFileB(char* fname, BREP_SOLID_LIST solid_list)
 {
@@ -513,6 +554,8 @@ void  jbxl::println_FacetAsciiSTL(BREP_CONTOUR* contour)
 
 contourの情報を STLのアスキー形式で表示する
 readSTLFileA()で読み込み可
+
+@param  contour  表示する面．NULL は不可
 */
 DllExport void  jbxl::println_FacetAsciiSTL(BREP_CONTOUR* contour)
 {
@@ -530,6 +573,11 @@ DllExport void  jbxl::println_FacetAsciiSTL(BREP_CONTOUR* contour)
 }
 
 
+/**
+readSTLFile() などで読み込んだ面の配列を解放する．
+
+@param  stldata  解放する配列．NULL なら何もしない
+*/
 DllExport void  jbxl::freeSTL(STLData* stldata)
 {
     if (stldata!=NULL) free(stldata);

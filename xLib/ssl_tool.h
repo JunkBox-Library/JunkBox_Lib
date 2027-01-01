@@ -21,12 +21,12 @@
 #ifdef  ENABLE_SSL
 
 /**
-@brief   SSL暗号用ライブラリヘッダ
+@brief   SSL/TLS 接続と，共有鍵による暗号化通信の関数・定数の宣言
 @file    ssl_tool.h
 @author  Fumi.Iseki (C)
 
 @par コンパイルオプション
---I/usr/local/ssl/include -L/usr/local/ssl/lib -lcrypto
+<code>-I/usr/local/ssl/include -L/usr/local/ssl/lib -lcrypto</code>
 
 @attention
 このプログラムは OpenSSL を使用しています．@n

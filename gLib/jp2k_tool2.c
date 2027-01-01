@@ -1,5 +1,7 @@
 ﻿/**
-@brief    JP2K TOOL2 with OpenJpeg-2.x
+@brief    OpenJPEG 2.x を使った JPEG 2000 画像の読み込みと，BSGraph への変換 (C 言語用)
+
+ENABLE_OPENJPEG が定義されている場合だけ有効になる．OpenJPEG 1.5 用は jp2k_tool にある．
 
 @file
 @version  1.0
@@ -18,7 +20,11 @@ this software is based on OpenJPEG. http://www.openjpeg.org/
 
 #if OPENJPEG_VER >= JP2K_VER_20
 
-/// JP2KImage を初期化する．既に持っているデータは解放しない．
+/**
+JP2KImage を初期化する．既に持っているデータは解放しない．
+
+@param[out] jp  初期化するデータ．持っている画像は解放しない．NULL なら何もしない
+*/
 void  init_jp2k(JP2KImage* jp)
 {
     if (jp==NULL) return;
@@ -34,7 +40,11 @@ void  init_jp2k(JP2KImage* jp)
 }
 
 
-/// JP2KImage の画像データを解放し，初期化する．jp 自体は解放しない．
+/**
+JP2KImage の画像データを解放し，初期化する．jp 自体は解放しない．
+
+@param[in,out] jp  解放するデータ．解放後は初期状態になる．NULL なら何もしない
+*/
 void  free_jp2k(JP2KImage* jp)
 {
     if (jp==NULL) return;
@@ -46,7 +56,12 @@ void  free_jp2k(JP2KImage* jp)
 }
 
 
-/// 読み込んだ画像（jp->image）から，JP2KImage の大きさとチャンネル数（xs, ys, ws, hs, col）を設定する．
+/**
+読み込んだ画像（jp->image）から，JP2KImage の大きさとチャンネル数（xs, ys, ws, hs, col）を設定する．
+
+画像の大きさ，成分数，色の種類を，image の内容から設定する．成分が 8bit でない場合，cmode は GRAPH_COLOR_UNKNOWN になる．
+@param[in,out] jp  対象のデータ．image が無い場合は何もしない
+*/
 void  setup_jp2k(JP2KImage* jp)
 {
     if (jp==NULL || jp->image==NULL || jp->image->comps==NULL) return;
@@ -159,6 +174,15 @@ JP2KImage  read_jp2k_file(const char* fname)
 }
 
 
+/**
+JPEG 2000 の画像データを，形式を指定して読み込む．
+
+OpenJPEG 2.1 以降ではファイル名 fname を，それより前の版では開いたファイル fp を渡す．
+
+@param  fname   ファイル名
+@param  format  ファイルの形式．JP2K_FMT_J2K，JP2K_FMT_JP2，JP2K_FMT_JPT
+@return 画像データ．要 free_jp2k()．失敗した場合は state に負数が入る
+*/
 #if OPENJPEG_VER < JP2K_VER_21
 JP2KImage  read_jp2k_data(FILE* fp, int format)
 #else

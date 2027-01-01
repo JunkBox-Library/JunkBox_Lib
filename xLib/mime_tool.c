@@ -1,5 +1,5 @@
 ﻿/**
-@brief   MIMEツール
+@brief   MIME の境界の取得，添付ファイル名の取り出し，エンコードされたヘッダ文字列 (RFC2047，RFC2231) の復号と符号化
 @file    mime_tool.c
 @author  Fumi.Iseki (C)
 @date    2005/12/25
@@ -365,6 +365,9 @@ char*  decode_mime_string(char* mime)
 
 MIME文字列をデコードする．文字列が " で括られている場合は " を削除する．
 また，文字列中の CR, LF は無視する．
+
+@param  mime  デコードする文字列．変更しない
+@return デコードした文字列．要 free()．符号化の種類が不正な場合は NULL
 */
 char*  decode_mime_string(char* mime)
 {

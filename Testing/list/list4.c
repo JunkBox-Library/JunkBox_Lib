@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    プロトコルヘッダのリストの作成と，HTTP の版の取得を確認する試験プログラム
+@file     list4.c
+*/
+
 #include "buffer.h"
 #include "tlist.h"
 #include "xtools.h"

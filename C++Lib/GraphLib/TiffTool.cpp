@@ -1,5 +1,5 @@
 ﻿/**
-@brief    TIFF TOOL (C++ 用ラッパー)
+@brief    gLib の TIFF 読み込みライブラリ (tiff_tool) を C++ ライブラリに含めるためのファイル
 @file     TiffTool.cpp
 @version  1.0
 @author   Fumi.Iseki (C)

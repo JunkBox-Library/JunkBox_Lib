@@ -1,7 +1,9 @@
 ﻿/**
-@brief   ASN.1/DER 用ライブラリ
+@brief   ASN.1 の DER 形式のデータの生成と，tDER のツリーへの解析，表示
 @file
 @author  Fumi.Iseki (C)
+
+整数の DER 表現との変換，ノードの長さの取得，ノードの読み飛ばしも行う．公開鍵 (SPKI) の処理などで使用する．
 */
 
 #include <limits.h>

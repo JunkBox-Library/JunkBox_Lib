@@ -7,7 +7,7 @@
 #include "asn1_node.h"
 
 /**
-@brief   ASN.1/DER 用ライブラリヘッダ
+@brief   ASN.1 の DER 形式の生成と解析を行う関数と，解析結果のツリー tDER の型の宣言
 @file    asn1_tool.h
 @author  Fumi.Iseki (C)
 */ 

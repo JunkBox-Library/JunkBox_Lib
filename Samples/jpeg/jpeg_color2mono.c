@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    JPEG 画像をグレースケールに変換し，SUN Raster と JPEG に保存するサンプルプログラム
+@file     jpeg_color2mono.c
+*/
+
 #include  "jpeg_tool.h"
 #include  "gio.h"
 

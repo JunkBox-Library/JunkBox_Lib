@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    クォータニオンの積の順序による回転結果の違いを確認する試験プログラム
+@file     rot4.cpp
+*/
+
 #include "common++.h"
 #include "Rotation.h"
 

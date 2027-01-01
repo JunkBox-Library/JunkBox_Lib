@@ -1,4 +1,8 @@
-﻿
+﻿/**
+@brief    受信した各バイトから 5 を引いた文字列を返す UDP サーバのサンプルプログラム (ポート 9001)
+@file     udp_s-21.c
+*/
+
 #include "network.h"
 #include <crypt.h>
 
