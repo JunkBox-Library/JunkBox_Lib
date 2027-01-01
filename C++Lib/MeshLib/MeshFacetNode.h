@@ -59,25 +59,27 @@ public:
     MeshFacetNode(void) { init();}
     virtual ~MeshFacetNode(void) { free();}
 
-    void    init(void);
-    void    free(void);
+    void    init(void);   ///< 空の状態にする．持っている領域は解放しない
+    void    free(void);   ///< データ，材質，マテリアル ID を解放する．次のノードは解放しない
 //    void    free_all(void);
-    void    free_value(void);
+    void    free_value(void);   ///< インデックス，頂点，法線，UV，重みの配列を解放する
     void    del_nodes(MeshFacetNode* next);
-    void    clear(void);
+    void    clear(void);   ///< 解放して，空の状態に戻す
 
-    void    set (int vertex,   int polygon,   int vcount=3);
+    void    set (int vertex,   int polygon,   int vcount=3);   ///< 頂点数とポリゴン数を設定する．領域は確保しない（確保は getm()）
     bool    getm(int vertex=0, int polygon=0, int vcount=0);    ///< メモリの確保
 
     //
-    void    setFacetNo(int no) { if (no>=0) facet_no = no;}
+    void    setFacetNo(int no) { if (no>=0) facet_no = no;}   ///< 面の番号を設定する．負の値は無視する
     void    setMaterialParam(MaterialParam param);
-    void    delMaterialParam(void) { material_param.clear();}
+    void    delMaterialParam(void) { material_param.clear();}   ///< 材質を解放して，既定値に戻す
 
+    /// マテリアル ID を設定する．str が JBXL_MATERIAL_PREFIX で始まる場合は，そのまま使う．
+    /// それ以外は JBXL_MATERIAL_PREFIX，テクスチャの名前，str から作る．テクスチャの名前が無い場合は ID を設定しない．
     void    setMaterialID(const char* str);
-    void*   getMaterialID(void) { return _tochar(material_id.buf);}
+    void*   getMaterialID(void) { return _tochar(material_id.buf);}   ///< マテリアル ID の文字列を返す．禁 free
 
-    void    execAffineTransUVMap(UVMap<double>* uvmap=NULL, int num=-1);
+    void    execAffineTransUVMap(UVMap<double>* uvmap=NULL, int num=-1);   ///< テクスチャの変換を UV に適用する．uvmap が NULL なら自分の UV，num が -1 なら全ての UV が対象
     UVMap<double>*  generatePlanarUVMap(Vector<double> scale, UVMap<double>* uvmap=NULL);
 
 public:

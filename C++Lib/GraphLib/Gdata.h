@@ -49,7 +49,7 @@ inline  uByte& CmnHeadBytePoint(CmnHead hd, int i=0, int j=0, int k=0)
 ////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
-@file  Gio.h
+@file
 
 グラフィックデータの構造 (C++)
 ---
@@ -88,7 +88,7 @@ inline bool  isValidMSGraphSize(long long xs, long long ys, long long zs, size_t
 
 
 /**
-template <typename T=uWord> class MSGraph
+`template <typename T=uWord> class MSGraph`
 
 シンプルグラフィックデータ．@n
 メモリ中での画像データのデフォルト．
@@ -140,8 +140,8 @@ public:
     void   set_vPoint(double x, double y=0., double z=0., T cc=(T)0, int mode=OFF);
     void   put_vPoint(double x, double y=0., double z=0., T cc=(T)0, int mode=OFF);
 
-    void   set(RBound<int> rb, T v=(T)0, T b=(T)0, double rz=1.0);
-    void   set(int x, int y=1, int z=1, T v=(T)0, T b=(T)0, double rz=1.0);
+    void   set(RBound<int> rb, T v=(T)0, T b=(T)0, double rz=1.0);   ///< 境界 rb の大きさの画像領域を確保する．今の領域は解放しない
+    void   set(int x, int y=1, int z=1, T v=(T)0, T b=(T)0, double rz=1.0);   ///< x*y*z の画像領域を確保し，画素値 v で初期化する．今の領域は解放しない．失敗すると gp は NULL
 
     void   init(void);                                      ///< グラフィックデータは解放しない
     bool   isNull(void);                                    ///< グラフィックデータを持っていないか？
@@ -155,6 +155,7 @@ public:
     void   set_array(T* ary, int sz=0);                     ///< ary の内容を gpにコピー．
     void   contrast(T low, T high);                         ///< コントラストの調整
 
+    /// s と同じ大きさと属性の，新しい画像領域を確保する．画素値は複製しない（s.zero で初期化する）．今の領域は解放しない．
     template <typename R> void  mimicry(MSGraph<R> s) {
         set(s.xs, s.ys, s.zs, (T)s.zero, (T)s.base, s.RZxy); 
         rbound = s.rbound;
@@ -165,6 +166,7 @@ public:
         norm   = s.norm;
     };
 
+    /// s の独立した複製にする．今の領域は解放しない．確保に失敗すると gp は NULL．
     template <typename R> void dup(MSGraph<R> s) {
         *this = s;
         getm();
@@ -172,11 +174,11 @@ public:
     };
 
     // for viewport
-    void   setWindow(double x1, double y1, double x2, double y2);
+    void   setWindow(double x1, double y1, double x2, double y2);   ///< ワールド座標系の範囲を，画像の大きさに対応させる（2次元）
     void   setWindow3D(double x1, double y1, double z1, double x2, double y2, double z2);
     
-    void   wMove(double x, double y, double z=0.0) {wNowX=x; wNowY=y; wNowZ=z;}
-    void   wMove_rel(double x, double y, double z=0.0) {wNowX+=x; wNowY+=y; wNowZ+=z;}
+    void   wMove(double x, double y, double z=0.0) {wNowX=x; wNowY=y; wNowZ=z;}   ///< ペンの位置を移動する（ワールド座標系）
+    void   wMove_rel(double x, double y, double z=0.0) {wNowX+=x; wNowY+=y; wNowZ+=z;}   ///< ペンの位置を相対的に移動する（ワールド座標系）
 
 
     MSGraph<T> operator= (ExMSGraph<T>& s);
@@ -184,7 +186,7 @@ public:
 
 
 /**
-template <typename T>  void  MSGraph<T>::init(void) 
+`template <typename T>  void  MSGraph<T>::init(void)` 
 
 メンバ変数を初期化する．画像データの開放は行わない
 */
@@ -211,7 +213,7 @@ template <typename T>  void  MSGraph<T>::init(void)
 
 
 /**
-template <typename T>  bool  MSGraph<T>::isNull() 
+`template <typename T>  bool  MSGraph<T>::isNull()` 
 
 グラフィックデータを持いないか？
 */
@@ -259,7 +261,7 @@ template <typename T>  void  MSGraph<T>::set(int x, int y, int z, T v, T b, doub
 
 
 /**
-template <typename T> void  MSGraph<T>::getm(int x, int y, int z, T v)
+`template <typename T> void  MSGraph<T>::getm(int x, int y, int z, T v)`
 
 typename T 型単純グラフィックデータ(MSGraph)のメモリ領域を確保する．@n
 グラフィックデータ部分は v (デフォルトは0)で初期化される．
@@ -281,7 +283,7 @@ template <typename T> void  MSGraph<T>::getm(int x, int y, int z, T v)
 
 
 /**
-template <typename T> void  MSGraph<T>::getm(T v)
+`template <typename T> void  MSGraph<T>::getm(T v)`
 
 既に指定されているサイズに従って，typename T 型単純グラフィックデータ(MSGraph)
 のメモリ領域を確保する．@n
@@ -353,7 +355,7 @@ template <typename T> void  MSGraph<T>::contrast(T low, T high)
 
 
 /**
-template <typename T>  void  MSGraph<T>::fill(T v) 
+`template <typename T>  void  MSGraph<T>::fill(T v)` 
 
 全空間を画素値 v にする
 */
@@ -366,7 +368,7 @@ template <typename T>  void  MSGraph<T>::fill(T v)
 
 
 /**
-template <typename T>  void  MSGraph<T>::clear(T v) 
+`template <typename T>  void  MSGraph<T>::clear(T v)` 
 
 全空間を画素値 v にする．v を zeroにする．
 */
@@ -379,7 +381,7 @@ template <typename T>  void  MSGraph<T>::clear(T v)
 
 
 /**
-template <typename T>  void  MSGraph<T>::clear(void) 
+`template <typename T>  void  MSGraph<T>::clear(void)` 
 
 全空間を画素値 zero にする
 */
@@ -392,7 +394,7 @@ template <typename T>  void  MSGraph<T>::clear(void)
 
 
 /**
-template <typename T>  void  MSGraph<T>::free(void) 
+`template <typename T>  void  MSGraph<T>::free(void)` 
 
 グラフィックデータを開放する
 */
@@ -405,7 +407,7 @@ template <typename T>  void  MSGraph<T>::free(void)
 
 
 /**
-template <typename T> T  MSGraph<T>::get_vPoint(double x, double y, double z, int mode);
+`template <typename T> T  MSGraph<T>::get_vPoint(double x, double y, double z, int mode);`
 
 グラフィックデータ構造体 vpの任意の 1voxelの値(濃度)を返す．@n
 座標の範囲チェックあり．Z軸の歪，境界補整あり．
@@ -455,7 +457,7 @@ template <typename T> T  MSGraph<T>::get_vPoint(double x, double y, double z, in
 
 
 /**
-template <typename T>  void  MSGraph<T>::set_vPoint(double x, double y, double z, T cc, int mode)
+`template <typename T>  void  MSGraph<T>::set_vPoint(double x, double y, double z, T cc, int mode)`
 
 グラフィックデータ構造体 gdの任意の 1voxelに値を設定する．@n
 座標の範囲チェックあり．Z軸の歪，境界補整あり．
@@ -496,7 +498,7 @@ template <typename T>  void  MSGraph<T>::set_vPoint(double x, double y, double z
 
 
 /**
-template <typename T>  void  MSGraph<T>::put_vPoint(double x, double y, double z, T cc, int mode)
+`template <typename T>  void  MSGraph<T>::put_vPoint(double x, double y, double z, T cc, int mode)`
 
 グラフィックデータ構造体 gdの任意の 1voxelに値を設定する．
 
@@ -623,6 +625,7 @@ template <typename T>  MSGraph<T> MSGraph<T>::operator= (ExMSGraph<T>& s)
 ////////////////////////////////////////////////////////////////////////////////////////////
 // 簡易表示インターフェイス
 //
+/// 画像 MSGraph を表示するためのインターフェイス．継承して displayNew() と displayNext() を実装する．
 template <typename T=uWord> class MSGraphDisp : public CVDisplay
 {
 public:
@@ -631,8 +634,8 @@ public:
     MSGraphDisp()  {}
     virtual ~MSGraphDisp() {}
 
-    virtual void  displayNew (MSGraph<T> vp) {}
-    virtual void  displayNext(MSGraph<T> vp) {}
+    virtual void  displayNew (MSGraph<T> vp) {}   ///< 新しい画像として表示する
+    virtual void  displayNext(MSGraph<T> vp) {}   ///< 次の画像として表示する
 };
 
 
@@ -654,7 +657,7 @@ public:
 //template <typename T>  CmnHead     copyMSGraph2CmnHead(MSGraph<T> mgr, unsigned int mode=MG2CH_NORMAL);
 
 /**
-template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int mode=CH2MG_NORMAL, bool cnt=false)
+`template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int mode=CH2MG_NORMAL, bool cnt=false)`
 
 CmnHead から MSGraph<T>のデータを作り出す．@n
 MSGraph<T>.gp のメモリ領域は別に作られる．グローバルカウンタが使用可能．
@@ -816,7 +819,7 @@ template <typename T>  MSGraph<T> copyCmnHead2MSGraph(CmnHead hd, unsigned int m
 
 
 /**
-template <typename T>  CmnHead  copyMSGraph2CmnHead(MSGraph<T>& vp, unsigned int mode=MG2CH_NORMAL, bool cnt=false)
+`template <typename T>  CmnHead  copyMSGraph2CmnHead(MSGraph<T>& vp, unsigned int mode=MG2CH_NORMAL, bool cnt=false)`
 
 MSGraph<T> から CmnHeadのデータを作り出す．
 
@@ -973,7 +976,7 @@ template <typename T>  CmnHead  copyMSGraph2CmnHead(MSGraph<T>& vp, unsigned int
 
 
 /**
-template <typename T>  bool  isValidScaledMSGraph2D(MSGraph<T>* vp, double scale)
+`template <typename T>  bool  isValidScaledMSGraph2D(MSGraph<T>* vp, double scale)`
 
 scaledPixelMSGraph2D() の画像と倍率の検査（画素の座標を除く）．
 vp と vp->gp が NULL でなく，xs, ys, zs が正で，大きさが isValidMSGraphSize() の範囲（画素の添字が int で表現できる）で，
@@ -989,7 +992,7 @@ template <typename T>  bool  isValidScaledMSGraph2D(MSGraph<T>* vp, double scale
 
 
 /**
-template <typename T>  T  _scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, int ii, int jj, int kk)
+`template <typename T>  T  _scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, int ii, int jj, int kk)`
 
 scaledPixelMSGraph2D() の補間の本体（引数を検査しない．内部用）．全画像の拡大や大きなループで，引数を事前に検査した
 場合だけ使う．呼出し側の前提: isValidScaledMSGraph2D(vp, scale) が真で，0<=ii<vp->xs*scale，0<=jj<vp->ys*scale，
@@ -1021,7 +1024,7 @@ template <typename T>  T  _scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, in
 
 
 /**
-template <typename T>  int  scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, int ii, int jj, int kk, T* val)
+`template <typename T>  int  scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, int ii, int jj, int kk, T* val)`
 
 2D画像 vp を scale 倍に拡大・縮小した画像（scalingMSGraph2D() の結果）の画素 (ii, jj, kk) の値を，拡大画像を作らずに
 計算する（引数を検査する公開 API）．補間は scalingMSGraph2D() と同じ（出力の画素値も同じ）．
@@ -1045,13 +1048,13 @@ template <typename T>  int  scaledPixelMSGraph2D(MSGraph<T>* vp, double scale, i
 }
 
 
-// 2D画像の拡大・縮小（双線形補間）
-//
-// 出力のサイズは，縦横それぞれ 入力のサイズ×scale の小数部を切り上げた値．
-// 入力画像が無い，scale が正の有限値でない，出力サイズが int の範囲を超える，メモリを確保できない場合は，
-// 画像データを持たない（gp==NULL）MSGraph を返し，state にエラー（JBXL_GRAPH_IVDARG_ERROR，JBXL_GRAPH_MEMORY_ERROR）を設定する．
-// 戻り値の画像データは呼び出し側で free() すること．vp は変更しない．
-//
+/// 2D画像の拡大・縮小（双線形補間）
+///
+/// 出力のサイズは，縦横それぞれ 入力のサイズ×scale の小数部を切り上げた値．
+/// 入力画像が無い，scale が正の有限値でない，出力サイズが int の範囲を超える，メモリを確保できない場合は，
+/// 画像データを持たない（gp==NULL）MSGraph を返し，state にエラー（JBXL_GRAPH_IVDARG_ERROR，JBXL_GRAPH_MEMORY_ERROR）を設定する．
+/// 戻り値の画像データは呼び出し側で free() すること．vp は変更しない．
+///
 template <typename T>  MSGraph<T>  scalingMSGraph2D(MSGraph<T> vp, double scale)
 {
     MSGraph<T> xp;
@@ -1102,6 +1105,7 @@ template <typename T>  MSGraph<T>  scalingMSGraph2D(MSGraph<T> vp, double scale)
 // Tools
 //
 
+/// 8bit の A，R，G，B を，メモリ上で A，R，G，B の順に並ぶ 32bit 整数にする．エンディアンには依存しない．
 inline  unsigned int  ARGB2Int(unsigned int a, unsigned int r, unsigned int g, unsigned int b)
 {
     if (isBigEndian) {      // A-R-G-B
@@ -1152,6 +1156,7 @@ inline  uWord  ARGB2Word(uWord a, uWord r, uWord g, uWord b)
 #define  BGRA2Word(b, g, r, a)  ARGB2Word((b), (g), (r), (a))
 
 
+/// 8bit の R，G，B を，RGB565 の 16bit 整数にする．メモリ上ではビッグエンディアンの並びになる．
 inline  uWord  RGB2Word(uWord r, uWord g, uWord b)
 {
     r = (int)(((r&0x00ff)>>3)<<11);

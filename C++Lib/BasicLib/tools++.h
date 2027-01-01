@@ -51,6 +51,7 @@ public:
 };
 
 
+/// n 個の要素の領域を確保し，0 で初期化する．既に持っている領域は解放しない．確保できない場合は空になる．
 template <typename T> void  ArrayParam<T>::init(int n)
 {
     if (n<0) n = 0;
@@ -67,6 +68,7 @@ template <typename T> void  ArrayParam<T>::init(int n)
 }
 
 
+/// 領域を解放する．要素がポインタの場合，その先は解放しない（先に free_ptr() を呼ぶ）．
 template <typename T> void  ArrayParam<T>::free(void)
 {
     if (_size>0) {
@@ -97,6 +99,7 @@ template <typename T> void  ArrayParam<T>::free_ptr(void)
 }
 
 
+/// n 番目の要素を返す．n が範囲外の場合は，警告を表示して端の要素を返す．空の場合は 0．
 template <typename T> T  ArrayParam<T>::get_value(int n)
 {
     if (n>=_size || n<0) {
@@ -112,7 +115,7 @@ template <typename T> T  ArrayParam<T>::get_value(int n)
 
 
 /**
-
+n 番目の要素に val を設定する．n が範囲外の場合は，警告を表示して false を返す．
 */
 template <typename T> bool  ArrayParam<T>::set_value(int n, T val)
 {
@@ -130,7 +133,7 @@ template <typename T> bool  ArrayParam<T>::set_value(int n, T val)
 
 
 /**
-template <typename T> bool ArrayParam<T>::dup(ArrayParam<T> a, bool del)
+`template <typename T> bool ArrayParam<T>::dup(ArrayParam<T> a, bool del)`
 
 ArrayParam<T> のコピーを作る．@n
 新しい領域へのコピーが成功してから，del が true の場合は古い領域を解放する．
@@ -197,12 +200,12 @@ private:
 protected:
 
 public:
-    unsigned char* encode(unsigned char* str, int  sz) { return encode_base64(str, sz);}
-    unsigned char* decode(unsigned char* str, int* sz) { return decode_base64(str, sz);}
-    Buffer         encode(Buffer buf) { return encode_base64_Buffer(buf);}
-    Buffer         decode(Buffer buf) { return decode_base64_Buffer(buf);}
+    unsigned char* encode(unsigned char* str, int  sz) { return encode_base64(str, sz);}   ///< sz バイトのデータを Base64 の文字列にする．要 ::free()
+    unsigned char* decode(unsigned char* str, int* sz) { return decode_base64(str, sz);}   ///< Base64 の文字列をデータに戻す．長さは sz に入る．要 ::free()
+    Buffer         encode(Buffer buf) { return encode_base64_Buffer(buf);}   ///< Buffer のデータを Base64 の文字列にする．要 free_Buffer()
+    Buffer         decode(Buffer buf) { return decode_base64_Buffer(buf);}   ///< Base64 の文字列をデータに戻す．要 free_Buffer()
 
-    Buffer         encode_Buffer_bin(unsigned char* str, int  sz, int nopad=FALSE) { return encode_base64_Buffer_bin(str, sz, nopad);}
+    Buffer         encode_Buffer_bin(unsigned char* str, int  sz, int nopad=FALSE) { return encode_base64_Buffer_bin(str, sz, nopad);}   ///< sz バイトのデータを Base64 の文字列にする．nopad が TRUE なら末尾の = を付けない．要 free_Buffer()
 };
 
 
@@ -228,7 +231,7 @@ inline  char*  GetLocalTime(char deli1='-', char deli2='T', char deli3=':', char
 //
 
 /**
-template <typename T> tList* add_tList_object(tList* lt, T obj)
+`template <typename T> tList* add_tList_object(tList* lt, T obj)`
 
 obj を new したオブジェクトに代入（T の代入演算子でコピー）し，そのポインタを持つノードを lt の後に追加する．@n
 このリストは del_tList() ではなく，必ず del_tList_object<T>() で解放すること．
@@ -249,6 +252,7 @@ template <typename T> tList* add_tList_object(tList* lt, T obj)
 }
 
 
+/// add_tList_object() で作ったリストを，各ノードのオブジェクト（T 型．free() を呼ぶ）を含めて全て削除する．
 template <typename T> void   del_tList_object(tList** lp)
 {
     tList* lt = *lp;
@@ -307,8 +311,8 @@ public:
     bool   commit(void);                                ///< close() が成功したファイルを確定する（置き換える）
     void   discard(void);                               ///< 確定していない一時ファイルを削除する（出力先のパスは削除しない）
 
-    FILE*  get_fp(void)   { return fp;}
-    const char* get_path(void) { return (path!=NULL) ? path : "";}
+    FILE*  get_fp(void)   { return fp;}   ///< 書き込み中の FILE*．開いていなければ NULL．自分で fclose() しないこと
+    const char* get_path(void) { return (path!=NULL) ? path : "";}   ///< 出力するファイルの名前．無ければ空文字列．禁 free
     bool   is_replace(void) { return replace;}         ///< open() の時に既存のファイル（又はシンボリックリンク）があったか
 
 private:
@@ -320,7 +324,7 @@ private:
     bool   closed;          ///< close() が成功した
     bool   committed;       ///< commit() が成功した
 
-    SafeOutputFile(const SafeOutputFile&);              // 複製しない
+    SafeOutputFile(const SafeOutputFile&);              ///< 複製しない
     SafeOutputFile& operator=(const SafeOutputFile&);
 };
 

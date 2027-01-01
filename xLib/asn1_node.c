@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   ASN1 NODE用ライブラリ
-@file    asn1_node.c
+@file
 @author  Fumi.Iseki (C)
 */
 
@@ -60,6 +60,16 @@ const char* _ASN1_NODE_TAG[] =
 };
 
 
+/**
+void  asn1_id_type(int id, int* type, int* cnst, int* tag)
+
+ASN.1 の識別子 id をクラス，構造化フラグ，タグ番号に分ける．不要な引数には NULL を指定できる．
+
+@param       id    識別子（1Byte）
+@param[out]  type  クラス．0: UNIVERSAL，1: APPLICATION，2: CONTEXT，3: PRIVATE
+@param[out]  cnst  構造型なら 1，単純型なら 0
+@param[out]  tag   タグ番号．下位 5bit
+*/
 void  asn1_id_type(int id, int* type, int* cnst, int* tag)
 {
     if (cnst!=NULL) {
@@ -73,6 +83,7 @@ void  asn1_id_type(int id, int* type, int* cnst, int* tag)
 }
 
 
+/// ASN.1 の識別子 id の内容（クラス，構造化フラグ，タグ）を fp に表示する．
 void  asn1_print_id(FILE* fp, int id)
 {
     int cnst, type, tag;
@@ -89,6 +100,7 @@ void  asn1_print_id(FILE* fp, int id)
 }
 
 
+/// 識別子 id の値 buf を fp に表示する．整数と OCTET STRING 以外は "......." と表示する．
 void  asn1_print_tag_value(FILE* fp, int id, Buffer buf)
 {
     if (buf.vldsz<=0) return;

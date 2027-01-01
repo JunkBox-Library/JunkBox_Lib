@@ -369,7 +369,10 @@ bool  MeshObjectData::addNode(ContourBaseData* facetdata, const char* name, Mate
 /**
 bool  MeshObjectData::addNode(const char* name, MaterialParam* param, bool useBrep)
 
-@param name     ノードの名前
+importTriData() 等で取り込んだデータから，新しいノードを作って追加する．
+
+@param name     ノードの名前（マテリアルの識別名）
+@param param    マテリアルのパラメータ．NULL なら設定しない．
 @param useBrep  BREPを使用して頂点を配置する．
 */
 bool  MeshObjectData::addNode(const char* name, MaterialParam* param, bool useBrep)

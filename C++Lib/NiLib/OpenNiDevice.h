@@ -1,6 +1,11 @@
 ﻿#ifndef  __JBXL_OPENNI_DEV_H_
 #define  __JBXL_OPENNI_DEV_H_
 
+/**
+@brief    OpenNI 1 デバイス ヘッダ
+@file     OpenNiDevice.h
+*/
+
 #ifdef  ENABLE_OPENNI2
 #ifdef  ENABLE_OPENNI
 #undef  ENABLE_OPENNI

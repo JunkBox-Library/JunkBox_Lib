@@ -42,17 +42,17 @@
 #define  LLSD_MAKER_UNDEF       '!'
 #define  LLSD_MAKER_TRUE        '1'
 #define  LLSD_MAKER_FALSE       '0'
-#define  LLSD_MAKER_INT         'i'     // 4Byte, need ntohl()
-#define  LLSD_MAKER_REAL        'r'     // 8Byte, need ntohull()
-#define  LLSD_MAKER_UUID        'u'     // 16Byte
-#define  LLSD_MAKER_BIN         'b'     // + ntohl(binary.length) + binary
-#define  LLSD_MAKER_STR         's'     // + ntohl(string.length) + string
-#define  LLSD_MAKER_URI         'l'     // + ntohl(uri.length) + uri
-#define  LLSD_MAKER_KEY         'k'     // + ntohl(key.length) + string 
-#define  LLSD_MAKER_DATE        'd'     // + ntohull(seconds_since_epoch)
-#define  LLSD_MAKER_ARRAY       '['     // '[' + ntohl(element.number) + (child0, child1, ...) + ']' 
+#define  LLSD_MAKER_INT         'i'     ///< 4Byte, need ntohl()
+#define  LLSD_MAKER_REAL        'r'     ///< 8Byte, need ntohull()
+#define  LLSD_MAKER_UUID        'u'     ///< 16Byte
+#define  LLSD_MAKER_BIN         'b'     ///< + ntohl(binary.length) + binary
+#define  LLSD_MAKER_STR         's'     ///< + ntohl(string.length) + string
+#define  LLSD_MAKER_URI         'l'     ///< + ntohl(uri.length) + uri
+#define  LLSD_MAKER_KEY         'k'     ///< + ntohl(key.length) + string 
+#define  LLSD_MAKER_DATE        'd'     ///< + ntohull(seconds_since_epoch)
+#define  LLSD_MAKER_ARRAY       '['     ///< '[' + ntohl(element.number) + (child0, child1, ...) + ']' 
 #define  LLSD_MAKER_ARRAY_END   ']'     // 
-#define  LLSD_MAKER_MAP         '{'     // '{' + htonl(element.number) + ((key0, value0), (key1, value1), ...)+ '}' 
+#define  LLSD_MAKER_MAP         '{'     ///< '{' + htonl(element.number) + ((key0, value0), (key1, value1), ...)+ '}' 
 #define  LLSD_MAKER_MAP_END     '}'     // 
 
 

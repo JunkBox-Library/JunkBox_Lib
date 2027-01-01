@@ -88,6 +88,8 @@ void BREP_SOLID::FreeData()
 
 /**
 void  BREP_SOLID::CloseData()
+
+全ての Shell のデータを確定し，Solid の境界と頂点の法線ベクトルを計算する．
 */
 void  BREP_SOLID::CloseData()
 {
@@ -861,6 +863,8 @@ DllExport BREP_WING* jbxl::CreateWingWithoutContour(BREP_VERTEX* vertex1, BREP_V
 
 /**
 void jbxl::DestroyWing(BREP_WING* wing)
+
+Wing を頂点と Contour から切り離す．反対側の Wing も使われていなければ，Edge を削除する．
 */
 DllExport void jbxl::DestroyWing(BREP_WING* wing)
 {
@@ -984,6 +988,9 @@ DllExport BREP_VERTEX*  jbxl::AddVertex2Octree(BREP_VERTEX* vert, OctreeNode* oc
 
 
 /**
+BREP_EDGE* jbxl::CreateEdge(BREP_VERTEX* v1, BREP_VERTEX* v2)
+
+頂点 v1 と v2 を結ぶ Edge を作る．v1 と v2 が同じ頂点の場合は NULL を返す．
 */
 DllExport BREP_EDGE* jbxl::CreateEdge(BREP_VERTEX* v1, BREP_VERTEX* v2)
 {

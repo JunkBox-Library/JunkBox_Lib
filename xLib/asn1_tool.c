@@ -1,6 +1,6 @@
 ﻿/**
 @brief   ASN.1/DER 用ライブラリ
-@file    asn1_tool.c
+@file
 @author  Fumi.Iseki (C)
 */
 
@@ -149,6 +149,14 @@ Buffer  int2bin_DER(long int n)
 }
 
 
+/**
+long int  bin2int_DER(Buffer buf)
+
+DER の INTEGER の値部（ビッグエンディアン，2の補数）を整数に変換する．
+
+@param  buf  値部のデータ
+@return 変換した値．データが無い場合と，long int に収まらない長さの場合は 0（値の 0 と区別できない）．
+*/
 long int  bin2int_DER(Buffer buf)
 {
     if (buf.buf==NULL || buf.vldsz<=0 || buf.vldsz>(int)sizeof(long)) return 0;
@@ -198,19 +206,8 @@ int  get_size_toDER(Buffer pt, unsigned char node)
 //
 //
 
-/**
-tDER*  DER_parse(tDER* der, Buffer* buf)
-
-DER形式のバイナリをパースして，tDER (tTree) 形式のツリー構造に格納する@n
-
-@param  der      生成したツリー構造を繋げるツリー．NULLなら新規のツリーを作る（トップのノードは JBXL_ASN1_ANCHOR）
-@param  buf      解析を行う DER形式のバイナリー
-
-@retval NULL以外 木構造 tDER のトップへのポインタ．
-@retval NULL     処理不能．
-
-@attention この関数によって取得した木構造 tDER は必ず del_DER() で消去すること．
-*/
+/// buf の中の DER の要素を順に読み，parent の子ノードにする（構造型は再帰する）．depth は入れ子の深さで，128 を超えるとエラー．
+/// 成功すれば TRUE．形式の間違い，メモリ不足は FALSE（途中までの子ノードは parent に残る）．
 static int der_parse_children(tDER* parent, const Buffer* buf, int depth)
 {
     if (depth>128 || buf->vldsz<0 || buf->buf==NULL) return FALSE;
@@ -240,6 +237,19 @@ static int der_parse_children(tDER* parent, const Buffer* buf, int depth)
 }
 
 
+/**
+tDER*  DER_parse(tDER* der, Buffer* buf)
+
+DER形式のバイナリをパースして，tDER (tTree) 形式のツリー構造に格納する@n
+
+@param  der      生成したツリー構造を繋げるツリー．NULLなら新規のツリーを作る（トップのノードは JBXL_ASN1_ANCHOR）
+@param  buf      解析を行う DER形式のバイナリー
+
+@retval NULL以外 木構造 tDER のトップへのポインタ．
+@retval NULL     処理不能．
+
+@attention この関数によって取得した木構造 tDER は必ず del_DER() で消去すること．
+*/
 tDER*  DER_parse(tDER* der, Buffer* buf)
 {
     if (buf==NULL || buf->buf==NULL || buf->vldsz<=0) return NULL;
@@ -267,6 +277,7 @@ tDER*  DER_parse(tDER* der, Buffer* buf)
 }
 
 
+/// buf の中の DER の要素を der の子ノードにする．buf が NULL なら der 自身の値を使う．失敗した場合は der->state が JBXL_ERROR になる．
 void  _DER_parse_children(tDER* der, Buffer* buf)
 {
     if (der==NULL) return;

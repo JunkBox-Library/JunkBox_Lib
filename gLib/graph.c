@@ -1,6 +1,6 @@
 ﻿/**
 @brief    2D & 3D グラフィックライブラリ
-@file     graph.c  
+@file
 @version  3.0
 @author   Fumi.Iseki (C)
 */
@@ -230,7 +230,7 @@ void  local2world(WSGraph gd, WSGraph vp, vector ox, vector oz, vector ex, doubl
 }
 
 
-// 塗りつぶし用の作業スタック (区間 l〜r, 行 y, スライス z)
+/// 塗りつぶし用の作業スタック (区間 l〜r, 行 y, スライス z)
 typedef struct {
     int  l, r, y, z;
 } PaintSpan;
@@ -261,18 +261,18 @@ static int  paint_push(PaintStack* st, int l, int r, int y, int z)
 }
 
 
-// 画素 idx が塗る対象 (mn〜mx の範囲内で，まだ印が無い) か．
+/// 画素 idx が塗る対象 (mn〜mx の範囲内で，まだ印が無い) か．
 static int  paint_target(const sWord* gp, const uByte* mark, size_t idx, int mn, int mx)
 {
     return gp[idx]>=mn && gp[idx]<=mx && !(mark[idx>>3] & (1<<(idx&7)));
 }
 
 
-// vp の (x,y,z) から始めて，mn〜mx の画素を c で塗る．zs 枚のスライスを対象とする．
-// スライス内は 4近傍 (conn8 なら 8近傍)，スライス間は z方向に隣接する画素をつなぐ．
-// 再帰を使わず，走査線単位に処理する．まず塗る区間を全て求めてから塗るので，
-// 作業領域が確保できない場合は画像を変更せずに JBXL_GRAPH_MEMORY_ERROR を返す．
-// 始点が mn〜mx の範囲外なら何もしない．呼び出し側で引数を確認すること．
+/// vp の (x,y,z) から始めて，mn〜mx の画素を c で塗る．zs 枚のスライスを対象とする．
+/// スライス内は 4近傍 (conn8 なら 8近傍)，スライス間は z方向に隣接する画素をつなぐ．
+/// 再帰を使わず，走査線単位に処理する．まず塗る区間を全て求めてから塗るので，
+/// 作業領域が確保できない場合は画像を変更せずに JBXL_GRAPH_MEMORY_ERROR を返す．
+/// 始点が mn〜mx の範囲外なら何もしない．呼び出し側で引数を確認すること．
 static int  paint_region(WSGraph vp, int x, int y, int z, int zs, int mn, int mx, int c, int conn8)
 {
     PaintStack st   = {NULL, 0, 0};     // 調べる区間の候補
@@ -366,7 +366,7 @@ int  paint_scanline(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 }
 
 
-// 従来の公開関数は走査線方式を使用する．
+/// 従来の公開関数は走査線方式を使用する．
 int  paint(WSGraph vp, int x, int y, int mn, int mx, int c, int m)
 {
     return paint_scanline(vp, x, y, mn, mx, c, m);
@@ -482,7 +482,7 @@ int  paint3d_scanline(WSGraph vp, int x, int y, int z, int mn, int mx, int c, in
 }
 
 
-// 従来の公開関数は走査線方式を使用する．
+/// 従来の公開関数は走査線方式を使用する．
 int  paint3d(WSGraph vp, int x, int y, int z, int mn, int mx, int c, int m)
 {
     return paint3d_scanline(vp, x, y, z, mn, mx, c, m);

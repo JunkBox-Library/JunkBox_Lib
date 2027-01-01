@@ -28,6 +28,7 @@ COpenNiTool::COpenNiTool(void)
 }
 
 
+/// デバイスを開く．既に開いているデバイスは解放する．失敗した場合は FALSE で，理由は m_err_mesg に入る．
 BOOL  COpenNiTool::init(BOOL use_image)
 {
     delete_Device();        // 既にあるデバイスは解放する (以前は上書きして失っていた)
@@ -88,6 +89,7 @@ void  COpenNiTool::clear_JointsRotData(void)
 }
 
 
+/// ユーザ id のデータを返す．いない場合は NULL．戻り値は関数内の静的な領域で，次の呼び出しで上書きされる．
 nite::UserData* COpenNiTool::get_Avatar(unsigned int id)
 {
     static nite::UserData avatar;
@@ -111,6 +113,7 @@ nite::UserData* COpenNiTool::get_Avatar(unsigned int id)
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 // Joint Data
 
+/// ユーザ nId の全てのジョイントの位置を読み込む．値は joint_PositionData() で取り出す．
 void  COpenNiTool::get_JointsPositionData(unsigned int nId)
 {
     nite::UserData* avatar = get_Avatar(nId);
@@ -154,6 +157,7 @@ void  COpenNiTool::get_JointsRotationData(unsigned int nId)
 }
 
 
+/// 読み込んだジョイント j の位置を返す．範囲外の j は全て 0．
 XnVector3D   COpenNiTool::joint_PositionData(int j)
 { 
     XnVector3D vect;
@@ -182,6 +186,7 @@ XnMatrix3X3  COpenNiTool::joint_RotationData(int j)
 }
 
 
+/// 読み込んだジョイント j の位置の信頼度を返す．範囲外の j は 0．
 double  COpenNiTool::joint_PositionConfidence(int j)
 { 
     double cnfd = 0.0;
@@ -242,6 +247,7 @@ BOOL  COpenNiTool::start_Detection(int profile, double smooth)
 }
 
 
+/// 骨格の検出を停止する．停止している場合とデバイスが無い場合は FALSE．
 BOOL  COpenNiTool::stop_Detection(void)
 {
     if (device==NULL) {
@@ -302,6 +308,7 @@ unsigned int  COpenNiTool::get_TrackingUser(void)
 }
 
 
+/// 追跡するユーザを探す時に，後回しにするユーザを設定する．0 なら解除する．
 void  COpenNiTool::set_DenyTrackingSearch(unsigned int user)
 {
     if ((int)user>0) tracking_deny = user;
@@ -314,6 +321,7 @@ void  COpenNiTool::set_DenyTrackingSearch(unsigned int user)
 
 ///////////////////////////////////////////////////////////////////////
 
+/// 現在のデバイスを退避し，新しいデバイスに切り替える．restoreDevice() で元に戻す．
 BOOL  COpenNiTool::backupDevice(void)
 {
     deleteBackupDev();      // 古いバックアップは解放する (以前は上書きして失っていた)
@@ -329,6 +337,7 @@ BOOL  COpenNiTool::backupDevice(void)
 }
 
 
+/// backupDevice() で退避したデバイスに戻す．現在のデバイスは解放する．退避していない場合は FALSE．
 BOOL  COpenNiTool::restoreDevice(void)
 {
     if (dev_backup==NULL) return FALSE;

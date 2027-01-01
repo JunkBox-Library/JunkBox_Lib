@@ -80,7 +80,7 @@ inline double ScaledNorm3(double x, double y, double z)
 }
 
 
-// 整数型（二乗の符号付きオーバーフローを避けるため double で計算する）
+/// 整数型（二乗の符号付きオーバーフローを避けるため double で計算する）
 template <typename T> inline double _VectorNorm3(T x, T y, T z, const std::true_type&)
 {
     double dx = (double)x;
@@ -90,7 +90,7 @@ template <typename T> inline double _VectorNorm3(T x, T y, T z, const std::true_
 }
 
 
-// 浮動小数点型
+/// 浮動小数点型
 template <typename T> inline double _VectorNorm3(T x, T y, T z, const std::false_type&)
 {
     T ss = x*x + y*y + z*z;
@@ -103,7 +103,7 @@ template <typename T> inline double _VectorNorm3(T x, T y, T z, const std::false
 
 
 /**
-template <typename T> inline double VectorNorm3(T x, T y, T z)
+`template <typename T> inline double VectorNorm3(T x, T y, T z)`
 
 3次元ベクトル (x, y, z) のユークリッドノルム．@n
 浮動小数点型では，二乗和が有限で十分に大きい（アンダーフローの影響がない）場合は従来と同じ sqrt(x*x + y*y + z*z) を T で計算する．
@@ -146,7 +146,7 @@ inline double ScaledNorm4(double x, double y, double z, double t)
 }
 
 
-// 整数型（二乗の符号付きオーバーフローを避けるため double で計算する）
+/// 整数型（二乗の符号付きオーバーフローを避けるため double で計算する）
 template <typename T> inline double _VectorNorm4(T x, T y, T z, T t, const std::true_type&)
 {
     double dx = (double)x;
@@ -157,7 +157,7 @@ template <typename T> inline double _VectorNorm4(T x, T y, T z, T t, const std::
 }
 
 
-// 浮動小数点型
+/// 浮動小数点型
 template <typename T> inline double _VectorNorm4(T x, T y, T z, T t, const std::false_type&)
 {
     T ss = x*x + y*y + z*z + t*t;
@@ -170,7 +170,7 @@ template <typename T> inline double _VectorNorm4(T x, T y, T z, T t, const std::
 
 
 /**
-template <typename T> inline double VectorNorm4(T x, T y, T z, T t)
+`template <typename T> inline double VectorNorm4(T x, T y, T z, T t)`
 
 4次元ベクトル (x, y, z, t) のユークリッドノルム．VectorNorm3() の 4要素版．@n
 浮動小数点型では，二乗和が有限で十分に大きい場合は従来と同じ sqrt(x*x + y*y + z*z + t*t) を T で計算し，
@@ -186,15 +186,15 @@ template <typename T> inline double VectorNorm4(T x, T y, T z, T t)
 // same_vector() の補助関数
 //
 
-// |a-b|．整数型は符号なし 64bit で正確に差を求めてから double にする（符号付きオーバーフロー，変換前の丸めによる桁落ちを避ける）．
-// 64bit を越える整数型は対象外．
+/// |a-b|．整数型は符号なし 64bit で正確に差を求めてから double にする（符号付きオーバーフロー，変換前の丸めによる桁落ちを避ける）．
+/// 64bit を越える整数型は対象外．
 template <typename T> inline double _VectorAbsDiff(T a, T b, const std::true_type&)
 {
     unsigned long long d = (a>=b) ? (unsigned long long)a - (unsigned long long)b : (unsigned long long)b - (unsigned long long)a;
     return (double)d;
 }
 
-// 浮動小数点型は double で差を求める（double 以下の型の値は double で表せる）．有限な値の差が double の範囲を越える場合は +Inf．
+/// 浮動小数点型は double で差を求める（double 以下の型の値は double で表せる）．有限な値の差が double の範囲を越える場合は +Inf．
 template <typename T> inline double _VectorAbsDiff(T a, T b, const std::false_type&)
 {
     return std::fabs((double)a - (double)b);
@@ -210,7 +210,7 @@ template <typename T> inline double VectorAbsDiff(T a, T b)
     return _VectorAbsDiff(a, b, std::integral_constant<bool, std::numeric_limits<T>::is_integer>());
 }
 
-// 座標が有限か（整数型は常に true）
+/// 座標が有限か（整数型は常に true）
 template <typename T> inline bool VectorFiniteValue(T a)
 {
     return std::numeric_limits<T>::is_integer || std::isfinite((double)a);
@@ -248,7 +248,7 @@ inline bool _SameVectorDiff(const double* d, int n, double tol)
 
 
 /**
-template <typename T> inline T _VectorRoundToT(double v)
+`template <typename T> inline T _VectorRoundToT(double v)`
 
 整数型の補間結果などを T に変換する．最も近い整数に丸め（0.5 は 0 から遠い方），T の範囲に飽和させる．NaN は 0．
 浮動小数点型では (T)v と同じ．
@@ -282,7 +282,7 @@ template <typename T> inline T _VectorRoundToT(double v)
 //
 
 /**
-template <typename T=double> class Vector
+`template <typename T=double> class Vector`
 
     ３次元ベクトルの定義
 
@@ -305,16 +305,16 @@ public:
     T     norm2(void) const { return (x*x + y*y + z*z);}   ///< 二乗ノルム．T で計算する（整数型ではオーバーフローに注意）．
     /// ノルムを計算して n に設定する．n はキャッシュなので，x, y, z を直接書き換えた場合は norm() で更新すること．
     double norm(void) { n = VectorNorm3(x, y, z); return n;}
-    Vector<T> normalize(void);
+    Vector<T> normalize(void);   ///< 自分を正規化し，その値を返す．正規化できない場合は 0 ベクトルになる
 
-    void   init(double C=1.0) { x = y = z = (T)0; n = 0.0; c = C; d = 0;}
+    void   init(double C=1.0) { x = y = z = (T)0; n = 0.0; c = C; d = 0;}   ///< 0 ベクトルにする．C は信頼度
     void   set(T X, T Y=0, T Z=0, double N=0.0, double C=1.0, int D=0);
 
     // 別名
-    T&     element1(void) { return x;}
-    T&     element2(void) { return y;}
-    T&     element3(void) { return z;}
-    T&     element(int i) { if(i==1) return x; else if(i==2) return y; else if(i==3) return z; else return x;} 
+    T&     element1(void) { return x;}   ///< x の参照
+    T&     element2(void) { return y;}   ///< y の参照
+    T&     element3(void) { return z;}   ///< z の参照
+    T&     element(int i) { if(i==1) return x; else if(i==2) return y; else if(i==3) return z; else return x;}   ///< i 番目（1～3）の要素の参照．範囲外は x
 
     template <typename R> Vector<T>& operator = (const Vector<R> a) { x=(T)a.x; y=(T)a.y; z=(T)a.z; n=a.n; c=a.c; d=a.d; return *this;}
 };
@@ -353,7 +353,7 @@ template <typename T> Vector<T> Vector<T>::normalize(void)
 
 
 /**
-template <typename T> void Vector<T>::set(T X, T Y, T Z, double N) 
+`template <typename T> void Vector<T>::set(T X, T Y, T Z, double N)` 
 
 3次元ベクトルに値をセット．@n
 N が正の場合は，N をノルムのキャッシュ n としてそのまま使う（検査しない）．N が 0以下の場合はノルムを計算する．
@@ -374,6 +374,7 @@ template <typename T> inline void Vector<T>::set(T X, T Y, T Z, double N, double
 
 
 // Cast 
+/// 要素の型を変換する．
 template <typename T, typename R> inline Vector<T> Cast(Vector<R> v) { return Vector<T>((T)v.x, (T)v.y, (T)v.z, v.n, v.c, v.d);}
 
 
@@ -555,7 +556,7 @@ template <typename T> inline Vector<T>* dupVector(Vector<T>* a, int n)
 }
 
 
-// angle between a and b
+/// angle between a and b
 template <typename T> inline double VectorAngle(Vector<T> a, Vector<T> b)
 {
     a.normalize();
@@ -570,6 +571,7 @@ template <typename T> inline double VectorAngle(Vector<T> a, Vector<T> b)
 }
 
 
+/// ベクトル a→b と b→c のなす角（ラジアン．0～π）を返す．まっすぐ並んでいる場合は 0．
 template <typename T> inline double VectorAngle(Vector<T> a, Vector<T> b,  Vector<T> c)
 {
     return VectorAngle(b-a, c-b);
@@ -593,12 +595,14 @@ template <typename T> inline Vector<T> NewellMethod(Vector<T> v1, Vector<T> v2, 
 }
 
 
+/// 3点の法線ベクトルを計算する．NewellMethod() と同じ．
 template <typename T> inline Vector<T> NewellMethod3(Vector<T> v1, Vector<T> v2, Vector<T> v3)
 {
     return NewellMethod(v1, v2, v3);
 }
 
 
+/// 4点の法線ベクトルを Newell の方法で計算する．正規化はしない．
 template <typename T> inline Vector<T> NewellMethod4(Vector<T> v1, Vector<T> v2, Vector<T> v3, Vector<T> v4)
 {
     Vector<T> vect;
@@ -659,7 +663,7 @@ template <typename T> inline Vector<T> BSplineInterp4(Vector<T> p0, Vector<T> p1
 //
 
 /**
-template <typename T=int> class DllExport  PCoordinate
+`template <typename T=int> class DllExport  PCoordinate`
 
 多角形の座標の値を格納するクラス
 
@@ -667,8 +671,8 @@ template <typename T=int> class DllExport  PCoordinate
 template <typename T=int> class DllExport  PCoordinate
 {
 public:
-    int  dim;               // 角数
-    Vector<T>** point;      // データ
+    int  dim;               ///< 角数
+    Vector<T>** point;      ///< データ
 
 public:
     PCoordinate(void)  { dim = 0; point = NULL;}
@@ -703,6 +707,7 @@ public:
     /// 自分が所有している point を解放してから，n個の点の領域を確保し直す．point を他と共有している場合は使わないこと．
     void  reset(int n) { free(); init(n);}
 
+    /// m 番目（0 から）の点の座標を設定する．範囲外の m は無視する．
     void  set(int m, T x, T y=0, T z=0, double n=0.0) {
         if (m>=0 && m<dim && point!=NULL) point[m]->set(x, y, z, n); 
     }       
@@ -731,7 +736,7 @@ public:
 //
 
 /**
-template <typename T=int> class RBound 
+`template <typename T=int> class RBound` 
 
 3Dデータの境界情報を保存する型． @n
 空間 (x, y, z) の演算（enlarge, multiple, fusion, commonarea, cutdown, outofBounds）は汎用の tmin, tmax を更新・参照しない．
@@ -768,7 +773,7 @@ public:
         tmax = TMax;
     }       
 
-    void init() { xmin = xmax = ymin = ymax = zmin = zmax = tmin = tmax = (T)0;}
+    void init() { xmin = xmax = ymin = ymax = zmin = zmax = tmin = tmax = (T)0;}   ///< 全ての値を 0 にする
 
     ///////////////////////////////////////////
     // 拡大
@@ -857,6 +862,7 @@ public:
     }
 
     //   
+    /// 境界を vect だけ平行移動する．
     void  cutdown(Vector<T> vect){
         xmin += vect.x;
         ymin += vect.y;
@@ -867,6 +873,7 @@ public:
     }
 
     //  
+    /// 境界を (x, y, z) だけ平行移動する．
     void  cutdown(T x, T y, T z){
         xmin += x;
         ymin += y;
@@ -891,7 +898,7 @@ public:
 
 
 /**
-template <typename T> inline bool disJunctBounds(RBound<T> b1, RBound<T> b2)
+`template <typename T> inline bool disJunctBounds(RBound<T> b1, RBound<T> b2)`
     
 境界領域b1とb2が重なっているかどうかをチェック．@n
 接触しているだけ（境界の面が一致する）の場合や，厚さ 0 の境界領域が他の境界の面上にある場合も「重なっていない」とする．@n
@@ -915,7 +922,7 @@ template <typename T> inline bool disJunctBounds(RBound<T> b1, RBound<T> b2)
 //
 
 /**
-template <typename T=double> class UVMap
+`template <typename T=double> class UVMap`
 
 ２次元ベクトルの定義@n
 パラメトリック曲面用
@@ -931,18 +938,20 @@ public:
     UVMap(T U=0, T V=0, int d=0) { set(U, V, d);}
     virtual ~UVMap(void) {}
 
-    void   init(void) { u = v = (T)0; d = 0;}
-    void   set(T U, T V=0, int D=0) { u = U, v = V; d = D;}
+    void   init(void) { u = v = (T)0; d = 0;}   ///< 0 にする
+    void   set(T U, T V=0, int D=0) { u = U, v = V; d = D;}   ///< 値を設定する．D は汎用の値
 
+    /// U と V の両方を反転する（1 から引く）．
     UVMap flip(void)  { u = (T)(1.0 - u); v = (T)(1.0 - v); return *this;}
-    UVMap flipV(void) { v = (T)(1.0 - v); return *this;}
-    UVMap flipU(void) { u = (T)(1.0 - u); return *this;}
+    UVMap flipV(void) { v = (T)(1.0 - v); return *this;}   ///< V を反転する（1 から引く）
+    UVMap flipU(void) { u = (T)(1.0 - u); return *this;}   ///< U を反転する（1 から引く）
 
     template <typename R> UVMap<T>& operator = (const UVMap<R> a) { u = (T)a.u; v = (T)a.v; d = a.d; return *this;}
 };
 
 
 // Cast 
+/// 要素の型を変換する．
 template <typename T, typename R> inline UVMap<T> Cast(UVMap<R> v) { return UVMap<T>((T)v.u, (T)v.v, v.d); }
 
 
@@ -1022,7 +1031,7 @@ template <typename T, typename R> inline UVMap<T> operator -= (UVMap<T>& a, cons
 //
 
 /**
-template <typename T=double> class Vector
+`template <typename T=double> class Vector4`
 
     ４次元ベクトルの定義
 
@@ -1048,15 +1057,15 @@ public:
     double norm(void) { n = VectorNorm4(x, y, z, t); return n;}
     Vector4<T> normalize(void);
 
-    void   init(double C=1.0) { x = y = z = t = (T)0; n = 0.0; c = C; d = 0;}
+    void   init(double C=1.0) { x = y = z = t = (T)0; n = 0.0; c = C; d = 0;}   ///< 0 ベクトルにする．C は信頼度
     void   set(T X, T Y=0, T Z=0, T U=0, double N=0.0, double C=1.0, int D=0);
 
     // 別名
-    T&     element1(void) { return x;}
-    T&     element2(void) { return y;}
-    T&     element3(void) { return z;}
-    T&     element4(void) { return t;}
-    T&     element(int i) { if(i==1) return x; else if(i==2) return y; else if(i==3) return z; else if(i==4) return t; else return x;} 
+    T&     element1(void) { return x;}   ///< x の参照
+    T&     element2(void) { return y;}   ///< y の参照
+    T&     element3(void) { return z;}   ///< z の参照
+    T&     element4(void) { return t;}   ///< t の参照
+    T&     element(int i) { if(i==1) return x; else if(i==2) return y; else if(i==3) return z; else if(i==4) return t; else return x;}   ///< i 番目（1～4）の要素の参照．範囲外は x
 
     template <typename R> Vector4<T>& operator = (const Vector4<R> a) { x=(T)a.x; y=(T)a.y; z=(T)a.z; t=(T)a.t; n=a.n; c=a.c; d=a.d; return *this;}
 };
@@ -1099,7 +1108,7 @@ template <typename T> Vector4<T> Vector4<T>::normalize(void)
 
 
 /**
-template <typename T> inline void Vector4<T>::set(T X, T Y, T Z, T U, double N, double C, int D) 
+`template <typename T> inline void Vector4<T>::set(T X, T Y, T Z, T U, double N, double C, int D)` 
 
 4次元ベクトルに値をセット．@n
 N が正の場合は，N をノルムのキャッシュ n としてそのまま使う（検査しない）．N が 0以下の場合はノルムを計算する．
@@ -1121,6 +1130,7 @@ template <typename T> inline void Vector4<T>::set(T X, T Y, T Z, T U, double N, 
 
 
 // Cast 
+/// 要素の型を変換する．
 template <typename T, typename R> inline Vector4<T> Cast(Vector4<R> v) { return Vector4<T>((T)v.x, (T)v.y, (T)v.z, (T)v.t, v.n, v.c, v.d);}
 
 
@@ -1260,7 +1270,7 @@ template <typename T> inline Vector4<T>* dupVector4(Vector4<T>* a, int n)
 }
 
 
-// angle between a and b
+/// angle between a and b
 template <typename T> inline double Vector4Angle(Vector4<T> a, Vector4<T> b)
 {
     a.normalize();
@@ -1275,6 +1285,7 @@ template <typename T> inline double Vector4Angle(Vector4<T> a, Vector4<T> b)
 }
 
 
+/// ベクトル b-a と c-b のなす角（ラジアン）を返す．
 template <typename T> inline double Vector4Angle(Vector4<T> a, Vector4<T> b,  Vector4<T> c)
 {
     return Vector4Angle(b-a, c-b);

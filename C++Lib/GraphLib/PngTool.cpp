@@ -1,6 +1,6 @@
 ﻿/**
 @brief    PNGグラフィックデータ ツール for C++ 
-@file     JpegTool.cpp
+@file
 @version  0.9
 @date     2024/07/21
 @author   Fumi.Iseki (C)
@@ -124,7 +124,7 @@ readData(fp, NULL) と同じ（libpng の既定の制限だけを使う）．
 
 @param  fp  読み込むファイルの記述子
 
-@return なし．終了時に @b state に情報が入る．
+終了時に @b state に情報が入る．
 
 state: JBXL_NORMAL                正常終了 @n
 state: JBXL_ERROR                 初期化エラー @n
@@ -150,7 +150,7 @@ PNGファイルを資源の制限 lim 付きで読み込んで，PNGImage Class 
 @param  fp   読み込むファイルの記述子
 @param  lim  制限値（幅・高さ，画像データの大きさ，libpng の確保の合計，補助チャンク）．NULL の場合は libpng の既定の制限だけ．
 
-@return なし．終了時に @b state に情報が入る．
+終了時に @b state に情報が入る．
 
 state: JBXL_NORMAL                正常終了 @n
 state: JBXL_ERROR                 libpng の初期化エラー（lim が NULL の場合） @n

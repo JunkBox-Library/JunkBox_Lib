@@ -1613,7 +1613,7 @@ CIDER形式にも対応．ただし，ネットマスク部の妥当性はチェ
 
 @param  addr 変換する文字型のIPアドレス
 @param  mode @b 0:     IPアドレス以外のもの（英字）は NULL を返す．
-@param  mode @b 0以外: FQDNはIPアドレスに変換して返す（時間がかかる）
+@n           @b 0以外: FQDNはIPアドレスに変換して返す（時間がかかる）
 
 @return [IPアドレス],[ネットマスク] の長さ8byteのバイナリ．要 free
 */
@@ -1749,7 +1749,7 @@ unsigned char*  to_address_num4(char* addr, int mode)
 
 @param  addr  変換する文字型のIPアドレス
 @param  mode  @b 0:     IPアドレス以外のもの（英字）は NULL を返す．
-@param  mode  @b 0以外: FQDNはIPアドレスに変換して返す（時間がかかる）
+@n            @b 0以外: FQDNはIPアドレスに変換して返す（時間がかかる）
 
 @return [IPアドレス] の長さ4byteのバイナリ．要 free
 */

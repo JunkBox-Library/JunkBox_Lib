@@ -302,6 +302,13 @@ void  del_sip_record_route_all(tList* lp)
 /////////////////////////////////////////////////////////////////////////
 // Cotact
 
+/// SIP URI のアドレス部の終わりの文字か．
+static int  _is_sip_addr_end(char c)
+{
+    return (c=='\0' || c=='>' || c==' ' || c==';' || c==',');
+}
+
+
 /**
 void  replace_sip_contact(tList* lp, char* host, unsigned short port)
 
@@ -311,12 +318,6 @@ host:port (port==0の場合は host) に書き換える．アドレス部は '>'
 書き換えは URIの位置ごとに行うので，同じ文字列がヘッダの他の場所にあっても書き換えない．
 メモリ確保に失敗した場合は，ヘッダを変更しない．
 */
-static int  _is_sip_addr_end(char c)
-{
-    return (c=='\0' || c=='>' || c==' ' || c==';' || c==',');
-}
-
-
 void  replace_sip_contact(tList* lp, char* host, unsigned short port)
 {
     char  hostport[LBUF];

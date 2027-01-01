@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   Tiny Tree Graph 構造ライブラリ
-@file    ttree.c
+@file
 @version 
 @author  Fumi.Iseki (C)
 @date    2008/02/01
@@ -516,9 +516,9 @@ void  replace_all_tTree_node(tTree* pp, char* key, char* src, char* dst, int len
 @param  src  置換対象のノード値
 @param  dst  置換後のノード値
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 
 @return 置き換えたノードの数
 */
@@ -574,6 +574,7 @@ void    del_delete_node_tTree(tTree** pp)
 }
 
 
+/// del_delete_node_tTree() の補助関数．姉妹ノードと子ノードを再帰的に調べて削除する．
 void    _del_delete_node_tTree(tTree** pp)
 {
     if (pp==NULL || *pp==NULL) return;
@@ -619,6 +620,7 @@ void    del_non_keep_node_tTree(tTree** pp)
 }
 
 
+/// del_non_keep_node_tTree() の補助関数．姉妹ノードと子ノードを再帰的に調べて削除する．
 void    _del_non_keep_node_tTree(tTree** pp)
 {
     if (pp==NULL || *pp==NULL) return;
@@ -645,8 +647,7 @@ tTree*  del_tTree(tTree** pp)
 指定したノード以下のツリーを削除する．
 姉妹ノードは削除しない．
 
-@param[in]  *pp  削除するツリーの先頭ノード
-@param[out] *pp  NULL
+@param[in,out] pp  削除するツリーの先頭ノード．ポインタのアドレスを渡す．戻るときに *pp は NULL になる．
 @return 削除したツリーの親ノードへのポインタ．
 */
 tTree*  del_tTree(tTree** pp) 
@@ -883,7 +884,7 @@ tTree*  div_tTree(tTree* tt)
 }
 
 
-/*
+/**
 ツリー tp（とその姉妹．tp->ctrl が TREE_NOSIS_NODE の場合は tp のみ）とその子孫を複製し，
 parent の子として追加する．parent は作業用の一時ツリーのノード．
 失敗した場合は FALSE を返す．途中まで複製した部分は parent に繋がったままなので，呼び出し側で一時ツリーごと解放する．
@@ -1247,9 +1248,9 @@ tTree*  strncmp_tTree(tTree* pp, const char* key, int len, int no)
 @param  pp   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）．
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1283,9 +1284,9 @@ tTree*  strncasecmp_tTree(tTree* pp, const char* key, int len, int no)
 @param  pp   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）．大文字，小文字を区別しない．
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1611,7 +1612,7 @@ int replace_tTree_node(tTree* pp, tTree* pt)
 }
 
 
-/*
+/**
 _copy_tTree_byctrl() 用の作業データ．コピー先ノードと，置き換える前に確保したコピー．
 */
 typedef struct {
@@ -1660,7 +1661,7 @@ static void  _free_tTree_ctrl_copy(_tTree_ctrl_copy* cp)
 }
 
 
-// コピーするデータをすべて確保する．コピー先はまだ変更しない．
+/// コピーするデータをすべて確保する．コピー先はまだ変更しない．
 static int  _prepare_tTree_ctrl_copy(tTree* pt, _tTree_ctrl_copy* cps, int* idx)
 {
     while (pt!=NULL) {

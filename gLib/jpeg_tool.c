@@ -1,6 +1,6 @@
 ﻿/**
 @brief    JPEG TOOL
-@file     jpeg_tool.c
+@file
 @version  0.9
 @date     2009/03/08
 @author   Fumi.Iseki (C)
@@ -451,12 +451,14 @@ void  free_JPEGImage(JPEGImage* jp)
 #if JPEG_LIB_VERSION < 80
 
 
+/// jpeg_mem_dest() 用のコールバック．何もしない．
 METHODDEF(void)  mem_init_destination(j_compress_ptr cinfo)
 {
     UNUSED(cinfo);
 }
 
 
+/// jpeg_mem_dest() 用のコールバック．出力バッファが一杯になった時に，大きさを 2倍にする．メモリ不足なら FALSE．
 METHODDEF(boolean)  mem_empty_output_buffer(j_compress_ptr cinfo)
 {
     size_t nextsize;
@@ -482,6 +484,7 @@ METHODDEF(boolean)  mem_empty_output_buffer(j_compress_ptr cinfo)
 }
 
 
+/// jpeg_mem_dest() 用のコールバック．出力の終わりに，バッファのアドレスと長さを呼出し側の変数に設定する．
 METHODDEF(void)  mem_term_destination(j_compress_ptr cinfo)
 {
     my_mem_dest_ptr dest = (my_mem_dest_ptr)cinfo->dest;
@@ -491,6 +494,15 @@ METHODDEF(void)  mem_term_destination(j_compress_ptr cinfo)
 }
 
 
+/**
+GLOBAL(void)  jpeg_mem_dest(j_compress_ptr cinfo, unsigned char** buf, unsigned long* len)
+
+JPEG の圧縮データの出力先をメモリにする．libjpeg の版が 8 より前（JPEG_LIB_VERSION < 80）の場合だけ定義される代用の関数．
+
+- cinfo: 圧縮用のオブジェクト
+- buf: 出力バッファ．予め確保しておく．不足した場合は別の領域に変わるので，圧縮後に *buf を調べること
+- len: *buf の大きさ．圧縮後は圧縮データの長さになる
+*/
 GLOBAL(void)  jpeg_mem_dest(j_compress_ptr cinfo, unsigned char** buf, unsigned long* len)
 {
     //memory_dest_ptr dest;

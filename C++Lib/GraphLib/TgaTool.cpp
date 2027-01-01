@@ -173,7 +173,7 @@ TGAImage  jbxl::readTGAFile(const char* fname)
 }
 
 
-// エラーの場合は画像データを解放して，state にエラーコードを入れる．
+/// エラーの場合は画像データを解放して，state にエラーコードを入れる．
 static TGAImage  _tga_read_error(TGAImage tga, int err)
 {
     tga.free();

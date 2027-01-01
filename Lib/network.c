@@ -1,7 +1,7 @@
 ﻿//
 /** 
 @brief   ネットワーク用ライブラリ for IPv4/IPv6
-@file    network.c
+@file
 @author  Fumi.Iseki (C)
 */
 
@@ -36,6 +36,15 @@ WSADATA WsaData;
 #endif
 
 
+/**
+int  init_network(void)
+
+ネットワークの使用を開始する．Windows では WSAStartup() を呼び出す．Windows 以外では何もしない．
+Windows では，他のネットワーク関数を使う前に呼び出し，終了時に cleanup_network() を呼び出すこと．
+
+@retval 0     成功
+@retval 0以外 失敗．WSAStartup() のエラー番号
+*/
 int  init_network(void)
 {
     int ret = 0;
@@ -50,6 +59,7 @@ int  init_network(void)
 }
 
 
+/// ネットワークの使用を終了する．Windows では WSACleanup() を呼び出す．Windows 以外では何もしない．
 void  cleanup_network(void)
 {
 #ifdef WIN32
@@ -82,7 +92,7 @@ static int  _socket_to_int(SOCKET sock)
 #endif
 
 
-/*
+/**
 static int  _open_socket(int family, int type, int protocol)
 
 socket() を呼び出す．失敗した場合は -1 を返す．0 は有効なソケット記述子である．
@@ -97,7 +107,7 @@ static int  _open_socket(int family, int type, int protocol)
 }
 
 
-/*
+/**
 static int  _set_nonblock(int sock)
 
 ソケットをノンブロックに設定する．set_nonblock_socket() と違い，失敗が分かる．失敗してもソケットは閉じない．
@@ -969,7 +979,7 @@ int   set_block_socket(int sock)
 // Valid Sockets
 //
 
-// 0 〜 range-1 の乱数．OS の乱数源を使い，使えない場合だけ rand() を使う．
+/// 0 〜 range-1 の乱数．OS の乱数源を使い，使えない場合だけ rand() を使う．
 static int  _random_offset(int range)
 {
     unsigned int r;
@@ -979,6 +989,20 @@ static int  _random_offset(int range)
 }
 
 
+/**
+int  get_valid_udp_socket(int min, int max, unsigned short* port)
+
+min ～ max の中から使えるポート番号を探して，UDP のサーバソケットを作る．
+乱数で決めた番号から順に，範囲内の番号を一回りするまで試す．
+
+@param       min   ポート番号の下限．0以上
+@param       max   ポート番号の上限．min 以上 65535 以下
+@param[out]  port  使用したポート番号．ソケットを作れなかった場合は 0
+
+@retval 0以上            ソケット記述子．0 も有効な記述子なので，失敗の判定は負数で行うこと．
+@retval JBXL_ARGS_ERROR  引数が不正（*port は変更しない）
+@retval その他の負数     使えるポートが無い．最後に試した udp_server_socket() の戻り値
+*/
 int  get_valid_udp_socket(int min, int max, unsigned short* port)
 {
     int  i, sock, range;
@@ -1002,6 +1026,17 @@ int  get_valid_udp_socket(int min, int max, unsigned short* port)
 }
 
 
+/**
+int  get_valid_tcp_server_socket(int min, int max, unsigned short* port)
+
+min ～ max の中から使えるポート番号を探して，TCP のサーバソケットを作る．
+探し方，引数，戻り値は get_valid_udp_socket() と同じ（最後に試した tcp_server_socket() の戻り値を返す）．
+
+@param       min   ポート番号の下限．0以上
+@param       max   ポート番号の上限．min 以上 65535 以下
+@param[out]  port  使用したポート番号．ソケットを作れなかった場合は 0
+@return ソケット記述子．失敗した場合は負数．
+*/
 int  get_valid_tcp_server_socket(int min, int max, unsigned short* port)
 {
     int  i, sock, range;
@@ -1025,6 +1060,20 @@ int  get_valid_tcp_server_socket(int min, int max, unsigned short* port)
 }
 
 
+/**
+int  get_valid_tcp_client_socket(int min, int max, char* hname, unsigned short sport, unsigned short* cport)
+
+min ～ max の中から使える自分側のポート番号を探して，サーバ hname:sport へ TCP で接続する．
+接続に失敗した場合も次のポート番号で試すので，サーバに接続できない場合は範囲内の番号の数だけ接続を繰り返す．
+
+@param       min    自分側のポート番号の下限．0以上
+@param       max    自分側のポート番号の上限．min 以上 65535 以下
+@param       hname  接続するサーバのホスト名または IPアドレス
+@param       sport  接続するサーバのポート番号
+@param[out]  cport  使用した自分側のポート番号．接続できなかった場合は 0
+
+@return 接続したソケット記述子．失敗した場合は負数（JBXL_ARGS_ERROR または tcp_client_bind_socket() の戻り値）．
+*/
 int  get_valid_tcp_client_socket(int min, int max, char* hname, unsigned short sport, unsigned short* cport)
 {
     int  i, sock, range;
@@ -1348,7 +1397,7 @@ int  tcp_recv_mstream(int sock, char* mesg, int sz, mstream* sb, int tm)
 #endif
 
 
-/*
+/**
 static long long  _monotonic_msec(void)
 
 単調時計の現在値（ミリ秒）．時刻の変更（NTP や手動設定）の影響を受けない．取得できない場合は -1 を返す．
@@ -1366,7 +1415,7 @@ static long long  _monotonic_msec(void)
 }
 
 
-/*
+/**
 static int  _poll_sockets(struct pollfd* fds, int nfds, int tm)
 
 poll() (Windows では WSAPoll()) で最大 tm秒待つ．select() と違い，ソケット番号が FD_SETSIZE 以上でも安全．
@@ -1900,7 +1949,7 @@ char* get_myipaddr(int family)
 #include <ifaddrs.h>
 
 
-/*
+/**
 static int  _is_usable_ifaddr(struct ifaddrs* ifap, int family)
 
 自分の IPアドレスとして使えるかどうかを調べる．条件は Windows の get_myipaddr() に合わせる．
@@ -2446,9 +2495,9 @@ CIDER形式（プレフィックス長．IPv4: 0-32，IPv6: 0-128）にも対応
 
 @param  addr   変換する文字型のIPアドレス または FQDN．変更しない．
 @param  mode   @b 0:     数値のIPアドレス以外は NULL を返す．名前解決はしない．
-@param  mode   @b 0以外: FQDNはIPアドレスに変換して返す（時間がかかる）
+@n             @b 0以外: FQDNはIPアドレスに変換して返す（時間がかかる）
 @param  mask   @b 0:     サブネットマスクの処理をしない．
-@param  mask   @b 0以外: サブネットマスクの処理を行う．
+@n             @b 0以外: サブネットマスクの処理を行う．
 @param  family アドレスファミリー (AF_INET/AF_INET6)
 
 @return [IPv4/IPv6 アドレス],[ネットマスク] の長さ8/32Byteのバイナリ．要 free．mask が 0 の場合もネットマスク部（全て 0）を含む．
@@ -2534,7 +2583,7 @@ to_address_num()と対で使うのが安全．
 
 @param  addr   変換するバイバリ型のIPアドレス
 @param  mask   @b 0:     サブネットマスクの処理をしない．
-@param  mask   @b 0以外: サブネットマスクの処理を行う．
+@n             @b 0以外: サブネットマスクの処理を行う．
 @param  family アドレスファミリー (AF_INET/AF_INET6)
 
 @return [IPv4/IPv6 アドレス]/[ネットマスク] 形式の文字列．要 free
@@ -2665,6 +2714,15 @@ int  udp_recv_wait_sockaddr_in(int sock, char* rmsg, int size, struct sockaddr_i
 }
 
 
+/**
+struct sockaddr_in  get_sockaddr_in(char* hostname, unsigned short cport)
+
+ホスト名とポート番号から IPv4 の sockaddr_in 構造体を作る．gethostbyname() を使うのでスレッドセーフではない．
+
+@param  hostname  ホスト名または IPv4 アドレスの文字列
+@param  cport     ポート番号（ホストのバイト順）
+@return sockaddr_in 構造体．名前を解決できない場合は，全て 0（sin_family も 0）の構造体．
+*/
 struct sockaddr_in  get_sockaddr_in(char* hostname, unsigned short cport)
 {
     struct sockaddr_in  ss_addr;
@@ -2683,6 +2741,15 @@ struct sockaddr_in  get_sockaddr_in(char* hostname, unsigned short cport)
 }
 
 
+/**
+struct sockaddr_in  get_sockaddr_in_bynum(char* ipnum, unsigned short cport)
+
+数値の IPv4 アドレスとポート番号から sockaddr_in 構造体を作る．
+
+@param  ipnum  IPv4 アドレス．ネットワークバイト順の 4Byte（文字列ではない）．NULL は不可
+@param  cport  ポート番号（ホストのバイト順）
+@return sockaddr_in 構造体
+*/
 struct sockaddr_in  get_sockaddr_in_bynum(char* ipnum, unsigned short cport)
 {
     struct sockaddr_in  ss_addr;
@@ -2696,6 +2763,14 @@ struct sockaddr_in  get_sockaddr_in_bynum(char* ipnum, unsigned short cport)
 }
 
 
+/**
+struct sockaddr_in  get_local_sockaddr_in(unsigned short cport)
+
+自分自身（127.0.0.1）の sockaddr_in 構造体を作る．IPv4 専用．
+
+@param  cport  ポート番号（ホストのバイト順）
+@return sockaddr_in 構造体．失敗した場合は全て 0 の構造体．
+*/
 struct sockaddr_in  get_local_sockaddr_in(unsigned short cport)
 {
     struct sockaddr_in  ss_addr;

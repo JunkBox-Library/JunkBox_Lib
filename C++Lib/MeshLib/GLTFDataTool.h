@@ -2,6 +2,9 @@
 #define  __JBXL_CPP_GLTF_TOOL_H_
 
 /**
+@brief    glTF/glb ファイル用ツール ヘッダ
+@file     GLTFDataTool.h
+
   glTF/glb ファイル用ツール
 
   JBXL glTF/glb Tool Library (C) 2027 v1.4.0 by Fumi.Iseki and Austin Tate
@@ -127,16 +130,16 @@ typedef struct _glb_file_header {
      
 
 typedef struct _glb_data_chunk {
-    uDWord    length;   // データサイズ + PAD
+    uDWord    length;   ///< データサイズ + PAD
     uDWord    type;
-    uDWord    pad;      // 4Byte 境界のパッド
+    uDWord    pad;      ///< 4Byte 境界のパッド
     uByte*    data;
 }  glbDataChunk;
 
 
 typedef struct _glb_texture_info {
-    uDWord    length;   // 画像データのサイズ
-    uDWord    pad;      // 4Byte 境界のパッド
+    uDWord    length;   ///< 画像データのサイズ
+    uDWord    pad;      ///< 4Byte 境界のパッド
     Buffer*   fname;
     tJson*    json;
     struct _glb_texture_info* next; 
@@ -156,30 +159,30 @@ public:
     virtual ~GLTFShellNode(void) { this->free();}
 
 public:
-    unsigned int    shell_indexes;  // この SHELL での vi の総数
-    unsigned int    shell_vertexes; // この SHELL での vv の総数 (vn, vu に対しても同じ数)
+    unsigned int    shell_indexes;  ///< この SHELL での vi の総数
+    unsigned int    shell_vertexes; ///< この SHELL での vv の総数 (vn, vu に対しても同じ数)
 
     bool            collider;
 
-    unsigned int    num_facets;     // この SHELL での FACET の総数   
-    unsigned int*   facet_index;    // 各 FACET での vi の数を格納した配列
-    unsigned int*   facet_vertex;   // 各 FACET での vv (vn, vu) の数を格納した配列
+    unsigned int    num_facets;     ///< この SHELL での FACET の総数   
+    unsigned int*   facet_index;    ///< 各 FACET での vi の数を格納した配列
+    unsigned int*   facet_vertex;   ///< 各 FACET での vv (vn, vu) の数を格納した配列
 
-    unsigned int*   vi;             // インデックス (shell_indexes  個)
-    Vector<float>*  vv;             // 頂点座標     (shell_vertexes 個)
-    Vector<float>*  vn;             // 法線ベクトル (shell_vertexes 個)
-    UVMap<float>*   vu;             // UVマップ     (shell_vertexes 個)
-    Vector4<short unsigned>* vj;    // 重み付けされたジョイント (shell_vertexes 個)
-    Vector4<float>*          vw;    // ジョイントの重み (shell_vertexes 個)
-    unsigned int    num_joints;     // この SHELL のジョイントの数 (vm の行列の数)．ジョイントを持たない場合は 0
-    float*          vm;             // Inverse Bind Matrix (num_joints x 16 個)
+    unsigned int*   vi;             ///< インデックス (shell_indexes  個)
+    Vector<float>*  vv;             ///< 頂点座標     (shell_vertexes 個)
+    Vector<float>*  vn;             ///< 法線ベクトル (shell_vertexes 個)
+    UVMap<float>*   vu;             ///< UVマップ     (shell_vertexes 個)
+    Vector4<short unsigned>* vj;    ///< 重み付けされたジョイント (shell_vertexes 個)
+    Vector4<float>*          vw;    ///< ジョイントの重み (shell_vertexes 個)
+    unsigned int    num_joints;     ///< この SHELL のジョイントの数 (vm の行列の数)．ジョイントを持たない場合は 0
+    float*          vm;             ///< Inverse Bind Matrix (num_joints x 16 個)
 
-    GLTFShellNode* next;            // 次の SHELL ノードへのポインタ
+    GLTFShellNode* next;            ///< 次の SHELL ノードへのポインタ
 
 public:
     void   init(void);
     void   free(void);
-    void   delete_next(void);       // 次の SHELLノードを再帰的に呼び出して削除する
+    void   delete_next(void);       ///< 次の SHELLノードを再帰的に呼び出して削除する
 };
 
 
@@ -257,11 +260,11 @@ public:
     bool    phantom_out;
     bool    no_offset;
 
-    int     bin_mode;           // JBXL_GLTF_BIN_AOS or JBXL_GLTF_BIN_SOA
-    bool    bin_seq;            // binデータを逐次的に作成．false の場合，createShellGeoData() で一度に binデータを生成．
+    int     bin_mode;           ///< JBXL_GLTF_BIN_AOS or JBXL_GLTF_BIN_SOA
+    bool    bin_seq;            ///< binデータを逐次的に作成．false の場合，createShellGeoData() で一度に binデータを生成．
 
-    bool    glb_out;            // glb ファイルを出力．
-    bool    tree_alpha_mask;    // 木（Kind 'T'）のマテリアルを BLEND に固定せず，アルファモードが MASKING なら MASK で出力する．既定は false
+    bool    glb_out;            ///< glb ファイルを出力．
+    bool    tree_alpha_mask;    ///< 木（Kind 'T'）のマテリアルを BLEND に固定せず，アルファモードが MASKING なら MASK で出力する．既定は false
 
     bool    forUnity;
     bool    forUE;
@@ -284,15 +287,15 @@ public:
     //unsigned int matrix_offset;
 
     // counter
-    unsigned int  shell_no;                 // shell の通し番号（addShellが呼ばれた回数）
-    unsigned int  node_no;                  // nodes の要素（node）の通し番号
-    unsigned int  mesh_no;                  // meshes の要素（mesh）の通し番号
-    unsigned int  mesh_prim_no;             // meshe の primitive 要素の通し番号
-    unsigned int  skin_no;                  // skins の要素（skin）の通し番号
-    unsigned int  view_no;                  // bufferViews の要素（bufferView）の通し番号
-    unsigned int  accessor_no;              // accessors の要素（accessor）の通し番号
-    unsigned int  material_no;              // materials の要素（material）の通し番号
-    unsigned int  image_no;                 // images の要素（image）の通し番号． material.index -> texture.source -> image
+    unsigned int  shell_no;                 ///< shell の通し番号（addShellが呼ばれた回数）
+    unsigned int  node_no;                  ///< nodes の要素（node）の通し番号
+    unsigned int  mesh_no;                  ///< meshes の要素（mesh）の通し番号
+    unsigned int  mesh_prim_no;             ///< meshe の primitive 要素の通し番号
+    unsigned int  skin_no;                  ///< skins の要素（skin）の通し番号
+    unsigned int  view_no;                  ///< bufferViews の要素（bufferView）の通し番号
+    unsigned int  accessor_no;              ///< accessors の要素（accessor）の通し番号
+    unsigned int  material_no;              ///< materials の要素（material）の通し番号
+    unsigned int  image_no;                 ///< images の要素（image）の通し番号． material.index -> texture.source -> image
 
     unsigned int  num_joints;
     unsigned int  node_offset;
@@ -325,13 +328,13 @@ public:
     GLTFSkinJoints              shell_skin;     ///< addShell() 中の SHELL のスケルトンとの対応．addSkins() で skin_joints に追加される
 
 public:
-    void    init(void); 
-    void    free(void); 
+    void    init(void);   ///< 初期値を設定する．持っている領域は解放しない
+    void    free(void);   ///< 持っているデータを全て解放する
     void    initGLTF(void);
 
-    void    setUnity(bool b) { this->forUnity = b;}
-    void    setUE(bool b)    { this->forUE    = b;}
-    void    setEngine(int);
+    void    setUnity(bool b) { this->forUnity = b;}   ///< Unity 用の出力にするかのフラグだけを変える．通常は setEngine() を使う
+    void    setUE(bool b)    { this->forUE    = b;}   ///< Unreal Engine 用の出力にするかのフラグだけを変える．通常は setEngine() を使う
+    void    setEngine(int);   ///< 出力先の 3Dエンジンを設定する．JBXL_3D_ENGINE_UNITY，JBXL_3D_ENGINE_UE など
 
     void    addShell(MeshObjectData* meshdata, bool collider, SkinJointData* skin_joint=NULL, tList* joints_info=NULL);
     bool    hasDataError(void) { return data_error;}     ///< 出力を中止するエラーが発生したか
@@ -352,7 +355,7 @@ public:
     void    addMaterials(MeshFacetNode* facet);
     void    addMaterialParameters(tJson* pbr, MeshFacetNode* facet, int tex_no=-1);
 
-    void    closeSolid(void);
+    void    closeSolid(void);   ///< 全ての SHELL を加えた後，ファイルに出力する前に呼ぶ．スケルトンのノードなどを仕上げる
 
     // Affine Transfer
     AffineTrans<double> getAffineBaseTrans4Engine(void);
@@ -395,7 +398,7 @@ public:
 private:
     // スケルトンの統合 (registerSkinJoints() の内部処理)．登録の途中の状態 (shell_skin 等) に依存するので外部からは呼ばない
     bool    mergeSkeletons(int a, int b);
-    // SHELL の頂点，法線，UV が float で出力できる (有限で FLT_MAX 以下) か
+    /// SHELL の頂点，法線，UV が float で出力できる (有限で FLT_MAX 以下) か
     bool    checkShellFloat(MeshFacetNode* facet);
 };
 

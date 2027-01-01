@@ -1,6 +1,6 @@
 ﻿/**
 @brief    SHAPE FILE TOOL
-@file     shape_file.c
+@file
 @author   Fumi.Iseki (C)
 */
 
@@ -25,6 +25,15 @@ static int shape_read_int(FILE* fp, int* value, int big_endian)
 }
 
 
+/**
+ShapeIndex* read_shape_index_file(FILE* fp)
+
+Shape のインデックスファイル（.shx）を読み込む．
+
+@param  fp  インデックスファイル．この関数では閉じない
+@return インデックスの配列．要素の数は，各要素の maxnum に入る．要 free()
+@retval NULL  形式の間違い，読み込みエラー，メモリ不足
+*/
 ShapeIndex* read_shape_index_file(FILE* fp)
 {
     int magic, type;
@@ -51,6 +60,20 @@ ShapeIndex* read_shape_index_file(FILE* fp)
 }
 
 
+/**
+BSGraph*  read_shape_main_file(ShapeIndex* idx, BSGraph* mp, vector og, vector dd, FILE* fp)
+
+Shape のメインファイル（.shp）を読み込んで，画像に描画する．対応している形式は SHAPE_TYPE_POLYGON だけ．
+描画の結果は戻り値の state を調べること．
+
+@param  idx  read_shape_index_file() で得たインデックス
+@param  mp   描画する画像．NULL なら新しく作る．mp->gp が NULL なら，ファイルの範囲と dd から大きさを決めて画像の領域を確保する
+@param  og   画像の原点に対応する座標．この関数が画像の領域を確保する場合は使わない（ファイルの範囲の左上にする）
+@param  dd   1画素の大きさ．0以下または有限でない成分は 1.0 とみなす
+@param  fp   メインファイル．この関数では閉じない
+@return 描画した画像．mp が NULL だった場合は，戻り値の領域と gp の解放が必要．
+@retval NULL  引数の誤り，形式の間違い，対応していない形式，メモリ不足
+*/
 BSGraph*  read_shape_main_file(ShapeIndex* idx, BSGraph* mp, vector og, vector dd, FILE* fp)
 {
     double xmin, ymin, zmin, xmax, ymax, zmax;
@@ -116,6 +139,18 @@ BSGraph*  read_shape_main_file(ShapeIndex* idx, BSGraph* mp, vector og, vector d
 }
 
 
+/**
+void  draw_shape_polygon(ShapeIndex* idx, BSGraph* mp, vector og, vector dd, int cc, FILE* fp)
+
+Shape のメインファイルにある全てのポリゴンの輪郭を，画像に描画する．read_shape_main_file() から呼び出される．
+
+@param      idx  インデックス
+@param[out] mp   描画する画像．データが不正な場合は state にエラー番号が入る
+@param      og   画像の原点に対応する座標．og.z は描画する面（Z 方向）の番号
+@param      dd   1画素の大きさ．x と y は正の有限の値
+@param      cc   描画する画素値
+@param      fp   メインファイル
+*/
 void  draw_shape_polygon(ShapeIndex* idx, BSGraph* mp, vector og, vector dd, int cc, FILE* fp)
 {
     long length;        // goto より前で宣言する（C++ では初期化を飛び越える goto はエラー）

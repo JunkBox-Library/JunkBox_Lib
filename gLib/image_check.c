@@ -1,6 +1,6 @@
 ﻿/**
 @brief   画像ファイル（PNG，TGA）のデータの検証と画素の基礎処理
-@file    image_check.c
+@file
 @author  Fumi.Iseki (C)
 @date    2026/12/30
 */
@@ -269,16 +269,16 @@ typedef struct _png_check_state
     const unsigned char* data;
     size_t size;
     size_t pos;
-    int    warned;              // libpng の警告（警告も不正として扱う）
-    unsigned char* row;         // 行の一時領域（longjmp の後で解放する）
-    size_t mem_total;           // libpng が確保中の領域の合計
-    size_t mem_peak;            // mem_total の最大値（試験用）
-    size_t mem_max;             // 確保の上限
-    int    mem_over;            // 上限を超える確保を拒否した
-    int    mem_fail;            // malloc() が失敗した（read_png_fp_limit() でメモリのエラーとする）
+    int    warned;              ///< libpng の警告（警告も不正として扱う）
+    unsigned char* row;         ///< 行の一時領域（longjmp の後で解放する）
+    size_t mem_total;           ///< libpng が確保中の領域の合計
+    size_t mem_peak;            ///< mem_total の最大値（試験用）
+    size_t mem_max;             ///< 確保の上限
+    int    mem_over;            ///< 上限を超える確保を拒否した
+    int    mem_fail;            ///< malloc() が失敗した（read_png_fp_limit() でメモリのエラーとする）
 } _PNGCheckState;
 
-// 確保した領域の先頭に置く大きさ（後に続く領域の境界を合わせる）
+/// 確保した領域の先頭に置く大きさ（後に続く領域の境界を合わせる）
 typedef union _png_check_mem_head
 {
     size_t      size;
@@ -483,12 +483,12 @@ int  check_png_by_libpng(const unsigned char* data, size_t size, const PNGCheckL
 
 #ifdef ENABLE_PNG
 
-// read_png_fp_limit() の状態（longjmp の後で参照する．setjmp() の前にヒープに確保する）
+/// read_png_fp_limit() の状態（longjmp の後で参照する．setjmp() の前にヒープに確保する）
 typedef struct _png_read_state
 {
-    _PNGCheckState mem;         // libpng の確保の上限（制限付きの場合．png_get_mem_ptr() はこのメンバを指す）
-    unsigned char* gp;          // 画像の領域
-    png_bytep*     rows;        // 行へのポインタの配列
+    _PNGCheckState mem;         ///< libpng の確保の上限（制限付きの場合．png_get_mem_ptr() はこのメンバを指す）
+    unsigned char* gp;          ///< 画像の領域
+    png_bytep*     rows;        ///< 行へのポインタの配列
 } _PNGReadState;
 
 #endif

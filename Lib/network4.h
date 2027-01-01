@@ -3,7 +3,7 @@
 
 /** 
 @brief   ネットワーク用ライブラリヘッダ
-@file    network.h
+@file
 @author  Fumi.Iseki (C)
 
 このファイルは現在使用されていません．

@@ -1,6 +1,6 @@
 ﻿/**
 @brief   プロトコル解析ライブラリ
-@file    protocol.c
+@file
 @author  Fumi.Iseki (C)
 @date    2009/02/05
 */
@@ -581,13 +581,13 @@ Buffer  search_protocol_header_partvalue(tList* list, char* key, char* data, int
 //////////////////////////////////////////////////////////////////////////////////////////////////
 // Set
 
-/*
+/**
 int  set_protocol_header(tList* list, char* key, char* value, int no, int add_mode)
 
 リスト(lt)中の no番目の keyのノード値に valueを設定する．
 
 no が 0以下の場合は，全ての keyノードの値に対して設定が行われる．
-keyノードが存在せず，かつ mode==ON の場合は，リストの最後（コンテンツの前）に追加される．
+keyノードが存在せず，かつ add_mode==ON の場合は，リストの最後（コンテンツの前）に追加される．
 
 set_value_tList() との違いは，追加時の追加の仕方のみ．(in Lib/tlist.c)
 
@@ -596,7 +596,7 @@ set_value_tList() との違いは，追加時の追加の仕方のみ．(in Lib/
 @param  value    設定される文字列．
 @param  no       何個目のノードに対して設定を行うか．1から数える．
                  0以下の場合はkeyが一致するすべてのノードに対して設定を行う．
-@param  add_mod  この値がON かつ指定したノードが無い場合，ノードリストの最後（ただしコンテンツの前）に追加する．
+@param  add_mode この値がON かつ指定したノードが無い場合，ノードリストの最後（ただしコンテンツの前）に追加する．
 
 @retval 0以上    設定されたノードの数．指定されたノードが存在しない場合は（追加された場合も）0
 @retval 負数     エラー．追加に失敗した場合は JBXL_MALLOC_ERROR

@@ -100,18 +100,18 @@ protected:
     BOOL    m_locked;
 
 public:
-    virtual void  lprintBuffer(Buffer, int) {}           // ロック付き. int mode
-    virtual void  lprintString(char*,  int) {}
-    virtual void  lprintFormat(char*, ...)  {}
-    virtual void  lfprintFormat(int, char*, ...) {}
+    virtual void  lprintBuffer(Buffer, int) {}           ///< ロック付き. int mode
+    virtual void  lprintString(char*,  int) {}   ///< ロック付きで文字列を追加する
+    virtual void  lprintFormat(char*, ...)  {}   ///< ロック付きで書式付きの文字列を追加する
+    virtual void  lfprintFormat(int, char*, ...) {}   ///< ロック付きで，データの種類を指定して書式付きの文字列を追加する
 
-    virtual void  printBuffer(Buffer, int) {}            // ロックなし
-    virtual void  printString(char*,  int) {}
-    virtual void  printFormat(char*, ...)  {}
-    virtual void  fprintFormat(int, char*, ...) {}
+    virtual void  printBuffer(Buffer, int) {}            ///< ロックなし
+    virtual void  printString(char*,  int) {}   ///< ロックなしで文字列を追加する
+    virtual void  printFormat(char*, ...)  {}   ///< ロックなしで書式付きの文字列を追加する
+    virtual void  fprintFormat(int, char*, ...) {}   ///< ロックなしで，データの種類を指定して書式付きの文字列を追加する
 
-    virtual void  lock(void)   { m_locked = TRUE;}
-    virtual void  unlock(void) { m_locked = FALSE;}
+    virtual void  lock(void)   { m_locked = TRUE;}   ///< ロック中のフラグを立てる
+    virtual void  unlock(void) { m_locked = FALSE;}   ///< ロック中のフラグを下ろす
 };
 
 

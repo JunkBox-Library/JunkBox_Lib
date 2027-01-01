@@ -94,7 +94,7 @@ float  get_http_version_num(tList* pl);
 
 int    get_chunked_size(char* ptr, int* hdsz, int* tlsz);
 
-char*  get_http_header_date(time_t tm);             // need free()
+char*  get_http_header_date(time_t tm);             ///< need free()
 Buffer rebuild_http_Buffer(tList* pl, Buffer* buf); // need free()
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -1,6 +1,11 @@
 ﻿#ifndef  __JBXL_JBXL_ASN1_NODE_H_
 #define  __JBXL_JBXL_ASN1_NODE_H_
 
+/**
+@brief    ASN.1 のノードとタグの定義 ヘッダ
+@file     asn1_node.h
+*/
+
 #include "buffer.h"
 #include "asn1_tool.h"
 

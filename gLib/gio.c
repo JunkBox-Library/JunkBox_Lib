@@ -1,6 +1,6 @@
 ﻿/**
 @brief    グラフィック用ファイル入出力関数
-@file     gio.c
+@file
 @version  3.2
 @date     2027/01/01
 @author   Fumi.Iseki (C)
@@ -49,7 +49,7 @@ static int read_cmn_entry(FILE* fp, CmnHead* hd)
 }
 
 
-// Select the on-disk layout by total length, independently of the host ABI.
+/// Select the on-disk layout by total length, independently of the host ABI.
 static int seek_cmn_payload(FILE* fp, CmnHead* hd, int infer_data)
 {
     if (fseek(fp, 0, SEEK_END)!=0) return FALSE;
@@ -77,7 +77,7 @@ static int read_cmn_block(FILE* fp, uByte** block, unsigned int size)
 }
 
 
-// 画素数 xs*ys*zs が int に収まり，sWord の配列として確保できるサイズかを確認する．
+/// 画素数 xs*ys*zs が int に収まり，sWord の配列として確保できるサイズかを確認する．
 static int cmn_pixel_count(int xs, int ys, int zs, int* count)
 {
     if (xs<=0 || ys<=0 || zs<=0 || xs>INT_MAX/ys || xs*ys>INT_MAX/zs) return FALSE;
@@ -87,9 +87,9 @@ static int cmn_pixel_count(int xs, int ys, int zs, int* count)
 }
 
 
-// 1画素 (depth+7)/8 バイトの画素データから index 番目の画素値を取り出す．
-// depth==16 はホストのバイト順（読み込み関数が変換済み），
-// それ以外の複数バイト画素はファイル上のビッグエンディアンのままとみなす．
+/// 1画素 (depth+7)/8 バイトの画素データから index 番目の画素値を取り出す．
+/// depth==16 はホストのバイト順（読み込み関数が変換済み），
+/// それ以外の複数バイト画素はファイル上のビッグエンディアンのままとみなす．
 static int64_t cmn_pixel_value(const uByte* data, size_t index, int depth)
 {
     if (depth==16) {
@@ -105,9 +105,9 @@ static int64_t cmn_pixel_value(const uByte* data, size_t index, int depth)
 }
 
 
-// 読み込んだ共通ヘッダ hd を WSGraph に変換する．hd の領域は成否に関わらず解放する．
-// 画像寸法・画素深度から計算したデータ長が lsize 以下であることを確認する．
-// rb!=NULL なら境界データを返す（HAS_RBOUND が無ければ画像全体）．
+/// 読み込んだ共通ヘッダ hd を WSGraph に変換する．hd の領域は成否に関わらず解放する．
+/// 画像寸法・画素深度から計算したデータ長が lsize 以下であることを確認する．
+/// rb!=NULL なら境界データを返す（HAS_RBOUND が無ければ画像全体）．
 static WSGraph cmn_to_wsgraph(CmnHead* hd, IRBound* rb)
 {
     WSGraph gr;
@@ -794,18 +794,7 @@ CmnHead  read_xxx_file(const char* fn)
 }
 
 
-/**
-CmnHead  read_cmn_header(const char* fn)
-
-共通ヘッダの読み込み．データ部の読み込みは行わない．
-
-@param  fn  読み込みを行うファイル名．
-
-@return 読み込んだグラフィックデータの共通ヘッダ．
-@retval HEADER_NONE @b kindメンバ: ヘッダ種別無し
-@retval JBXL_GRAPH_OPFILE_ERROR @b xsizeメンバ: ファイルオープンエラー．
-@retval JBXL_GRAPH_MEMORY_ERROR @b xsizeメンバ: メモリエラー．
-*/
+/// read_cmn_header()，read_cmn_file() の共通処理．load_pixels が真なら画像データも読み込む．失敗した場合は xsize に負のエラー番号が入る．
 static CmnHead read_cmn(const char* fn, int load_pixels)
 {
     CmnHead hd;
@@ -829,6 +818,18 @@ static CmnHead read_cmn(const char* fn, int load_pixels)
 }
 
 
+/**
+CmnHead  read_cmn_header(const char* fn)
+
+共通ヘッダの読み込み．データ部の読み込みは行わない．
+
+@param  fn  読み込みを行うファイル名．
+
+@return 読み込んだグラフィックデータの共通ヘッダ．
+@retval HEADER_NONE @b kindメンバ: ヘッダ種別無し
+@retval JBXL_GRAPH_OPFILE_ERROR @b xsizeメンバ: ファイルオープンエラー．
+@retval JBXL_GRAPH_MEMORY_ERROR @b xsizeメンバ: メモリエラー．
+*/
 CmnHead  read_cmn_header(const char* fn)
 {
     return read_cmn(fn, FALSE);
@@ -1053,7 +1054,7 @@ CmnHead  read_ct_data(FILE* fp)
 ///////////////////////////////////////////////////////////////////////////////
 // DICOM
 
-// DICOM はリトルエンディアン
+/// DICOM はリトルエンディアン
 static uWord  dicom_word(const uByte* ptr)
 {
     return (uWord)(ptr[0] | (ptr[1]<<8));

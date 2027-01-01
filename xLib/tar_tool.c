@@ -1,6 +1,6 @@
 ﻿/**
 @brief   TAR ツール（生の tar データの検証と展開．zlib は不要）
-@file    tar_tool.c
+@file
 @author  Fumi.Iseki (C)
 @date    2026/12/30
 
@@ -57,29 +57,29 @@ tar_extract_data() は展開の前に tar_count_files() で全体を検証する
 #include "jbxl_state.h"
 
 
-#define  TAR_SCAN_ENTRY     1       // エントリを読んだ
-#define  TAR_SCAN_END       0       // 終端ブロックに達した
+#define  TAR_SCAN_ENTRY     1       ///< エントリを読んだ
+#define  TAR_SCAN_END       0       ///< 終端ブロックに達した
 
-#define  TAR_TYPE_FILE      0       // 通常ファイル
-#define  TAR_TYPE_DIR       1       // ディレクトリ
-#define  TAR_TYPE_LONGNAME  2       // GNU Long Link（長いファイル名）
-#define  TAR_TYPE_LONGLINK  3       // GNU Long Link（長いリンク先名）
-#define  TAR_TYPE_PAX       4       // POSIX pax 拡張ヘッダ
-#define  TAR_TYPE_PAXG      5       // POSIX pax グローバル拡張ヘッダ（展開に影響しないキーワードだけなら無視する）
-#define  TAR_TYPE_SPARSE    6       // GNU sparse（未対応．データの位置を決められないのでエラー）
-#define  TAR_TYPE_OTHER     7       // リンク，デバイスなど（作成しない）
+#define  TAR_TYPE_FILE      0       ///< 通常ファイル
+#define  TAR_TYPE_DIR       1       ///< ディレクトリ
+#define  TAR_TYPE_LONGNAME  2       ///< GNU Long Link（長いファイル名）
+#define  TAR_TYPE_LONGLINK  3       ///< GNU Long Link（長いリンク先名）
+#define  TAR_TYPE_PAX       4       ///< POSIX pax 拡張ヘッダ
+#define  TAR_TYPE_PAXG      5       ///< POSIX pax グローバル拡張ヘッダ（展開に影響しないキーワードだけなら無視する）
+#define  TAR_TYPE_SPARSE    6       ///< GNU sparse（未対応．データの位置を決められないのでエラー）
+#define  TAR_TYPE_OTHER     7       ///< リンク，デバイスなど（作成しない）
 
-#define  TAR_TEMP_RETRY     16      // 一時ファイル名の生成の試行回数
-#define  TAR_NAME_MAX       4096    // エントリ名（元の名前）の長さの上限
+#define  TAR_TEMP_RETRY     16      ///< 一時ファイル名の生成の試行回数
+#define  TAR_NAME_MAX       4096    ///< エントリ名（元の名前）の長さの上限
 
 
-// tar_scan_next() が返すエントリの情報（ポインタは tar データの内部を指す）
+/// tar_scan_next() が返すエントリの情報（ポインタは tar データの内部を指す）
 typedef struct {
     Tar_Header  header;
-    int         type;               // TAR_TYPE_FILE, TAR_TYPE_DIR, TAR_TYPE_OTHER
-    size_t      data;               // ペイロードの位置
-    size_t      len;                // ペイロードの長さ
-    const char* lname;              // pax の path または GNU の長い名前（無ければ NULL）．'\0' で終端していない
+    int         type;               ///< TAR_TYPE_FILE, TAR_TYPE_DIR, TAR_TYPE_OTHER
+    size_t      data;               ///< ペイロードの位置
+    size_t      len;                ///< ペイロードの長さ
+    const char* lname;              ///< pax の path または GNU の長い名前（無ければ NULL）．'\0' で終端していない
     size_t      lname_len;
 } TarScanEntry;
 
@@ -254,11 +254,11 @@ static int  tar_next_block(TarScanState* st, Tar_Header* header, size_t* data, s
 }
 
 
-// pax 拡張ヘッダの情報
+/// pax 拡張ヘッダの情報
 typedef struct {
-    const char* path;               // path の値（無ければ NULL）．'\0' で終端していない
+    const char* path;               ///< path の値（無ければ NULL）．'\0' で終端していない
     size_t      plen;
-    unsigned long long size;        // size の値（has_size が TRUE の場合）
+    unsigned long long size;        ///< size の値（has_size が TRUE の場合）
     int         has_size;
 } TarPaxInfo;
 
@@ -725,13 +725,13 @@ static int  tar_check_filtered_name(const Buffer* fname)
 typedef struct {
     uint64_t  hash;
     int       directory;
-    char*     final;            // 最終的な名前
-    char*     orig;             // 元の名前の比較用の表記
+    char*     final;            ///< 最終的な名前
+    char*     orig;             ///< 元の名前の比較用の表記
 } TarNameRec;
 
 typedef struct {
     TarNameRec** tbl;
-    size_t    size;             // tbl の大きさ（2のべき）
+    size_t    size;             ///< tbl の大きさ（2のべき）
     size_t    num;
 } TarNameTable;
 
@@ -826,7 +826,7 @@ static int  tar_add_name(TarNameTable* nt, const char* final, const char* orig, 
 }
 
 
-/*
+/**
 static Buffer  tar_entry_name(const TarScanEntry* ent)
 
 エントリの名前（pax の path，GNU の長い名前，ustar の prefix/name，name の順）を Buffer にする．
@@ -862,13 +862,13 @@ static Buffer  tar_entry_name(const TarScanEntry* ent)
 // 作成
 //
 
-#define  TAR_MAKE_OK         0      // 作成した
-#define  TAR_MAKE_LINK       1      // 既存のリンク（リパースポイント）を経由する，または展開先の外（飛ばす）
-#define  TAR_MAKE_CONFLICT   2      // 既存のファイル・ディレクトリの種別が合わない
-#define  TAR_MAKE_STAT       3      // ファイルの情報を得られない
-#define  TAR_MAKE_MKDIR      4      // ディレクトリの作成に失敗した
-#define  TAR_MAKE_EXIST      5      // ファイルが既に存在する（上書きしない）
-#define  TAR_MAKE_WRITE      6      // ファイルの作成・書き込みに失敗した
+#define  TAR_MAKE_OK         0      ///< 作成した
+#define  TAR_MAKE_LINK       1      ///< 既存のリンク（リパースポイント）を経由する，または展開先の外（飛ばす）
+#define  TAR_MAKE_CONFLICT   2      ///< 既存のファイル・ディレクトリの種別が合わない
+#define  TAR_MAKE_STAT       3      ///< ファイルの情報を得られない
+#define  TAR_MAKE_MKDIR      4      ///< ディレクトリの作成に失敗した
+#define  TAR_MAKE_EXIST      5      ///< ファイルが既に存在する（上書きしない）
+#define  TAR_MAKE_WRITE      6      ///< ファイルの作成・書き込みに失敗した
 
 
 #ifndef WIN32

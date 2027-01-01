@@ -2,6 +2,9 @@
 #define  __JBXL_CONTOUR_BASE_H_
 
 /**
+@brief    3D Contour（3角ポリゴン）用基本データ ヘッダ
+@file     ContourBaseData.h
+
 
 3D Contour（3角ポリゴン）用基本データ
 
@@ -42,27 +45,30 @@ typedef std::vector<ContourTriData>    CONTOUR_TRIDATA_ARRAY;
 //    ContourTriData を設定するためのインデックス
 //
 
+/// 三角形ポリゴンの，頂点，法線，UV マップの番号．ContourTriData を作るために使う．
 class  ContourTriIndex
 {
 public:
-    int  v1,  v2,  v3;  // Vertex/Weight Index
-    int  n1,  n2,  n3;  // Normal Index
-    int uv1, uv2, uv3;  // UVmap  Index
+    int  v1,  v2,  v3;  ///< Vertex/Weight Index
+    int  n1,  n2,  n3;  ///< Normal Index
+    int uv1, uv2, uv3;  ///< UVmap  Index
 
 public:
     ContourTriIndex(int w1=0,int w2=0,int w3=0,int m1=0,int m2=0,int m3=0) { init(w1,w2,w3,m1,m2,m3);}
     virtual ~ContourTriIndex(void) {}
 
-    void init(int w1=0,int w2=0,int w3=0,int m1=0,int m2=0,int m3=0,int u1=0,int u2=0,int u3=0) { set(w1,w2,w3,m1,m2,m3,u1,u2,u3);}
-    void set (int w1=0,int w2=0,int w3=0,int m1=0,int m2=0,int m3=0,int u1=0,int u2=0,int u3=0);
-    void mlt_set(int d1=0,int d2=0,int d3=0);
+    void init(int w1=0,int w2=0,int w3=0,int m1=0,int m2=0,int m3=0,int u1=0,int u2=0,int u3=0) { set(w1,w2,w3,m1,m2,m3,u1,u2,u3);}   ///< 番号を設定する．set() と同じ
+    void set (int w1=0,int w2=0,int w3=0,int m1=0,int m2=0,int m3=0,int u1=0,int u2=0,int u3=0);   ///< 頂点（w），法線（m），UV（u）の番号を設定する
+    void mlt_set(int d1=0,int d2=0,int d3=0);   ///< 頂点，法線，UV に同じ番号を設定する
 
 public:
+    /// coords の v1，v2，v3 番目の点が作る三角形の，正規化した法線を返す．番号の範囲は検査しない．
     Vector<double> SurfaceNormal(CONTOUR_VECTOR_ARRAY* coords) {
         Vector<double> normal = NewellMethod<double>((*coords)[v1],(*coords)[v2],(*coords)[v3]);
         return normal.normalize();
     }
 
+    /// coords の v1，v2，v3 番目の点が作る三角形の，正規化した法線を返す．番号の範囲は検査しない．
     Vector<float> SurfaceNormal(CONTOUR_VECTOR_ARRAY32* coords) {
         Vector<float> normal = NewellMethod<float>((*coords)[v1], (*coords)[v2], (*coords)[v3]);
         return normal.normalize();
@@ -76,6 +82,7 @@ public:
 //    ex.) tri_data.v1 = coords[tri_indx.v1];
 //    注)  OpenSimulator の Prim, Sculpt Prim の解析に使用する．Weight は扱わない．
 
+/// 三角形ポリゴン 1枚のデータ．重みは扱わない．
 class  ContourTriData
 {
 public:
@@ -90,14 +97,14 @@ public:
     ContourTriData(int n = 0) { init(); contourNum = n;}
     virtual ~ContourTriData(void) { free();}
 
-    void  init(void);
+    void  init(void);   ///< 全てのデータを 0 にする
     void  free(void);
 
 public:
-    void  execScale(double x, double y, double z);
-    void  execShift(double x, double y, double z) { Vector<double> m(x, y, z); v1 = v1 + m; v2 = v2 + m; v3 = v3 + m;}
-    void  execRotate(Quaternion<double> q);
-    void  ComputeTriNormal() { Vector<double> nv = NewellMethod(v1, v2, v3); nv.normalize(); n1 = n2 = n3 = nv;}
+    void  execScale(double x, double y, double z);   ///< 頂点を拡大縮小する．法線は変更しない
+    void  execShift(double x, double y, double z) { Vector<double> m(x, y, z); v1 = v1 + m; v2 = v2 + m; v3 = v3 + m;}   ///< 頂点を平行移動する
+    void  execRotate(Quaternion<double> q);   ///< 頂点と法線を回転する
+    void  ComputeTriNormal() { Vector<double> nv = NewellMethod(v1, v2, v3); nv.normalize(); n1 = n2 = n3 = nv;}   ///< 3頂点から法線を計算して，n1，n2，n3 に設定する
 };
 
 
@@ -106,6 +113,7 @@ public:
 //      ContourTriData の別表現
 //
 
+/// 三角形ポリゴン 1枚のデータ．ContourTriData の配列による表現で，重みも持つ．
 class  TriPolygonData
 {
 public:
@@ -124,20 +132,21 @@ public:
     virtual ~TriPolygonData(void) { free();}
 
     void  init(void);
-    void  free(void);
+    void  free(void);   ///< 重みの領域を解放して，初期状態に戻す
     bool  dup(const TriPolygonData& a);     ///< 新しい領域に複製する．既に持っている weight の領域は解放しない (所有している場合は先に free())．
 
 public:
-    void  execScale(Vector<double> scale);
-    void  execShift(Vector<double> shift);
-    void  execRotate(Quaternion<double> quat);
-    void  ComputeTriNormal() { Vector<double> nv = NewellMethod(vertex[0], vertex[1], vertex[2]); nv.normalize(); normal[0] = normal[1] = normal[2] = nv;}
+    void  execScale(Vector<double> scale);   ///< 頂点を拡大縮小する．法線は変更しない
+    void  execShift(Vector<double> shift);   ///< 頂点を平行移動する
+    void  execRotate(Quaternion<double> quat);   ///< 頂点と法線を回転する
+    void  ComputeTriNormal() { Vector<double> nv = NewellMethod(vertex[0], vertex[1], vertex[2]); nv.normalize(); normal[0] = normal[1] = normal[2] = nv;}   ///< 3頂点から法線を計算して，normal[] に設定する
 };
 
 
 TriPolygonData*  dupTriPolygonData(TriPolygonData* data, int num);
 TriPolygonData*  joinTriPolygonData(TriPolygonData*& first, int num_f, TriPolygonData*& next, int num_n);
 
+/// new した TriPolygonData 1個を解放し，ポインタを NULL にする．配列（new[]）には，要素数 n を渡す方を使う．
 inline void   freeTriPolygonData(TriPolygonData*& tridata) { if(tridata!=NULL){ tridata->free(); delete tridata; tridata = NULL;}}
 void   freeTriPolygonData(TriPolygonData*& tridata, int n);
 
@@ -148,6 +157,7 @@ void   freeTriPolygonData(TriPolygonData*& tridata, int n);
 //      ContourTriIndex +  ContourTriData
 //
 
+/// インデックス化したポリゴンのデータ．
 class  ContourBaseData
 {
 public:
@@ -165,18 +175,19 @@ public:
     ContourBaseData(int idx=0, int num=0) { init(idx, num);}
     virtual ~ContourBaseData(void) { free();}
 
-    void  init(int idx=0, int num=0);
-    void  free(void);
+    void  init(int idx=0, int num=0);   ///< インデックス数とデータ数を設定し，配列を NULL にする．領域は確保も解放もしない（確保は getm()）
+    void  free(void);   ///< 全ての配列を解放して，空の状態に戻す
     bool  getm(void);                       ///< num_index, num_data 分の領域を確保する．既に持っている領域は解放しない．
     bool  dup(const ContourBaseData& a);    ///< 新しい領域に複製する．既に持っている領域は解放しない (所有している場合は先に free())．
 
 public:
-    void  execScale(Vector<double> scale);
-    void  execShift(Vector<double> shift);
-    void  execRotate(Quaternion<double> quat);
+    void  execScale(Vector<double> scale);   ///< 全ての頂点を拡大縮小する．法線は変更しない
+    void  execShift(Vector<double> shift);   ///< 全ての頂点を平行移動する
+    void  execRotate(Quaternion<double> quat);   ///< 全ての頂点と法線を回転する
 };
 
 
+/// new した ContourBaseData を解放し，ポインタを NULL にする．
 inline void  freeContourBaseData(ContourBaseData*& contour) { if(contour!=NULL){ contour->free(); delete contour; contour = NULL;}}
 
 
@@ -184,6 +195,7 @@ inline void  freeContourBaseData(ContourBaseData*& contour) { if(contour!=NULL){
 //////////////////////////////////////////////////////////////////////////////////////
 // SkinJointData
 
+/// スキンメッシュの，ジョイントの名前とバインド行列のデータ．デストラクタは解放しない．free() で解放する．
 class  SkinJointData
 {
 public:
@@ -199,14 +211,30 @@ public:
     SkinJointData(int num=0) { init(num);}
     virtual ~SkinJointData(void) { }
 
-    void  init(int num=0);
-    void  free(void);
+    void  init(int num=0);   ///< num 個のジョイントの領域を確保する．配列は解放しないので，再利用する場合は先に free() する
+    void  free(void);   ///< 全ての領域を解放する．再利用する場合は init() を呼ぶ
 };
 
 
 
+/// (x, y, z) の単位方向を (ux, uy, uz) に返す．最大の成分で割ってから長さを求めるので，極小・極大の値でもアンダーフロー・オーバーフローしない．
+/// 各成分が有限であることを先に確認する (std::max() は NaN を伝播しない場合がある)．零ベクトル，有限でない値の場合は false (出力は変更しない)．
+inline bool  _unit_direction(double x, double y, double z, double& ux, double& uy, double& uz)
+{
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
+    double mx = (std::max)(fabs(x), (std::max)(fabs(y), fabs(z)));
+    if (!(mx>0.0)) return false;
+    double ax = x/mx, ay = y/mx, az = z/mx;
+    double ln = sqrt(ax*ax + ay*ay + az*az);        // 1 以上 sqrt(3) 以下
+    double rx = ax/ln, ry = ay/ln, rz = az/ln;
+    if (!std::isfinite(rx) || !std::isfinite(ry) || !std::isfinite(rz)) return false;
+    ux = rx; uy = ry; uz = rz;
+    return true;
+}
+
+
 /**
-template <typename T> int  FillZeroGridNormals(std::vector<Vector<T> >& normals, int xs, int ys, int offset=0, int* invalid=NULL)
+`template <typename T> int  FillZeroGridNormals(std::vector<Vector<T> >& normals, int xs, int ys, int offset=0, int* invalid=NULL)`
 
 格子状に並んだ頂点 (xs x ys 個．行優先で normals[offset] から) の法線のうち，零ベクトルのもの (面積 0 の面にしか使われない頂点，
 面の法線が打ち消し合った頂点等で，Vector::normalize() が零ベクトルにしたもの) を，格子で隣接する (8近傍) 頂点の法線の単位方向の和の
@@ -223,29 +251,14 @@ T は浮動小数点型 (float，double 等) に限る．
 有限でない成分を持つ法線は，零でない法線として変更せず，隣接する頂点の補いにも使わない (数を *invalid に返す)．
 
 @param  normals  法線の配列．
-@param  xs, ys   格子の大きさ．
+@param  xs       格子の大きさ（X 方向の頂点数）．
+@param  ys       格子の大きさ（Y 方向の頂点数）．
 @param  offset   格子の先頭の要素の位置．
 @param[out] invalid  有限でない成分を持つ法線の数．NULL なら返さない．
 
 @retval 0以上  補えなかった頂点の数 (隣接する頂点の法線が全て零，又は単位方向の和が打ち消し合う場合．格子全体が 1点に縮退している等)．
 @retval -1     引数が不正 (xs，ys が 0以下，offset が負，頂点数が int の範囲を超える，配列の範囲外)，又は作業領域の確保に失敗．法線は変更しない．
 */
-// (x, y, z) の単位方向を (ux, uy, uz) に返す．最大の成分で割ってから長さを求めるので，極小・極大の値でもアンダーフロー・オーバーフローしない．
-// 各成分が有限であることを先に確認する (std::max() は NaN を伝播しない場合がある)．零ベクトル，有限でない値の場合は false (出力は変更しない)．
-inline bool  _unit_direction(double x, double y, double z, double& ux, double& uy, double& uz)
-{
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return false;
-    double mx = (std::max)(fabs(x), (std::max)(fabs(y), fabs(z)));
-    if (!(mx>0.0)) return false;
-    double ax = x/mx, ay = y/mx, az = z/mx;
-    double ln = sqrt(ax*ax + ay*ay + az*az);        // 1 以上 sqrt(3) 以下
-    double rx = ax/ln, ry = ay/ln, rz = az/ln;
-    if (!std::isfinite(rx) || !std::isfinite(ry) || !std::isfinite(rz)) return false;
-    ux = rx; uy = ry; uz = rz;
-    return true;
-}
-
-
 template <typename T> int  FillZeroGridNormals(std::vector<Vector<T> >& normals, int xs, int ys, int offset=0, int* invalid=NULL)
 {
     static_assert(std::is_floating_point<T>::value, "FillZeroGridNormals: T must be a floating point type");

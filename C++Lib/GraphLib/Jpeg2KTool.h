@@ -80,6 +80,7 @@ namespace jbxl {
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 
+/// JPEG 2000 の画像データ．デストラクタは解放しない．free() で解放する．
 class JPEG2KImage 
 {
 public:
@@ -137,7 +138,7 @@ int       repairJPEG2KFile(const char* fname, const char* writef);
 
 
 /**
-template <typename T>  MSGraph<T> JPEG2KImage2MSGraph(JPEG2KImage jp)
+`template <typename T>  MSGraph<T> JPEG2KImage2MSGraph(JPEG2KImage jp)`
 
 JPEG 2000イメージデータを MSGraph型イメージデータに変換する
 
@@ -194,7 +195,7 @@ template <typename T>  MSGraph<T> JPEG2KImage2MSGraph(JPEG2KImage jp)
 
 
 /**
-template <typename T>  JPEG2KImage  MSGraph2JPEG2KImage(MSGraph<T> vp)
+`template <typename T>  JPEG2KImage  MSGraph2JPEG2KImage(MSGraph<T> vp)`
 
 MSGraph型イメージデータを JPEG 2000イメージデータに変換する
 

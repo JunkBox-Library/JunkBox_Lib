@@ -1,4 +1,9 @@
-﻿
+﻿/**
+@brief    ISNETプロトコル サーバ側 ヘッダ（isnet.h から取り込まれる）
+@file     isnet_server.h
+*/
+
+
 extern Buffer* Base64_DHspki;
 extern Buffer* Base64_RSAspki;
 

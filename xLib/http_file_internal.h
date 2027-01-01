@@ -1,6 +1,11 @@
 ﻿#ifndef JBXL_HTTP_FILE_INTERNAL_H
 #define JBXL_HTTP_FILE_INTERNAL_H
 
+/**
+@brief    HTTP/HTTPS ツールの内部用ヘッダ（利用者は使用しない）
+@file     http_file_internal.h
+*/
+
 #include "http_tool.h"
 
 // 出力は初期化済みの Buffer を渡す．戻り値にかかわらず呼出し側で解放する．

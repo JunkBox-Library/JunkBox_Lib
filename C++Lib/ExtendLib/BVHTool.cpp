@@ -94,6 +94,7 @@ void  CBVHTool::clear_data(void)
 }
 
 
+/// bvh の内容をこのオブジェクトに移す．データは複製せずポインタを共有する．
 void  CBVHTool::copy_bvh_data(BVHData* bvh)
 {
     if (bvh==NULL) return;
@@ -111,6 +112,7 @@ void  CBVHTool::copy_bvh_data(BVHData* bvh)
 }
 
 
+/// このオブジェクトの内容を BVHData にして返す．データは複製せずポインタを共有するので，戻り値のデータは解放しないこと．
 BVHData  CBVHTool::setback_bvh_data(void)
 {
     BVHData bvh;
@@ -136,6 +138,7 @@ BVHData  CBVHTool::setback_bvh_data(void)
 /////////////////////////////////////////////////////////////////////////////////////////
 //
 
+/// BVH ファイルを読み込む．成功すれば TRUE．失敗した場合は FALSE で，理由は state に入る．
 BOOL  CBVHTool::readFile(char* fname)
 {
     state = BVH_ERR_INVLD_ARGS;

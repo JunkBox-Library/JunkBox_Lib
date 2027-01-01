@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   数学用ライブラリ
-@file    mt.c
+@file
 @author  Fumi.Iseki (C)
 */
 

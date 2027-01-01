@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   HTTP ツールライブラリ
-@file    http_tool.c
+@file
 @author  Fumi.Iseki (C)
 
 @attention
@@ -33,7 +33,7 @@ int  send_http_header(int sofd, tList* pp, int mode)
 @param  sofd    接続相手へのソケット
 @param  pp      送信するヘッダが格納されるリストへのポインタ．
 @param  mode    @b ON:  ヘッダリスト内にコンテンツの一部があればそれも送信する．
-@param  mode    @b OFF: ヘッダリスト内にコンテンツの一部があっても送信しない．
+@n              @b OFF: ヘッダリスト内にコンテンツの一部があっても送信しない．
 
 @retval  0以上  mode==OFF: 送信した全データバイト数．
                 mode==ON : 送信したコンテンツのバイト数．
@@ -214,6 +214,19 @@ static int  read_http_file(const char* fname, Buffer* body)
 }
 
 
+/**
+int  prepare_http_file_message(tList* pl, const char* fname, Buffer* header, Buffer* body)
+
+ファイルを送信するための HTTP のヘッダと本文を準備する．ヘッダのリストにある Content-Length は，本文の長さに書き換える．
+
+@param[in,out]  pl      ヘッダのリスト
+@param          fname   本文のファイル名．NULL なら本文は空にする
+@param[out]     header  送信するヘッダ．要 free_Buffer()
+@param[in,out]  body    本文．予め init_Buffer() などで初期化しておく．要 free_Buffer()
+
+@retval 0     成功
+@retval 負数  エラー（引数の誤り，ファイルの読み込みの失敗，メモリ不足，長さの超過）．body に読み込んだデータが残る場合がある
+*/
 int  prepare_http_file_message(tList* pl, const char* fname, Buffer* header, Buffer* body)
 {
     if (pl==NULL) return JBXL_ARGS_ERROR;
@@ -313,7 +326,7 @@ static const struct {
 };
 
 
-/*
+/**
 受信データ data（len バイト）が，いずれかのメソッド文字列の途中までと一致するか（まだ判定できないか）．
 大文字小文字は区別しない（get_http_method() と同じ）．
 */
@@ -350,7 +363,7 @@ int  find_http_header_end(const unsigned char* data, int len)
 }
 
 
-/*
+/**
 受信したデータを呼出し側の fp に全て書き込む．fp が NULL なら何もしない．fflush() と fclose() は呼出し側で行う．
 
 @retval 0                      成功
@@ -374,7 +387,14 @@ recv_http_header() と recv_https_header() の共通処理．
 ヘッダの長さ（先頭から空行の直後まで．同時に受信したボディは含めない）が HTTP_HEADER_MAX_SIZE を超える場合はエラーにする．
 ちょうど HTTP_HEADER_MAX_SIZE バイトのヘッダは受け付ける．
 
-@param  reader      1回分のデータを受信する関数．
+@param       sock    接続相手へのソケット
+@param       context reader に渡すデータ（https の場合は SSL*）．
+@param       reader  1回分のデータを受信する関数．
+@param[out]  pl      ヘッダ情報のリスト．要 del_tList()．エラーの場合は NULL になる．
+@param[out]  len     "Content-Length" の値，または HTTP_HEADER_* の値．recv_http_header() と同じ．
+@param       tm      タイムアウト秒数．
+@param       fp      NULL でなければ，受信した全てのデータを書き込む．この関数では閉じない．
+@param[out]  state   接続中なら TRUE，切断した場合は FALSE．NULL を指定しても良い．
 @param  recv_error  受信できなかった場合に返すエラー番号．
 @return recv_http_header() と同じ
 */
@@ -498,6 +518,14 @@ int  read_http_header(int sock, void* context, http_chunk_reader reader, tList**
 }
 
 
+/// read_http_header() に渡す受信関数．context は使わない．tcp_recv_Buffer_wait() で 1回分のデータを受信する．
+static int http_header_read(int sofd, void* context, Buffer* buf, int tm)
+{
+    UNUSED(context);
+    return tcp_recv_Buffer_wait(sofd, buf, tm);
+}
+
+
 /**
 int  recv_http_header(int sofd, tList** pl, int* len, int tm, FILE* fp, int* state)
 
@@ -529,13 +557,6 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
            成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
            途中までのデータが残る．
 */
-static int http_header_read(int sofd, void* context, Buffer* buf, int tm)
-{
-    UNUSED(context);
-    return tcp_recv_Buffer_wait(sofd, buf, tm);
-}
-
-
 int  recv_http_header(int sofd, tList** pl, int* len, int tm, FILE* fp, int* state)
 {
     return read_http_header(sofd, NULL, http_header_read, pl, len, tm, fp, state, JBXL_NET_RECV_ERROR);
@@ -617,6 +638,14 @@ int  recv_http_content(int sofd, Buffer* buf, int len, int tm, FILE* fp, int* st
 }
 
 
+/// read_http_chunks() に渡す受信関数．context は使わない．tcp_recv_Buffer_wait() で 1回分のデータを受信する．
+static int http_chunk_read(int sofd, void* context, Buffer* buf, int tm)
+{
+    UNUSED(context);
+    return tcp_recv_Buffer_wait(sofd, buf, tm);
+}
+
+
 /**
 int  recv_http_chunked(int sofd, Buffer* buf, int tm, FILE* fp, int* state)
 
@@ -637,13 +666,6 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
            成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
            途中までのデータが残る．
 */
-static int http_chunk_read(int sofd, void* context, Buffer* buf, int tm)
-{
-    UNUSED(context);
-    return tcp_recv_Buffer_wait(sofd, buf, tm);
-}
-
-
 int  recv_http_chunked(int sofd, Buffer* buf, int tm, FILE* fp, int* state)
 {
     return read_http_chunks(sofd, NULL, http_chunk_read, buf, tm, fp, state);
@@ -892,7 +914,7 @@ int  recv_http_file(int sofd, tList** pl, const char* fname, const char* wdir, i
 }
 
 
-/*
+/**
 int  recv_http_file_fp(int sofd, tList** pl, const char* fname, FILE* fp, const char* wdir, int tsecond, int* hdonly, int* state)
 
 recv_http_file() と同じだが，コンテンツは fname を開き直さずに，既に開いているストリーム fp に書き込む．
@@ -909,7 +931,7 @@ static int  recv_http_file_fp(int sofd, tList** pl, const char* fname, FILE* fp,
 }
 
 
-/*
+/**
 recv_http_file() の本体．
 pfp が NULL でなく *pfp が NULL でなければ，コンテンツは fname を開き直さずに *pfp に書き込み，閉じて *pfp を NULL にする．
 */
@@ -1124,6 +1146,7 @@ int   save_http_xml(int cofd, tList** pl, tXML** xml, char** recvfn, const char*
 // Tools
 //
 
+/// 受信データ data の先頭のメソッド（または応答の "HTTP/"）を調べ，HTTP_*_METHOD の番号を返す．該当しない場合は HTTP_UNKNOWN_METHOD．
 int  get_http_method(char* data)
 {
     for (int i=0; http_method_tokens[i].token!=NULL; i++) {
@@ -1248,6 +1271,18 @@ void  dump_http_header(FILE* fp, tList* pp)
 }
 
 
+/**
+int read_http_body_length(tList* list, int* length)
+
+ヘッダのリストから本文の長さの示し方を調べる．複数の Transfer-Encoding，値の違う複数の Content-Length，両方の指定など，
+解釈が分かれるヘッダはエラーにする．
+
+@param       list    ヘッダのリスト
+@param[out]  length  本文の長さ．チャンク形式なら HTTP_HEADER_CHUNKED，長さが示されていなければ HTTP_HEADER_UNKNOWN_LEN
+
+@retval 0                    成功
+@retval JBXL_NET_RECV_ERROR  ヘッダの形式の間違い．*length は変更しない
+*/
 int read_http_body_length(tList* list, int* length)
 {
     int content = HTTP_HEADER_UNKNOWN_LEN;
@@ -1286,7 +1321,7 @@ int read_http_body_length(tList* list, int* length)
 }
 
 
-// Returns -2 when the size line is incomplete, and -1 when invalid.
+/// Returns -2 when the size line is incomplete, and -1 when invalid.
 static int http_chunk_size(const unsigned char* data, int available, int* header)
 {
     int digits = 0, size = 0, extension = FALSE;
@@ -1314,6 +1349,20 @@ static int http_chunk_size(const unsigned char* data, int available, int* header
 }
 
 
+/**
+int read_http_chunks(int sock, void* context, http_chunk_reader read_chunk, Buffer* buf, int tm, FILE* fp, int* state)
+
+recv_http_chunked() と recv_https_chunked() の共通処理．
+
+@param          sock        接続相手へのソケット
+@param          context     read_chunk に渡すデータ（https の場合は SSL*）
+@param          read_chunk  1回分のデータを受信する関数
+@param[in,out]  buf         既に受信した本文を入れて渡す．戻る時には，チャンクの長さなどを除いた本文が入る
+@param          tm          タイムアウト秒数
+@param          fp          NULL でなければ，本文を書き込む．この関数では閉じない
+@param[out]     state       接続中なら TRUE，切断した場合は FALSE．NULL を指定しても良い
+@return recv_http_chunked() と同じ
+*/
 int read_http_chunks(int sock, void* context, http_chunk_reader read_chunk, Buffer* buf, int tm, FILE* fp, int* state)
 {
     if (state!=NULL) *state = FALSE;
@@ -1441,7 +1490,7 @@ char*  get_http_header_date(time_t date)
 // HTTP Simple Proxy
 //
 
-/*
+/**
 static long long  _proxy_msec(void)
 
 単調時計の現在値（ミリ秒）．取得できない場合は -1 を返す．
@@ -1458,11 +1507,14 @@ static long long  _proxy_msec(void)
 }
 
 
-/*
+/**
 static int  _send_all(int sock, unsigned char* data, int size, int tm)
 
 size バイトを全て送信する．send() が一部だけを送信した場合は，残りを続けて送信する．
 
+@param  sock  ソケット記述子
+@param  data  送信するデータ
+@param  size  data の長さ（バイト）
 @param  tm  1バイトも送信できない状態が続いてよい時間（秒）．送信が進むたびに測り直す．全体の期限ではない．
             シグナルによる中断や，送信できなかったための再試行では測り直さない．
 
@@ -1539,23 +1591,23 @@ static int  _send_all(int sock, unsigned char* data, int size, int tm)
 }
 
 
-#define  PROXY_LINE_MIDDLE   0       // 行の途中
-#define  PROXY_LINE_TOP      1       // 行の先頭（LF の直後）
-#define  PROXY_LINE_TOP_CR   2       // 行の先頭の CR の直後
-#define  PROXY_LINE_END      3       // 終わり（空行）が見つかった
+#define  PROXY_LINE_MIDDLE   0       ///< 行の途中
+#define  PROXY_LINE_TOP      1       ///< 行の先頭（LF の直後）
+#define  PROXY_LINE_TOP_CR   2       ///< 行の先頭の CR の直後
+#define  PROXY_LINE_END      3       ///< 終わり（空行）が見つかった
 
 
-/*
+/**
 プロキシの接続の片側．受信したデータのうち，まだ使っていない分（次のメッセージの先頭など）を保持する．
 */
 typedef struct _proxy_conn
 {
     int    sock;
-    Buffer buf;                 // 受信したデータ
-    int    pos;                 // buf の中の，まだ使っていないデータの位置
-    int    line;                // ヘッダの終わりを探す状態．PROXY_LINE_*
-    int    last;                // 直前の文字
-    int    strict;              // TRUE: 行末は CR LF だけを認める（チャンク形式のトレーラ）．FALSE: LF だけでもよい
+    Buffer buf;                 ///< 受信したデータ
+    int    pos;                 ///< buf の中の，まだ使っていないデータの位置
+    int    line;                ///< ヘッダの終わりを探す状態．PROXY_LINE_*
+    int    last;                ///< 直前の文字
+    int    strict;              ///< TRUE: 行末は CR LF だけを認める（チャンク形式のトレーラ）．FALSE: LF だけでもよい
 } proxy_conn;
 
 
@@ -1565,7 +1617,7 @@ static int  _proxy_rest(proxy_conn* conn)
 }
 
 
-/*
+/**
 まだ使っていないデータが無ければ受信する．
 
 @retval 1以上  まだ使っていないデータのバイト数
@@ -1584,7 +1636,7 @@ static int  _proxy_fill(proxy_conn* conn, int tm)
 }
 
 
-/*
+/**
 read_http_header() 用の受信関数．ヘッダの終わり（空行．find_http_header_end() と同じ）までを渡し，その後のデータは conn に残す．
 
 リストに分解すると，NUL より後や行の区切り方の情報が失われるので，使えない文字（NUL 等の制御文字と，LF が続かない CR）は
@@ -1620,7 +1672,7 @@ static int  _proxy_header_read(int sock, void* context, Buffer* buf, int tm)
 }
 
 
-// フィールド名に使える文字だけの，長さ len の文字列か
+/// フィールド名に使える文字だけの，長さ len の文字列か
 static int  _proxy_is_token(const char* str, int len)
 {
     int i;
@@ -1633,7 +1685,7 @@ static int  _proxy_is_token(const char* str, int len)
 }
 
 
-// 長さ len の文字列 str が，NULL で終わる表 names の中にあるか（大文字小文字は区別しない）
+/// 長さ len の文字列 str が，NULL で終わる表 names の中にあるか（大文字小文字は区別しない）
 static int  _proxy_in_table(const char* str, int len, const char* const* names)
 {
     for (; *names!=NULL; names++) {
@@ -1643,9 +1695,10 @@ static int  _proxy_in_table(const char* str, int len, const char* const* names)
 }
 
 
-/*
+/**
 comma 区切りのリスト list から，次の要素を取り出す．前後の空白は除く．空の要素は飛ばす．
 
+@param         list 調べるリスト（文字列）
 @param[in,out] pos  調べる位置．次の要素の位置に変わる
 @param[out]    len  要素の長さ
 @return 要素の先頭．無ければ NULL
@@ -1668,7 +1721,7 @@ static const char*  _proxy_next_option(const char* list, int* pos, int* len)
 }
 
 
-// comma 区切りのリスト list に，長さ namelen の name があるか（大文字小文字は区別しない）
+/// comma 区切りのリスト list に，長さ namelen の name があるか（大文字小文字は区別しない）
 static int  _proxy_has_option(const char* list, const char* name, int namelen)
 {
     int pos = 0, len;
@@ -1681,23 +1734,23 @@ static int  _proxy_has_option(const char* list, const char* name, int namelen)
 }
 
 
-// メッセージの意味や本文の区切りに必要なので，Connection で指定されても取り除けないフィールド
+/// メッセージの意味や本文の区切りに必要なので，Connection で指定されても取り除けないフィールド
 static const char* const proxy_essential_fields[] = {
     "Content-Length", "Transfer-Encoding", "Host", "Content-Type", "Content-Encoding", "Content-Range", NULL
 };
 
-// 接続ごとの制御用のフィールド．次の接続には渡さない
+/// 接続ごとの制御用のフィールド．次の接続には渡さない
 static const char* const proxy_hop_fields[] = {
     "Connection", "Proxy-Connection", "Keep-Alive", "Upgrade", NULL
 };
 
-// トレーラに書いてはいけないフィールド（上の 2つの表の他に）
+/// トレーラに書いてはいけないフィールド（上の 2つの表の他に）
 static const char* const proxy_no_trailer_fields[] = {
     "Trailer", "TE", "Expect", "Authorization", "Proxy-Authorization", "WWW-Authenticate", "Proxy-Authenticate", "Set-Cookie", "Cookie", "Location", NULL
 };
 
 
-/*
+/**
 Connection と Proxy-Connection の値を全てつないだ（comma 区切り）リストを返す．要 free_Buffer()
 
 値に間違いがある場合や，Connection で取り除けないフィールドが指定されている場合は，buf==NULL を返す．
@@ -1733,7 +1786,7 @@ static Buffer  _proxy_connection_options(tList* pl)
 }
 
 
-// name のフィールドを全て取り除く
+/// name のフィールドを全て取り除く
 static void  _proxy_del_field(tList* pl, const char* name)
 {
     tList* lp = pl->next;               // 先頭は最初の行
@@ -1746,7 +1799,7 @@ static void  _proxy_del_field(tList* pl, const char* name)
 }
 
 
-// 接続ごとの制御用のフィールドと，opts（Connection の値）で指定されたフィールドを全て取り除く
+/// 接続ごとの制御用のフィールドと，opts（Connection の値）で指定されたフィールドを全て取り除く
 static void  _proxy_del_hop_fields(tList* pl, const char* opts)
 {
     tList* lp = pl->next;
@@ -1761,7 +1814,7 @@ static void  _proxy_del_hop_fields(tList* pl, const char* opts)
 }
 
 
-// ヘッダの最後にフィールドを加える
+/// ヘッダの最後にフィールドを加える
 static int  _proxy_add_field(tList* pl, const char* name, const char* value)
 {
     tList* lst = strncasecmp_tList(pl, (char*)HDLIST_END_KEY, 0, 1);
@@ -1771,7 +1824,7 @@ static int  _proxy_add_field(tList* pl, const char* name, const char* value)
 }
 
 
-/*
+/**
 中継してよいヘッダかどうかを調べる．
 
 フィールド名に使えない文字（空白，改行等）がある場合は，接続先がこのプロキシと違う解釈（別の Content-Length 等）をする可能性が
@@ -1797,7 +1850,7 @@ static int  _proxy_check_header(tList* pl)
 }
 
 
-/*
+/**
 HTTP のヘッダを受信する．ヘッダの後のデータは conn に残す．
 
 @retval 1以上  ヘッダの長さ．要 del_tList(pl)
@@ -1819,7 +1872,7 @@ static int  _proxy_recv_header(proxy_conn* conn, tList** pl, int* len, int tm)
 }
 
 
-/*
+/**
 ヘッダを全て送信する．
 
 @retval 1以上  送信したバイト数
@@ -1839,11 +1892,13 @@ static int  _proxy_send_header(int sock, tList* pl, int tm)
 }
 
 
-/*
+/**
 static int  _proxy_relay_body(proxy_conn* conn, int sock, int len, int rtm, int stm)
 
 本文を conn から sock へ中継する．本文の後のデータは conn に残す．
 
+@param  conn  受信する側の接続
+@param  sock  送信する側のソケット
 @param  len  本文の長さ．負の場合は，切断されるまで中継する．
 @param  rtm  受信のタイムアウト（秒）
 @param  stm  送信のタイムアウト（秒）
@@ -1869,9 +1924,13 @@ static int  _proxy_relay_body(proxy_conn* conn, int sock, int len, int rtm, int 
 }
 
 
-/*
+/**
 チャンク形式のトレーラ（空行まで）を受信し，検査してから中継する．トレーラが無い場合は空行だけを中継する．
 
+@param  conn  受信する側の接続
+@param  sock  送信する側のソケット
+@param  rtm  受信のタイムアウト（秒）
+@param  stm  送信のタイムアウト（秒）
 @param  opts  応答のヘッダの Connection の値．ここで指定されたフィールドは，この接続だけのものなので，トレーラにあればエラーにする．
 
 @retval 1以上  中継したバイト数
@@ -1914,12 +1973,16 @@ static int  _proxy_relay_trailer(proxy_conn* conn, int sock, int rtm, int stm, c
 }
 
 
-/*
+/**
 static int  _proxy_relay_chunked(proxy_conn* conn, int sock, int rtm, int stm, const char* opts)
 
 チャンク形式の本文を，終わり（長さ 0 のチャンクとトレーラの後の空行）まで，そのままの形で中継する．
 トレーラは，検査してからまとめて中継する．
 
+@param  conn  受信する側の接続
+@param  sock  送信する側のソケット
+@param  rtm  受信のタイムアウト（秒）
+@param  stm  送信のタイムアウト（秒）
 @param  opts  応答のヘッダの Connection の値．トレーラの検査に使う．
 
 @retval 0以上  中継したバイト数（INT_MAX を超える場合は INT_MAX）
@@ -1982,11 +2045,15 @@ static int  _proxy_relay_chunked(proxy_conn* conn, int sock, int rtm, int stm, c
 }
 
 
-/*
+/**
 static int  _proxy_relay_response(proxy_conn* www, int bofd, int btm, int wtm, int* keep, int method)
 
 WWWサーバの応答を 1つ（1xx の暫定応答を含む）ブラウザへ中継する．
 
+@param          www     WWWサーバとの接続
+@param          bofd    ブラウザへのソケット
+@param          btm     ブラウザへの送信のタイムアウト（秒）
+@param          wtm     WWWサーバからの受信のタイムアウト（秒）
 @param[in,out]  keep    TRUE: 接続を維持したい．応答の終わりを切断でしか示せない場合は FALSE に変える．
 @param          method  ブラウザからの要求のメソッド．HEAD の応答には本文が無い．
 
@@ -2290,7 +2357,7 @@ WWW -> Browser の通信をリレーする．1xx の暫定応答を含めて，�
 @param  btm   ブラウザとのタイムアウト
 @param  wtm   WWWサーバとのタイムアウト
 @param  keep  @b TRUE  接続を（可能な限り）維持する
-@param  keep  @b FALSE 接続を維持しない．
+@n            @b FALSE 接続を維持しない．
 
 @retval 0以上 中継したコンテンツのバイト数
 @retval 0未満 エラー．コンテンツが Content-Length に足りない場合や，チャンク形式の終わりが無い場合を含む．
@@ -2454,6 +2521,19 @@ float  get_http_version_num(tList* pl)
 // Server Side Code  (Junk)
 //
 
+/**
+int  send_http_res_file(int sofd, char* fname, int mode)
+
+ファイルの内容を，簡単なヘッダを付けて "200 OK" の HTTP の応答として送信する．
+
+@param  sofd   接続相手へのソケット
+@param  fname  送信するファイル名
+@param  mode   HTTP_CONNECTION_CLOSE なら "Connection: Close"，それ以外は Keep-Alive を付ける（ファイルが空の場合は常に Close）．
+               ソケットは閉じない
+
+@retval 0以上  送信した本文のバイト数
+@retval 負数   エラー．引数の誤り，ファイルの読み込み，送信の失敗
+*/
 int  send_http_res_file(int sofd, char* fname, int mode)
 {
     if (fname==NULL) return JBXL_ARGS_ERROR;
@@ -2480,6 +2560,7 @@ int  send_http_res_file(int sofd, char* fname, int mode)
 }
 
 
+/// Basic 認証を要求する応答（401）を送信する．realm は "TTS" に固定．送信の失敗は分からない．
 void  send_http_passwd_req(int sofd)
 {
     tcp_send(sofd, (char*)"HTTP/1.1 401 Authorization Required\r\n", 0);

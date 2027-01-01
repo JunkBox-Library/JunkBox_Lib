@@ -1,6 +1,6 @@
 ﻿/**
 @brief    グラフィック用数学ライブラリ＆フィルタ
-@file     gmt.c
+@file
 @version  3.0
 @author   Fumi.Iseki (C)
 */
@@ -24,8 +24,8 @@ WSGraph  Laplacian(WSGraph vp, int mode)
 
 @param  vp    計算対象となるグラフィックデータ構造体．
 @param  mode  モード． @b 4: 4近傍ラプラシアン
-@param  mode  @b 8: 8近傍ラプラシアン
-@param  mode  その他: Sobelのラプラシアン(24近傍)
+@n            @b 8: 8近傍ラプラシアン
+@n            その他: Sobelのラプラシアン(24近傍)
 
 @return 処理されたグラフィックデータ．
 */

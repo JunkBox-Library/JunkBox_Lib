@@ -1,6 +1,6 @@
 ﻿/**
 @brief   Tiny XML ライブラリ 
-@file    txml.c
+@file
 @version 1.1
 @author  Fumi.Iseki (C)
 @date    2027/01/01
@@ -188,6 +188,8 @@ tXML*  xml_parse_seq(tXML* xml, char* pp)
 }
 
 
+static int  _xml_parse_attr(const char* pp, tList** list);
+
 /**
 tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
 
@@ -202,8 +204,6 @@ tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
 @return 最後に処理したノードノードへのポインタ．ppがNULLの場合は xml, xmlが NULLの場合は NULLが返る．
 @retval 負数 @b state エラーの場合は stateに 負数の値が入る．
 */
-static int  _xml_parse_attr(const char* pp, tList** list);
-
 tXML*  xml_main_parse(tXML* xml, char* pp, int skip)
 {
     int   n, node_end;
@@ -565,8 +565,8 @@ XMLのコンテントを処理する． @<node_name attr="node_attr">content@</n
 値の前後の空白，TAB, LF, CRは削除される．
     
 @param      pp           コンテントの先頭へのポインタ．Start Tagの '>' の次を指すポインタ．
-@param[in]  *content     コンテントを格納するポインタ．コンテントがない場合は NULLでも可．
-@param[out] *content     コンテントが格納される．前後の 空白, TAB, LF, CRは削除されている．要 free
+@param[in,out] content   コンテントを格納するポインタ（char* のアドレス）．コンテントがない場合は NULLでも可．
+@n                       *content にコンテントが格納される．前後の 空白, TAB, LF, CRは削除されている．要 free
 
 @retval 0以上            ノード値部の全体の長さ．0 が返る可能性もある（@<x>@</x>の場合）
 @retval JBXL_XML_PARSE_ERROR  パースエラー
@@ -952,7 +952,7 @@ void   close_xml(tXML* pp)
 // Inverse Parse
 //
 
-/*
+/**
 逆パース（xml_inverse_parse() など）用のバッファ追加関数．
 追加に失敗した場合は buf->state にエラーコード（負数）を設定する．buf->state が負数の場合は何もしない．
 src が NULL（データなし）の場合は何も追加しない（エラーではない）．
@@ -996,11 +996,11 @@ ppに格納された XMLデータを元の書式に戻して Bufferに格納す�
 
 @param  pp      XMLデータの格納されたツリーへのポインタ
 @param  mode    元のXMLへ戻す時の書式
-@param  mode    @b XML_ONELINE_FORMAT 改行なしの一行にする．
-@param  mode    @b XML_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
-@param  mode    @b XML_TAB_FORMAT     先頭にインデント(TAB)をつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
-@param  mode    @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
-@param  mode    @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_ONELINE_FORMAT 改行なしの一行にする．
+@n              @b XML_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
+@n              @b XML_TAB_FORMAT     先頭にインデント(TAB)をつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 
 @return 変換したXMLデータを格納した Buffer変数．
 @return 出力中にメモリの確保に失敗した場合は，出力途中の Buffer を解放して空の Buffer（buf==NULL）を返す．
@@ -1039,11 +1039,11 @@ ppに格納された XMLデータを元の書式に戻して Bufferに格納す�
 @param  pp      XMLデータの格納されたツリーへのポインタ
 @param  buf     変換したXMLデータを格納する Buffer変数．データ格納領域は予め確保しておく.
 @param  mode    元のXMLへ戻す時の書式
-@param  mode    @b XML_ONELINE_FORMAT 改行なしの一行にする．
-@param  mode    @b XML_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
-@param  mode    @b XML_TAB_FORMAT     先頭にインデント(TAB)をつけ，ノードごとに改行する．
-@param  mode    @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
-@param  mode    @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_ONELINE_FORMAT 改行なしの一行にする．
+@n              @b XML_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
+@n              @b XML_TAB_FORMAT     先頭にインデント(TAB)をつけ，ノードごとに改行する．
+@n              @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @param  indent  インデントを付け始める深さ．modeが @b XML_INDENT_MODE のときのみ有効．
 */
 void  _xml_to_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
@@ -1070,11 +1070,11 @@ void  xml_open_node_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
 @param  pp      XMLデータの格納されたツリーのノードへのポインタ
 @param  buf     変換したXMLデータを格納した Buffer変数．
 @param  mode    元のXMLへ戻す時の書式
-@param  mode    @b XML_ONELINE_FORMAT 改行なしの一行にする．
-@param  mode    @b XML_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
-@param  mode    @b XML_TAB_FORMAT  先頭にインデント(TAB)をつけ，ノードごとに改行する．
-@param  mode    @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
-@param  mode    @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_ONELINE_FORMAT 改行なしの一行にする．
+@n              @b XML_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
+@n              @b XML_TAB_FORMAT  先頭にインデント(TAB)をつけ，ノードごとに改行する．
+@n              @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @param  indent  インデントを付け始める深さ．modeが XML_TAB_FORMAT, XML_SPACE_FORMAT, ML_SPACE4_FORMAT のときのみ有効．
 @attention バッファへの追加に失敗した場合は buf->state にエラーコード（負数）が設定され，以降の追加は行われない．
 */
@@ -1254,11 +1254,11 @@ void  xml_close_node_Buffer(tXML* pp, Buffer* buf, int mode, int indent)
 @param  pp      XMLデータの格納されたツリーのノードへのポインタ
 @param  buf     変換したXMLデータを格納した Buffer変数．
 @param  mode    元のXMLへ戻す時の書式
-@param  mode    @b XML_ONELINE_FORMAT 改行なしの一行にする．
-@param  mode    @b XML_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
-@param  mode    @b XML_TAB_FORMAT     先頭にインデント(TAB)をつけ，ノードごとに改行する．
-@param  mode    @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
-@param  mode    @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_ONELINE_FORMAT 改行なしの一行にする．
+@n              @b XML_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
+@n              @b XML_TAB_FORMAT     先頭にインデント(TAB)をつけ，ノードごとに改行する．
+@n              @b XML_SPACE_FORMAT   先頭に空白2つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n              @b XML_SPACE4_FORMAT  先頭に空白4つをつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @param  indent  インデントを付け始める深さ．modeが XML_INDENT_MODE のときのみ有効．
 @attention バッファへの追加に失敗した場合は buf->state にエラーコード（負数）が設定され，以降の追加は行われない．
 */
@@ -1661,8 +1661,8 @@ char*  get_first_xml_nodename(tXML* xml)
 }
 
 
-// name="value" の Buffer を作る (make_xml_attr_by*())．連結 (確保) に失敗した場合は空の Buffer (buf==NULL) を返す．
-// 以前は連結の失敗を無視して，name や name=" 等の途中までの文字列を返していたので，属性が欠けた XML を出力していた．
+/// name="value" の Buffer を作る (make_xml_attr_by*())．連結 (確保) に失敗した場合は空の Buffer (buf==NULL) を返す．
+/// 以前は連結の失敗を無視して，name や name=" 等の途中までの文字列を返していたので，属性が欠けた XML を出力していた．
 static Buffer  _make_xml_attr(const char* name, const char* value)
 {
     Buffer buf = make_Buffer_bystr(name);
@@ -2215,9 +2215,9 @@ tXML*  get_xml_content(tXML* pp, tXML* pt)
 }
 
 
-// get_xml_content() の本体．err が NULL でなければ，検索用の DUMMY ノードを確保できない場合に *err を TRUE にする
-// (それ以外は FALSE)．見つからない場合 (*err は FALSE) と確保の失敗の両方で NULL を返すので，区別には err を使う．
-// DUMMY を確保できない場合，pt は変更されない (add_xml_content_node() は失敗時にノードも lv も変更しない)．
+/// get_xml_content() の本体．err が NULL でなければ，検索用の DUMMY ノードを確保できない場合に *err を TRUE にする
+/// (それ以外は FALSE)．見つからない場合 (*err は FALSE) と確保の失敗の両方で NULL を返すので，区別には err を使う．
+/// DUMMY を確保できない場合，pt は変更されない (add_xml_content_node() は失敗時にノードも lv も変更しない)．
 static tXML*  _get_xml_content_st(tXML* pp, tXML* pt, int* err)
 {
     int fnd;
@@ -2340,9 +2340,9 @@ double  get_xml_double_content(tXML* pp, tXML* pt)
 }
 
 
-// コンテンツのノードの内容を数値に変換する (get_xml_*_content_checked())．err は検索の確保の失敗 (_get_xml_content_st())．
-// 1: 成功，0: コンテンツが無い (*val は変更しない)，-1: 検索の確保の失敗，数値でない (空を含む)，有限でない，範囲外，
-// 又はロケールに依存しない変換ができない (文字列の複製の確保の失敗を含む)
+/// コンテンツのノードの内容を数値に変換する (get_xml_*_content_checked())．err は検索の確保の失敗 (_get_xml_content_st())．
+/// 1: 成功，0: コンテンツが無い (*val は変更しない)，-1: 検索の確保の失敗，数値でない (空を含む)，有限でない，範囲外，
+/// 又はロケールに依存しない変換ができない (文字列の複製の確保の失敗を含む)
 static int  _xml_content_double_checked(tXML* node, int err, double* val)
 {
     if (err) return -1;
@@ -2372,6 +2372,8 @@ get_xml_double_content() と同じく get_xml_content() で検索したコンテ
 get_xml_double_content() は，数値でない内容を 0.0，ロケールに依存しない変換ができない場合を NaN にして返すので，
 失敗を区別する必要がある場合はこちらを使う．内容は前後の空白を除いた全体が有限の数値でなければならない（str_to_double_finite()）．
 
+@param      pp   検索対象のツリー
+@param      pt   検索パターンのツリー
 @param[out] val  変換した値．戻り値が 1 以外の場合は変更しない（呼出し側で既定値を設定しておく）．
 @retval  1  成功．
 @retval  0  コンテンツが無い（要素が無い，要素にコンテンツが無い等．欠損値として扱うかは呼出し側で決める）．
@@ -2579,9 +2581,9 @@ int  replace_xml_content(tXML* pp, tXML* pt, const char* src, const char* dst)
 }
 
 
-// _bystr 関数の検索パターン (str) をパースする．パースがエラーで終わった場合 (確保の失敗を含む．state が負) は NULL．
-// 以前は途中までのパターン (例えば <a><b><c> の <a><b> まで) で検索していたので，確保に失敗すると別のノードを返して，
-// 呼出し側がそのノードを変更していた．閉じていないパターン (JBXL_XML_NOT_CLOSED．<a><b> 等の通常の形) はそのまま使う．
+/// _bystr 関数の検索パターン (str) をパースする．パースがエラーで終わった場合 (確保の失敗を含む．state が負) は NULL．
+/// 以前は途中までのパターン (例えば @<a@>@<b@>@<c@> の @<a@>@<b@> まで) で検索していたので，確保に失敗すると別のノードを返して，
+/// 呼出し側がそのノードを変更していた．閉じていないパターン (JBXL_XML_NOT_CLOSED．@<a@>@<b@> 等の通常の形) はそのまま使う．
 static tXML*  _xml_parse_pattern(const char* str)
 {
     tXML* tx = xml_parse((char*)str);
@@ -3064,9 +3066,9 @@ tList*  get_xml_node_list_bystr(tXML* pp, const char* str)
 
 
 /**
-tList*  get_xml_conetnt_list_bystr(tXML* pp, const char* str)
+tList*  get_xml_content_list_bystr(tXML* pp, const char* str)
 
-get_xml_conetnt_list_bystr() の _bystr バージョン．
+get_xml_content_list() の _bystr バージョン．
 */
 tList*  get_xml_content_list_bystr(tXML* pp, const char* str)
 {
@@ -3214,8 +3216,8 @@ tList*  _find_match_xml_endlist_rcsv(tXML* pp, tXML* pt, tXML* te)
 }
 
 
-// _find_match_xml_endlist_rcsv() の本体．リストのノードを確保できない場合は *err を TRUE にして検索を止める
-// (戻り値はそれまでのリスト．呼出し側で解放する)．ctrl の印は呼出し側 (find_match_xml_endlist()) で消す．
+/// _find_match_xml_endlist_rcsv() の本体．リストのノードを確保できない場合は *err を TRUE にして検索を止める
+/// (戻り値はそれまでのリスト．呼出し側で解放する)．ctrl の印は呼出し側 (find_match_xml_endlist()) で消す．
 static tList*  _find_match_xml_endlist_rcsv_st(tXML* pp, tXML* pt, tXML* te, int* err)
 {
     tList* lt = NULL;
@@ -3306,8 +3308,8 @@ tp のトップと tr のトップはキー値が一致している必要があ�
 @param  tp     検索対象のツリー
 @param  tr     検索パターンのツリー
 
-@retval TRUE   tp中に trと同じいツリーパターンが存在する．
-@retval TRUE   trの各ノードの altpには，一番最初に見つかった対応する tpの各ノードへのポインタが格納される．
+@retval TRUE   tp中に trと同じツリーパターンが存在する．
+@n             trの各ノードの altpには，一番最初に見つかった対応する tpの各ノードへのポインタが格納される．
 @retval FALSE  tpに同じツリーパターンは無い．この場合，trの altpの値は不定となる．
 */
 int  check_match_xml(tXML* tp, tXML* tr)
@@ -3674,8 +3676,8 @@ dup_tList_data() / dup_merge_tTree() は，ptr が設定されていて sz<=0 �
 
 static tList*  _xml_rpc_dup_list(tList* lp);
 
-// ノードデータ src を dst に複製する．失敗した場合は dst 側で確保した領域を解放して FALSE を返す．
-// ptr は sz>0 で大きさが分かる場合だけ複製する．sz<=0 の ptr は所有権を確立できないので複製しない．
+/// ノードデータ src を dst に複製する．失敗した場合は dst 側で確保した領域を解放して FALSE を返す．
+/// ptr は sz>0 で大きさが分かる場合だけ複製する．sz<=0 の ptr は所有権を確立できないので複製しない．
 static int  _xml_rpc_dup_ldat(tList_data* dst, tList_data* src)
 {
     *dst = init_tList_data();
@@ -3708,7 +3710,7 @@ error:
 }
 
 
-// リスト（属性リストなど）を先頭から順に複製する．失敗した場合は途中まで複製したリストを削除して NULL を返す．
+/// リスト（属性リストなど）を先頭から順に複製する．失敗した場合は途中まで複製したリストを削除して NULL を返す．
 static tList*  _xml_rpc_dup_list(tList* lp)
 {
     tList* top  = NULL;
@@ -3741,8 +3743,8 @@ static tList*  _xml_rpc_dup_list(tList* lp)
 }
 
 
-// ノード node とその子孫を複製する（node の姉妹は複製しない）．
-// 失敗した場合は途中まで複製した部分木を削除して NULL を返す．
+/// ノード node とその子孫を複製する（node の姉妹は複製しない）．
+/// 失敗した場合は途中まで複製した部分木を削除して NULL を返す．
 static tXML*  _xml_rpc_dup_tree(tXML* node)
 {
     tXML* pp = new_tTree_node();

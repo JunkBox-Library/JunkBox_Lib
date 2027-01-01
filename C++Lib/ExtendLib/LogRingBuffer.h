@@ -32,6 +32,7 @@ namespace jbxl {
 #define  LOG_RB_ERROR               4
 
 
+/// ログの表示用の，行単位のリングバッファ．排他制御はしない．
 class CLogRingBuffer
 {
 public:
@@ -63,11 +64,11 @@ public:
     Buffer* pBuf;
 
 protected:
-    int     maxBufSize;     // Buffer の数．ラインの数．
+    int     maxBufSize;     ///< Buffer の数．ラインの数．
     int     tlDataSize;
 
-    int     maxLineX;       // コンテキストのXサイズ
-    int     maxLineY;       // コンテキストのYサイズ
+    int     maxLineX;       ///< コンテキストのXサイズ
+    int     maxLineY;       ///< コンテキストのYサイズ
     int     indentSize;     // 
 
     int     rPos;

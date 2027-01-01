@@ -1,6 +1,6 @@
 ﻿/**
 @brief    TIFF TOOL
-@file     tiff_tool.c
+@file
 @version  0.9
 @date     2010/11/09
 @author   Fumi.Iseki (C)
@@ -31,7 +31,7 @@ static int tiff_range(size_t length, size_t offset, size_t count)
 }
 
 
-// ファイルのバイト順 (TRUE: リトルエンディアン) で 16bit, 32bit 値を読む．
+/// ファイルのバイト順 (TRUE: リトルエンディアン) で 16bit, 32bit 値を読む．
 static unsigned int tiff_u16(const unsigned char* ptr, int little)
 {
     if (little) return (unsigned int)ptr[0] | ((unsigned int)ptr[1]<<8);
@@ -46,9 +46,9 @@ static unsigned int tiff_u32(const unsigned char* ptr, int little)
 }
 
 
-// IFD エントリの値フィールド (4Byte) をホストで扱える形にする．
-// 値が 4Byte に収まる場合，1Byte型はファイル上の並びのまま，2Byte型は 0番目を下位 16bit,
-// 1番目を上位 16bit に入れる．それ以外 (4Byte型の値，オフセット) は 32bit 値．
+/// IFD エントリの値フィールド (4Byte) をホストで扱える形にする．
+/// 値が 4Byte に収まる場合，1Byte型はファイル上の並びのまま，2Byte型は 0番目を下位 16bit,
+/// 1番目を上位 16bit に入れる．それ以外 (4Byte型の値，オフセット) は 32bit 値．
 static uDWord tiff_entry_value(const unsigned char* ptr, int type, uDWord count, int little)
 {
     int unit = get_tiff_type_length(type);
@@ -62,7 +62,7 @@ static uDWord tiff_entry_value(const unsigned char* ptr, int type, uDWord count,
 }
 
 
-// 外部に置かれた値の配列を，ファイルのバイト順からホストのバイト順に変換する．
+/// 外部に置かれた値の配列を，ファイルのバイト順からホストのバイト順に変換する．
 static void tiff_array_to_host(unsigned char* data, int type, size_t size, int little)
 {
     size_t unit = get_tiff_type_length(type);
@@ -210,6 +210,7 @@ static TIFF_ifd* read_ifd(unsigned char* buf, size_t length, int num)
 }
 
 
+/// TIFF の IFD（エントリの配列）ptr を，ファイルの内容 buf を参照して処理する．buf の長さを検査できないので，信頼できないデータには使わないこと．
 void  proc_tiff_ifd(TIFF_ifd* ptr, unsigned char* buf)
 {
     process_ifd(ptr, buf, SIZE_MAX);
@@ -422,6 +423,12 @@ invalid:
 }
 
 
+/**
+void  print_tiff_ifd(FILE* fp, TIFF_ifd* ifd, int max_values)
+
+IFD の内容を fp に表示する．ifd が先頭の要素（tag==0）なら全てのエントリを，そうでなければそのエントリだけを表示する．
+max_values は，1つのエントリで表示する値の数の上限．
+*/
 void  print_tiff_ifd(FILE* fp, TIFF_ifd* ifd, int max_values)
 {
     int  i;
@@ -442,6 +449,7 @@ void  print_tiff_ifd(FILE* fp, TIFF_ifd* ifd, int max_values)
 }
 
 
+/// IFD のエントリ 1つの内容を fp に表示する．max_values は，表示する値の数の上限．
 void  print_tiff_ifd_indiv(FILE* fp, TIFF_ifd* ifd, int max_values)
 {
     int  i;
@@ -478,6 +486,7 @@ void  print_tiff_ifd_indiv(FILE* fp, TIFF_ifd* ifd, int max_values)
 }
 
 
+/// IFD（エントリの配列）を，各エントリの値の領域を含めて解放する．先頭の要素の ex_value にある画像の画素の領域は解放しない．
 void  free_TIFF_ifd(TIFF_ifd* ifd)
 {
     if (ifd==NULL) return;
@@ -489,6 +498,7 @@ void  free_TIFF_ifd(TIFF_ifd* ifd)
 }
 
 
+/// NULL で終わる IFD の配列 ptr_ifd を，画像のデータも含めて全て解放する．
 void  free_TIFF_ifd_dem(TIFF_ifd** ptr_ifd)
 {
     if (ptr_ifd==NULL) return;
@@ -509,6 +519,12 @@ void  free_TIFF_ifd_dem(TIFF_ifd** ptr_ifd)
 }
 
 
+/**
+char*  get_tiff_ascii_field(TIFF_ifd* ifd, int offset)
+
+ASCII 型のエントリの文字列の，offset 番目の文字へのポインタを返す．型が違う，値が無い，範囲外の場合は NULL．
+戻り値は ifd の内部を指すので，free() しないこと．
+*/
 char*  get_tiff_ascii_field(TIFF_ifd* ifd, int offset)
 {
     if (ifd==NULL) return NULL;
@@ -521,6 +537,15 @@ char*  get_tiff_ascii_field(TIFF_ifd* ifd, int offset)
 }
 
 
+/**
+unsigned int  get_tiff_uint_field(TIFF_ifd* ifd, int offset)
+
+整数型（SHORT，LONG と，その符号付き）または分数型のエントリの，offset 番目の値を返す．
+
+@param  ifd     IFD のエントリ
+@param  offset  値の番号．0 から数える．負数は 0 とみなす．分数型は 2n が分子，2n+1 が分母
+@return 値．型が違う，範囲外，値が無い場合は 0（値の 0 と区別できない）．
+*/
 unsigned int  get_tiff_uint_field(TIFF_ifd* ifd, int offset)
 {
     if (ifd==NULL) return 0;
@@ -551,6 +576,15 @@ unsigned int  get_tiff_uint_field(TIFF_ifd* ifd, int offset)
 }
 
 
+/**
+double  get_tiff_double_field(TIFF_ifd* ifd, int offset)
+
+浮動小数点型（FLOAT，DOUBLE）のエントリの，offset 番目の値を返す．
+
+@param  ifd     IFD のエントリ
+@param  offset  値の番号．0 から数える．負数は 0 とみなす
+@return 値．型が違う，範囲外，値が無い場合は 0.0（値の 0.0 と区別できない）．
+*/
 double  get_tiff_double_field(TIFF_ifd* ifd, int offset)
 {
     if (ifd==NULL) return 0.0;
@@ -579,6 +613,7 @@ double  get_tiff_double_field(TIFF_ifd* ifd, int offset)
 }
 
 
+/// TIFF のデータ型 type の 1要素の長さ（バイト）を返す．不明な型は 0．
 int  get_tiff_type_length(short type)
 {
     int  byte_num[] = {0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8};
@@ -588,6 +623,7 @@ int  get_tiff_type_length(short type)
 }
 
 
+/// IFD からタグ tag のエントリを探す．戻り値は ifd の内部を指すので，解放しないこと．見つからない場合は NULL．
 TIFF_ifd*  find_tiff_ifd(TIFF_ifd* ifd, unsigned short tag)
 {
     if (ifd==NULL || tag==0) return NULL;

@@ -23,6 +23,16 @@ void  CRingBuffer::init_data(void)
 }
 
 
+/**
+BOOL  CRingBuffer::init(int ring_size, int data_size)
+
+リングバッファの領域を確保する．既にある領域は解放する．
+
+@param  ring_size  データの最大数
+@param  data_size  データ 1個の長さ（バイト）
+@retval TRUE   成功
+@retval FALSE  引数が不正，またはメモリ不足
+*/
 BOOL  CRingBuffer::init(int ring_size, int data_size)
 {
     if (ring_size<=0 || data_size<=0) return FALSE;
@@ -51,6 +61,7 @@ BOOL  CRingBuffer::init(int ring_size, int data_size)
 }
 
 
+/// リングバッファの領域を解放する．
 void  CRingBuffer::free(void)
 {
     if (!isNull(buf)) {
@@ -67,6 +78,7 @@ void  CRingBuffer::free(void)
 }
 
 
+/// データを全て 0 にし，未読データの数と位置を初期化する．領域は解放しない．
 void  CRingBuffer::clear(void)
 {
     for (int i=0; i<bufsz; i++) {

@@ -1,6 +1,11 @@
 ﻿#ifndef  __JBXL_CPP_NIDEVICE_H_
 #define  __JBXL_CPP_NIDEVICE_H_
 
+/**
+@brief    OpenNI/OpenNI2 共通の定義 ヘッダ
+@file     NiDevice.h
+*/
+
 #ifdef ENABLE_OPENNI2
     #define   OPENNI2_JOINT_NUM     16                  // NiteCEnums.h (15+1) [+1はPELVIS] 
     #define   OPENNI_JOINT_NUM      OPENNI2_JOINT_NUM

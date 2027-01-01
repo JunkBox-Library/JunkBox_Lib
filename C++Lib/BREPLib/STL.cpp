@@ -43,7 +43,7 @@ static bool readBinarySTLCount(FILE* fp, uint32_t& count)
 }
 
 
-// 行頭の単語を照合し，一致したときだけ読み取り位置を進める．
+/// 行頭の単語を照合し，一致したときだけ読み取り位置を進める．
 static bool takeSTLWord(const char*& text, const char* word)
 {
     const char* start = text;
@@ -258,8 +258,8 @@ DllExport STLData*  jbxl::readSTLFileB(char* fname, long int* fno)
 }
 
 
-// ASCII STL の1つのソリッドの面を書き込む．nn に書いた面の数を加える．
-// 面の数が int の範囲を超える場合と，法線か頂点に有限でない値 (NaN，Inf) がある場合は false (有限の double はそのまま書く)
+/// ASCII STL の1つのソリッドの面を書き込む．nn に書いた面の数を加える．
+/// 面の数が int の範囲を超える場合と，法線か頂点に有限でない値 (NaN，Inf) がある場合は false (有限の double はそのまま書く)
 static bool writeAsciiSTLFacets(FILE* fp, BREP_SOLID* solid, int& nn)
 {
     BREP_CONTOUR_LIST::iterator icon;
@@ -349,8 +349,8 @@ static bool writeBinarySTLHeader(FILE* fp, uint32_t count)
 }
 
 
-// 書き込める値か．NaN と Inf は正常なメッシュとして扱えないので書き込まない．有限で FLT_MAX を超える値の float への
-// キャストは未定義動作になるので書き込まない
+/// 書き込める値か．NaN と Inf は正常なメッシュとして扱えないので書き込まない．有限で FLT_MAX を超える値の float への
+/// キャストは未定義動作になるので書き込まない
 static bool isSTLFloat(double v)
 {
     return std::isfinite(v) && fabs(v)<=(double)FLT_MAX;

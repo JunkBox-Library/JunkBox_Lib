@@ -42,7 +42,7 @@ template <typename R, typename T>  MSGraph<R>  MSMaskFilter(MSGraph<R> vp, MSGra
 //   テンプレート定義
 
 /**
-template <typename R, typename T> MSGraph<R>  Laplacian(MSGraph<T> vp, int mode=0)
+`template <typename R, typename T> MSGraph<R>  Laplacian(MSGraph<T> vp, int mode=0)`
 
 2Dグラフィックデータのラプラシアンを計算する．
 
@@ -144,7 +144,7 @@ template <typename R, typename T> MSGraph<R>  Laplacian(MSGraph<T> vp, int mode=
 
 
 /**
-template <typename R, typename T>  MSGraph<R>  xSobel(MSGraph<T> vp)
+`template <typename R, typename T>  MSGraph<R>  xSobel(MSGraph<T> vp)`
 
 グラフィックデータの X方向微分(Sobel)を計算する．
 
@@ -209,7 +209,7 @@ template <typename R, typename T>  MSGraph<R>  xSobel(MSGraph<T> vp)
 
 
 /**
-template<typename R, typename T>  MSGraph<R>  ySobel(MSGraph<T> vp)
+`template<typename R, typename T>  MSGraph<R>  ySobel(MSGraph<T> vp)`
 
 グラフィックデータの Y方向微分(Sobel)を計算する．
 
@@ -274,7 +274,7 @@ template<typename R, typename T>  MSGraph<R>  ySobel(MSGraph<T> vp)
 
 
 /**
-template<typename R, typename T>  MSGraph<R>  zSobel(MSGraph<T> vp)
+`template<typename R, typename T>  MSGraph<R>  zSobel(MSGraph<T> vp)`
 
 グラフィックデータの Z方向微分(Sobel)を計算する．
 
@@ -367,7 +367,7 @@ template<typename R, typename T>  MSGraph<R>  zSobel(MSGraph<T> vp)
 
 
 /**
-template<typename R, typename T>  MSGraph<R>  xxSobel(MSGraph<T> vp)
+`template<typename R, typename T>  MSGraph<R>  xxSobel(MSGraph<T> vp)`
 
 グラフィックデータの X方向の 2階微分(Sobel)を計算する．
 
@@ -460,7 +460,7 @@ template<typename R, typename T>  MSGraph<R>  xxSobel(MSGraph<T> vp)
 
 
 /**
-template<typename R, typename T>  MSGraph<R>  yySobel(MSGraph<T> vp)
+`template<typename R, typename T>  MSGraph<R>  yySobel(MSGraph<T> vp)`
 
 グラフィックデータの Y方向の 2階微分(Sobel)を計算する．
 
@@ -554,7 +554,7 @@ template<typename R, typename T>  MSGraph<R>  yySobel(MSGraph<T> vp)
 
 
 /**
-template<typename R, typename T>  MSGraph<R> zzSobel(MSGraph<T> vp)
+`template<typename R, typename T>  MSGraph<R> zzSobel(MSGraph<T> vp)`
 
 グラフィックデータの Z方向の 2階微分(Sobel)を計算する．
 
@@ -631,7 +631,7 @@ template<typename R, typename T>  MSGraph<R> zzSobel(MSGraph<T> vp)
 
 
 /**
-template <typename R, typename T>  MSGraph<Vector<R> >  vNabla(MSGraph<T> vp)  
+`template <typename R, typename T>  MSGraph<Vector<R> >  vNabla(MSGraph<T> vp)`  
 
 グラフィックデータの ナブラを計算する(Sobel)．
 
@@ -697,7 +697,7 @@ template <typename R, typename T>  MSGraph<Vector<R> >  vNabla(MSGraph<T> vp)
 
 
 /**
-template <typename R, typename T>  MSGraph<R>  Nabla(MSGraph<T> vp)  
+`template <typename R, typename T>  MSGraph<R>  Nabla(MSGraph<T> vp)`  
 
 グラフィックデータの ナブラの絶対値を計算する(Sobel)．
 
@@ -754,7 +754,7 @@ template <typename R, typename T>  MSGraph<R>  Nabla(MSGraph<T> vp)
 
 
 /**
-template <typename R, typename T>  MSGraph<R>  edgeEnhance(MSGraph<T> gd, int mode=0)
+`template <typename R, typename T>  MSGraph<R>  edgeEnhance(MSGraph<T> gd, int mode=0)`
 
 グラフィックデータのラプラシアンを使ったエッジ強調．(2Dのみ)
 
@@ -788,7 +788,7 @@ template <typename R, typename T>  MSGraph<R>  edgeEnhance(MSGraph<T> gd, int mo
 
 
 /**
-template <typename T>  MSGraph<T>  MedianFilter(WSGraph<T> xp, int ms=3) 
+`template <typename T>  MSGraph<T>  MedianFilter(WSGraph<T> xp, int ms=3)` 
 
 メディアンフィルタ処理を行なう．３D処理可．
 
@@ -850,7 +850,7 @@ template <typename T>  MSGraph<T>  MedianFilter(MSGraph<T> xp, int ms=3)
 
 
 /**
-template <typename T>  MSGraph<int> EuclidDistance(MSGraph<T> vp, int bc, int& rr)
+`template <typename T>  MSGraph<int> EuclidDistance(MSGraph<T> vp, int bc, int& rr)`
 
 WSGグラフィック上を 2値化し,各点における輝度値0の点からの
 ユークリッド距離の 2乗の最小を求める．

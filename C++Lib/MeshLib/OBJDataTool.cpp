@@ -262,7 +262,7 @@ Vector<double>  OBJData::execAffineTrans(void)
 }
 
 
-// 全てのファイルを確定する．途中で失敗した場合は false（先に確定したファイルは元に戻らない）
+/// 全てのファイルを確定する．途中で失敗した場合は false（先に確定したファイルは元に戻らない）
 static bool  _obj_commit_files(std::list<SafeOutputFile>& files)
 {
     for (std::list<SafeOutputFile>::iterator it=files.begin(); it!=files.end(); it++) {
@@ -275,17 +275,17 @@ static bool  _obj_commit_files(std::list<SafeOutputFile>& files)
 }
 
 
-// 出力できる値か．NaN と Inf は正常なメッシュとして扱えないので出力しない．有限で FLT_MAX を超える値の float への
-// キャストは未定義動作になるので出力しない
+/// 出力できる値か．NaN と Inf は正常なメッシュとして扱えないので出力しない．有限で FLT_MAX を超える値の float への
+/// キャストは未定義動作になるので出力しない
 static bool  _obj_float(double v)
 {
     return std::isfinite(v) && fabs(v)<=(double)FLT_MAX;
 }
 
 
-// float に変換した値 v を，有効桁数 9 (元の float に戻せる) の文字列 (snprint_real()．小数点はロケールに依らず '.') にして buf に書く．
-// buf の大きさは LEN_REAL*2 以上．v は _obj_float() で確認済みであること (有限で float の範囲内．この場合は通常失敗しない)．
-// 失敗した場合は ok を false にする (buf は "nan"．呼出し側は ok を確認して，その出力を失敗にする (ファイルを確定しない))
+/// float に変換した値 v を，有効桁数 9 (元の float に戻せる) の文字列 (snprint_real()．小数点はロケールに依らず '.') にして buf に書く．
+/// buf の大きさは LEN_REAL*2 以上．v は _obj_float() で確認済みであること (有限で float の範囲内．この場合は通常失敗しない)．
+/// 失敗した場合は ok を false にする (buf は "nan"．呼出し側は ok を確認して，その出力を失敗にする (ファイルを確定しない))
 static const char*  _obj_real(char* buf, double v, bool& ok)
 {
     if (snprint_real(buf, LEN_REAL*2, (double)(float)v, 9)<0) {
@@ -296,7 +296,7 @@ static const char*  _obj_real(char* buf, double v, bool& ok)
 }
 
 
-// UE 用の頂点の座標 (float にしてから 100 倍して出力する) が有限か．_obj_float() を満たす値について調べる
+/// UE 用の頂点の座標 (float にしてから 100 倍して出力する) が有限か．_obj_float() を満たす値について調べる
 static bool  _obj_float_ue(double v)
 {
     return std::isfinite((float)v*100.f);

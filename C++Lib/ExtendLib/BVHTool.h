@@ -1,6 +1,11 @@
 ﻿#ifndef  __JBXL_CPP_BVH_TOOL_H_
 #define  __JBXL_CPP_BVH_TOOL_H_
 
+/**
+@brief    BVH ファイル用ツール ヘッダ for C++
+@file     BVHTool.h
+*/
+
 #include  "tools++.h"
 #include  "bvh_tool.h"
 #include  "Vector.h"
@@ -17,6 +22,7 @@
 namespace jbxl {
 
 
+/// BVH 形式のモーションデータを読み書きするクラス．C の bvh_tool を使用する．
 class  CBVHTool : public BVHData
 {
 public:
@@ -56,7 +62,7 @@ public:
 
     void            setHierarchy(tTree* hrchy);
 
-    // 以下の 3つは joint_num 個の配列を new[] で確保して返す．呼び出し側で delete[] すること．失敗した場合は NULL
+    /// 以下の 3つは joint_num 個の配列を new[] で確保して返す．呼び出し側で delete[] すること．失敗した場合は NULL
     Vector<double>*     getPosOffset(void);
     Vector<double>*     getPosData(int frame);
     Quaternion<double>* getQuaternion(int frame);
@@ -67,10 +73,10 @@ private:
 
 public:
     //
-    Buffer*         joint_name;     // ジョイントの名前の配列
-    int*            channel_num;    // 各ジョイントのチャンネル数
-    int*            channel_idx;    // 各ジョイントのチャンネルの位置（累計）
-    Buffer          flex_joint;     // 各ジョイントのチャンネル種別  ex) "PXPYPZRXRYRZRXRYRZ...."
+    Buffer*         joint_name;     ///< ジョイントの名前の配列
+    int*            channel_num;    ///< 各ジョイントのチャンネル数
+    int*            channel_idx;    ///< 各ジョイントのチャンネルの位置（累計）
+    Buffer          flex_joint;     ///< 各ジョイントのチャンネル種別  ex) "PXPYPZRXRYRZRXRYRZ...."
 
 private:
     //

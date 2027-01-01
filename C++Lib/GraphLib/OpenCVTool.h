@@ -96,7 +96,7 @@ template <typename T>  rectangle*  cvDetectObjects(cv::CascadeClassifier cascade
 
 
 /**
-template <typename R, typename T>  cv::Mat  copyMSGraph2CvMat(MSGraph<T>* vp)
+`template <typename R, typename T>  cv::Mat  copyMSGraph2CvMat(MSGraph<T>* vp)`
 
 MSGraph<T> vp から OpenCV用の Matデータ（型R）を作り出す．@n
 型 T, R の整合性は呼び出し側の責任．
@@ -170,7 +170,7 @@ template <typename R, typename T>  cv::Mat  copyMSGraph2CvMat(MSGraph<T>* vp)
 
 
 /**
-template <typename T>  MSGraph<T>*  getMSGraphFromCvMat(cv::Mat mat)
+`template <typename T>  MSGraph<T>*  getMSGraphFromCvMat(cv::Mat mat)`
 
 OpenCV の Mat から MSGraph<T> を作る．
 対象は 2次元または3次元で，チャンネル数が1または3の Mat．
@@ -212,9 +212,9 @@ template <typename T>  MSGraph<T>*  getMSGraphFromCvMat(cv::Mat mat)
 }
 
 
-// getMSGraphFromCvMat() の補助関数．
-// チャンネル数１用
-//
+/// getMSGraphFromCvMat() の補助関数．
+/// チャンネル数１用
+///
 template <typename T, typename R>  MSGraph<T>*  _getMSGraph_CvMat_C1(cv::Mat mat)
 {
     MSGraph<T>* vp = NULL;
@@ -278,9 +278,9 @@ template <typename T, typename R>  MSGraph<T>*  _getMSGraph_CvMat_C1(cv::Mat mat
 }
 
 
-// getMSGraphFromCvMat() の補助関数．
-// チャンネル数 3用
-//
+/// getMSGraphFromCvMat() の補助関数．
+/// チャンネル数 3用
+///
 template <typename T, typename R>  MSGraph<T>*  _getMSGraph_CvMat_C3(cv::Mat mat)
 {
     MSGraph<T>* vp = NULL;
@@ -336,8 +336,8 @@ template <typename T, typename R>  MSGraph<T>*  _getMSGraph_CvMat_C3(cv::Mat mat
 }
 
 
-// getMSGraphFromCvMat() の補助関数．
-//
+/// getMSGraphFromCvMat() の補助関数．
+///
 template <typename R, typename T>  int  _linecopy_MAT2MSG_C3(R* src, T* dst, int len, int sz)
 {
     int i3 = 0;

@@ -44,7 +44,7 @@ int  jbxl::safe_output_test_rename2_errno = 0;
 #endif
 
 
-/*
+/**
 static int  _safe_output_target(const char* path)
 
 出力先 path の種類を調べる．置き換えてよいのは通常のファイルとシンボリックリンク (リンク自体) だけ．
@@ -80,14 +80,18 @@ static int  _safe_output_target(const char* path)
 }
 
 
-/*
+/**
 static FILE*  _safe_output_create_temp(const char* dir, size_t dlen, int mode, bool text, char** tmp)
 
 dir の先頭の dlen 文字 (ディレクトリの部分．区切り文字を含む．0 ならカレントディレクトリ) のディレクトリに，他と重ならない
 名前の一時ファイルを排他的に作成して (O_CREAT|O_EXCL．既存のファイルやシンボリックリンクには書き込まない) 開く．
 POSIX の許可属性は open() の mode (umask が適用される)．Windows は _O_EXCL で作り，text の場合はテキストモードで開く．
 
-@param[out] tmp  作成したファイルのパス．要 free．失敗した場合は NULL
+@param      dir   出力先のパス（先頭の dlen 文字だけを使う）
+@param      dlen  ディレクトリの部分の長さ．0 ならカレントディレクトリ
+@param      mode  作成するファイルの許可属性（POSIX のみ）
+@param      text  true ならテキストモードで開く（Windows のみ意味がある）
+@param[out] tmp   作成したファイルのパス．要 free．失敗した場合は NULL
 @return 開いたファイルのポインタ．失敗した場合は NULL
 */
 static FILE*  _safe_output_create_temp(const char* dir, size_t dlen, int mode, bool text, char** tmp)

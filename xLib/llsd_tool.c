@@ -1,6 +1,6 @@
 ﻿/**
 @brief   LLSD用ライブラリヘッダ（サブセット版）
-@file    llsd_tool.c
+@file
 @author  Fumi.Iseki (C)
 @sa https://wiki.secondlife.com/wiki/LLSD
 @sa https://polaris.star-dust.jp/pukiwiki/?LLSD
@@ -519,16 +519,16 @@ allocation_failed:
 #ifndef  DISABLE_ZLIB
 
 
-/*
+/**
 llmesh のヘッダから，ブロックの位置と長さを取り出すためのデータ
 */
 typedef struct _llmesh_block
 {
-    const char* key;            // ブロックのキー
-    int  found;                 // キーが見つかった
-    int  inside;                // キーの map の中を処理している
-    int  offset;                // ヘッダの直後からの位置．-1 は未設定
-    int  size;                  // 圧縮データの長さ．-1 は未設定
+    const char* key;            ///< ブロックのキー
+    int  found;                 ///< キーが見つかった
+    int  inside;                ///< キーの map の中を処理している
+    int  offset;                ///< ヘッダの直後からの位置．-1 は未設定
+    int  size;                  ///< 圧縮データの長さ．-1 は未設定
 } llmesh_block;
 
 
@@ -538,7 +538,7 @@ static int  _llmesh_same_key(const LLSDCheckEvent* ev, const char* key)
 }
 
 
-/*
+/**
 llsd_bin_check() のコールバック．{ key: { "offset": integer, "size": integer } } を探す．
 key，offset，size が重複している場合や，型が違う場合は，どのデータを指すのか決められないのでエラーにする．他のキーの値は調べない．
 */
@@ -569,7 +569,7 @@ static int  _llmesh_header_event(const LLSDCheckEvent* ev, void* ctx)
 }
 
 
-/*
+/**
 llsd_bin_check() のコールバック．値とキーの数が残り（*ctx）を超えたら中止する．
 */
 static int  _llmesh_count_event(const LLSDCheckEvent* ev, void* ctx)
@@ -663,10 +663,10 @@ llmesh の LODデータから weight データを抜き出して，uWord の 2�
 @param  buf : weightデータが格納されたバイナリデータ．
 @param  sz  : buf のサイズ．
 @param  vertex_num : 対応する頂点の数．
+@param[out] joints_num : joint の総数．失敗した場合は 0．NULL を指定しても良い．
 
-@retval *joints_num : joint の総数．
-@retval 2Byte の Weightデータ．weight[頂点番号*(*joints_num) + joint番号]．要 free()
-@retval NULL : 引数が不正（buf==NULL, sz<=0, vertex_num<=0），データの長さと頂点の数が合わない
+@return 2Byte の Weightデータ．weight[頂点番号*(*joints_num) + joint番号]．要 free()
+@n      NULL : 引数が不正（buf==NULL, sz<=0, vertex_num<=0），データの長さと頂点の数が合わない
                （データが途中で切れている場合を含む），またはメモリ不足．*joints_num は 0 になる．
 */
 uWord*  llsd_bin_get_skin_weight(uByte* buf, int sz, int vertex_num, int* joints_num)
@@ -772,6 +772,7 @@ uWord*  llsd_bin_get_skin_weight(uByte* buf, int sz, int vertex_num, int* joints
 // XML LLSD of Single Data
 //
 
+/// LLSD XML の最上位の map に，キー key があるかどうかを調べる．あれば TRUE．
 int  llsd_xml_contain_key(tXML* xml, const char* key)
 {
     if (xml==NULL || key==NULL) return FALSE;
@@ -789,6 +790,14 @@ int  llsd_xml_contain_key(tXML* xml, const char* key)
 
 
 /**
+int  llsd_xml_get_content_int(tXML* xml, const char* key, const char* item)
+
+LLSD XML の最上位の map にある，キー key の map から，キー item の integer の値を得る．
+
+@param  xml   LLSD XML
+@param  key   最上位の map のキー
+@param  item  key の値（map）の中のキー
+@return 値．引数が NULL の場合と，見つからない場合は 0（値の 0 と区別できない）．
 */
 int  llsd_xml_get_content_int(tXML* xml, const char* key, const char* item)
 {
@@ -807,6 +816,16 @@ int  llsd_xml_get_content_int(tXML* xml, const char* key, const char* item)
 }
 
 
+/**
+double  llsd_xml_get_content_real(tXML* xml, const char* key, const char* item)
+
+LLSD XML の最上位の map にある，キー key の map から，キー item の real の値を得る．
+
+@param  xml   LLSD XML
+@param  key   最上位の map のキー
+@param  item  key の値（map）の中のキー
+@return 値．引数が NULL の場合と，見つからない場合は 0.0（値の 0.0 と区別できない）．
+*/
 double  llsd_xml_get_content_real(tXML* xml, const char* key, const char* item)
 {
     if (xml==NULL || key==NULL || item==NULL) return 0.0;
@@ -824,6 +843,16 @@ double  llsd_xml_get_content_real(tXML* xml, const char* key, const char* item)
 }
 
 
+/**
+Buffer  llsd_xml_get_content_str(tXML* xml, const char* key, const char* item)
+
+LLSD XML の最上位の map にある，キー key の map から，キー item の string の値を得る．
+
+@param  xml   LLSD XML
+@param  key   最上位の map のキー
+@param  item  key の値（map）の中のキー
+@return 文字列．要 free_Buffer()
+*/
 Buffer  llsd_xml_get_content_str(tXML* xml, const char* key, const char* item)
 {
     Buffer buf = init_Buffer();
@@ -843,6 +872,16 @@ Buffer  llsd_xml_get_content_str(tXML* xml, const char* key, const char* item)
 }
 
 
+/**
+Buffer  llsd_xml_get_content_bin(tXML* xml, const char* key, const char* item)
+
+LLSD XML の最上位の map にある，キー key の map から，キー item の binary の値（BASE64）を復号して得る．
+
+@param  xml   LLSD XML
+@param  key   最上位の map のキー
+@param  item  key の値（map）の中のキー
+@return 復号したデータ．要 free_Buffer()
+*/
 Buffer  llsd_xml_get_content_bin(tXML* xml, const char* key, const char* item)
 {
     Buffer buf = init_Buffer();
@@ -893,7 +932,7 @@ static int  _llsd_key_cmp(const void* a, const void* b)
 }
 
 
-// 長さ len の配列 keys に重複があるか（keys は並べ替える）
+/// 長さ len の配列 keys に重複があるか（keys は並べ替える）
 static int  _llsd_has_dup_key(_llsd_key_ref* keys, int len)
 {
     if (len<2) return FALSE;
@@ -934,7 +973,7 @@ static int  _llsd_check_event(LLSDBinChecker* chk, int event, int depth, uByte m
 }
 
 
-// 符号付きの長さ（4Byte）を読む．負数または残りより長い場合は FALSE
+/// 符号付きの長さ（4Byte）を読む．負数または残りより長い場合は FALSE
 static int  _llsd_check_len(const uByte* buf, int sz, int pos, int* len)
 {
     if (sz - pos < 4) return FALSE;
@@ -945,7 +984,7 @@ static int  _llsd_check_len(const uByte* buf, int sz, int pos, int* len)
 }
 
 
-/*
+/**
 pos の位置の値を 1つ検査する．成功した場合は *next に次の位置を設定して JBXL_NORMAL を返す．
 key は map の要素の値の場合のキー（それ以外は NULL）．
 */
@@ -1171,7 +1210,7 @@ static int  _llsd_xml_is_space(unsigned char c)
 }
 
 
-// 空白だけ（または空）の文字列か
+/// 空白だけ（または空）の文字列か
 static int  _llsd_xml_blank(const unsigned char* s)
 {
     if (s==NULL) return TRUE;
@@ -1189,7 +1228,7 @@ static int  _llsd_xml_is_node(tXML* node, const char* name)
 }
 
 
-// スカラー要素の内容ノードを連結する（コメントは除く）．trim が真なら前後の空白を除く
+/// スカラー要素の内容ノードを連結する（コメントは除く）．trim が真なら前後の空白を除く
 static int  _llsd_xml_text(tXML* node, Buffer* text, int trim)
 {
     if (text!=NULL) *text = init_Buffer();
@@ -1225,7 +1264,7 @@ static int  _llsd_xml_text(tXML* node, Buffer* text, int trim)
 }
 
 
-// <key> の内容（内容ノードの連結．コメントは除く．空白を含めて比べる）が key と一致するか（領域を確保しない）
+/// @<key@> の内容（内容ノードの連結．コメントは除く．空白を含めて比べる）が key と一致するか（領域を確保しない）
 static int  _llsd_xml_key_equal(tXML* kn, const char* key)
 {
     size_t klen = strlen(key), pos = 0;
@@ -1245,7 +1284,7 @@ static int  _llsd_xml_key_equal(tXML* kn, const char* key)
 /**
 int  llsd_xml_leaf_text(tXML* node, Buffer* text)
 
-LLSD XML のスカラー要素（<integer>，<key> 等）の内容を得る．子は内容ノードとコメントだけ（または無し）でなければならない．
+LLSD XML のスカラー要素（<integer>，@<key@> 等）の内容を得る．子は内容ノードとコメントだけ（または無し）でなければならない．
 複数の内容ノード（コメントで分かれている場合等）は連結し，前後の空白（' '，'\\t'，'\\r'，'\\n'）を除く．@n
 map のキーの比較（llsd_xml_check() の重複キー，llsd_xml_map_value()）は，この関数と異なり前後の空白を除かない
 （llsd_xml_check() の説明を参照）．
@@ -1352,20 +1391,20 @@ static int  _llsd_xml_check_value(tXML* node, int depth, int flags, int max_dept
 /**
 int  llsd_xml_check(tXML* node, int flags, int max_depth)
 
-LLSD XML の値の要素 node（<map>，<array>，スカラー要素）の形式を検査する．
+LLSD XML の値の要素 node（@<map@>，@<array@>，スカラー要素）の形式を検査する．
 
-- map は <key> と値の要素の対の並び．array は値の要素の並び．要素の間には空白とコメントだけを許す．
+- map は @<key@> と値の要素の対の並び．array は値の要素の並び．要素の間には空白とコメントだけを許す．
 - スカラー要素（undef, boolean, integer, real, uuid, string, date, uri, binary）は子に要素を持たない（内容とコメントだけ）．
   内容の値（数値の書式等）は検査しない．
 - 入れ子の深さは node が 0 で，max_depth まで（上限 LLSD_CHECK_MAX_DEPTH）．
 - flags に LLSD_CHECK_UNIQUE_KEY を指定した場合，map の重複キーを拒否する．
 
 キーの比較（重複キーの検査と llsd_xml_map_value() で同じ）
-- <key> の内容ノードを連結した文字列（コメントは除く）を，空白を含めて完全に一致するかで比べる．内容の無い <key> は空文字列．
+- @<key@> の内容ノードを連結した文字列（コメントは除く）を，空白を含めて完全に一致するかで比べる．内容の無い @<key@> は空文字列．
 - tXML のパーサ（xml_parse()）は内容ノードの前後の空白を除き，空白だけの内容ノードを作らないため，XML のテキストから
   作った tXML では，キーの前後の空白と，コメントの前後の空白は区別されない（"a <!-- c --> b" は "ab"）．
   これは tXML のパーサの仕様であり，XML の文字データの厳密な比較ではない．
-- 実体参照（&amp; 等）と CDATA は展開しない（CDATA を含む <key> は不正な形式とする）．
+- 実体参照（&amp; 等）と CDATA は展開しない（CDATA を含む @<key@> は不正な形式とする）．
 - llsd_bin_parse() 等で作った tXML（内容ノードに前後の空白がある場合）では，前後の空白も区別する（バイナリ LLSD の
   llsd_bin_check() の重複キーの検査と同じ）．
 
@@ -1386,8 +1425,8 @@ int  llsd_xml_check(tXML* node, int flags, int max_depth)
 /**
 tXML*  llsd_xml_get_root(tXML* xml, const char* name)
 
-LLSD XML（llsd_bin_parse() の結果等）のルートの値の要素（アンカー → <llsd> → 最初の要素）を返す．
-xml がアンカー，<llsd>，またはルートの要素自身の場合に対応する．ルートの要素の名前が name でなければ NULL．
+LLSD XML（llsd_bin_parse() の結果等）のルートの値の要素（アンカー → @<llsd@> → 最初の要素）を返す．
+xml がアンカー，@<llsd@>，またはルートの要素自身の場合に対応する．ルートの要素の名前が name でなければ NULL．
 
 @param  xml   XML．
 @param  name  ルートの要素の名前（"map"，"array" 等）．
@@ -1418,10 +1457,10 @@ tXML*  llsd_xml_get_root(tXML* xml, const char* name)
 /**
 tXML*  llsd_xml_map_value(tXML* map, const char* key)
 
-LLSD XML の map の直下の子だけを調べ，<key> の内容が key と完全に一致する最初の要素の次の要素（値）を返す．@n
+LLSD XML の map の直下の子だけを調べ，@<key@> の内容が key と完全に一致する最初の要素の次の要素（値）を返す．@n
 下の階層の map は検索しない（深い階層の同名のキーを取得しない）．@n
 キーの比較は llsd_xml_check() の重複キーの検査と同じ（内容ノードの連結．コメントは除く．空白を含めて比較する．
-内容の無い <key> は空文字列）．子に要素や CDATA を持つ <key> は一致しない．
+内容の無い @<key@> は空文字列）．子に要素や CDATA を持つ @<key@> は一致しない．
 
 @param  map  LLSD の map のノード．
 @param  key  キー．

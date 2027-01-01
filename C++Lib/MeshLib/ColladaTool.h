@@ -1,6 +1,11 @@
 ﻿#ifndef  __JBXL_CPP_COLLADA_TOOL_H_
 #define  __JBXL_CPP_COLLADA_TOOL_H_
 
+/**
+@brief    COLLADA (DAE) ファイル用ツール ヘッダ
+@file     ColladaTool.h
+*/
+
 #include  "tools++.h"
 #include  "txml.h"
 
@@ -32,7 +37,8 @@ namespace jbxl {
 //
 
 /**
-
+ COLLADA (DAE) 形式のデータを XML のツリーで作成し，ファイルに出力するクラス．
+ addShell() で SHELL を追加し，closeSolid() の後に出力する．
 */
 class  ColladaXML
 {
@@ -46,7 +52,7 @@ public:
     void    init (float  meter,     int axis=COLLADA_Z_UP, const char* ver=NULL) { init((double)meter, axis, ver); }
     void    clear(double meter=1.0, int axis=COLLADA_Z_UP, const char* ver=NULL);
     void    clear(float  meter,     int axis=COLLADA_Z_UP, const char* ver=NULL) { clear((double)meter, axis, ver); }
-    void    free (void);
+    void    free (void);   ///< XML とアフィン変換を解放する
 
     bool    outputFile(const char* fn, const char* path=NULL, int mode=XML_SPACE_FORMAT);   ///< 失敗した場合は false
     bool    output_dae (FILE* fp, int mode=XML_SPACE_FORMAT);   ///< XML を fp に書く．XML を作れない場合と書き込みに失敗した場合は false
@@ -78,13 +84,13 @@ public:
     tXML*   addEffect(const char* material_url, const char* file_id, MaterialParam param);
     void    addExtraBumpmap(tXML* effect_tag, const char* bump_id);
 
-    void    closeSolid(void);
+    void    closeSolid(void);   ///< 全ての SHELL を加えた後，ファイルに出力する前に呼ぶ．使用しないジョイントを削除する
     void    deleteJoint(tXML* delete_tag);
 
-    bool    existSameID(tXML* top, const char* tag, const char* id);
+    bool    existSameID(tXML* top, const char* tag, const char* id);   ///< top の下の要素 tag に，属性 id の値が id のものがあるか
 
-    void    setBlankTexture(const char* name) { if(name!=NULL) blank_texture = make_Buffer_bystr(name);}
-    bool    isBlankTexture (const char* name);
+    void    setBlankTexture(const char* name) { if(name!=NULL) blank_texture = make_Buffer_bystr(name);}   ///< 空白のテクスチャとみなす名前を設定する．設定は 1回だけ（前の名前は解放しない）
+    bool    isBlankTexture (const char* name);   ///< name の先頭が，setBlankTexture() で設定した名前と同じか．大文字と小文字は区別しない
 
     void    setJointLocationMatrix(void);
     bool    hasPelvisJoint(SkinJointData* skin_joint);
@@ -158,6 +164,7 @@ public:
 };
 
 
+/// new した ColladaXML を解放し，ポインタを NULL にする．
 inline void  freeColladaXML(ColladaXML*& dae) { if(dae!=NULL) { dae->free(); delete dae; dae=NULL;} }
 
 

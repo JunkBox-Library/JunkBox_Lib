@@ -68,6 +68,7 @@ DllExport TVector<double>  Vertex2TVector(BREP_VERTEX* v);
 // BREP_SOLID
 //
 
+/// 境界表現（B-Rep）の立体．Shell を要素に持ち，頂点は Octree で管理する．解放は freeBrepSolid()．
 class  DllExport BREP_SOLID 
 {
 public:
@@ -110,6 +111,7 @@ inline void  freeBrepSolid(BREP_SOLID*& solid) { if(solid!=NULL){ solid->FreeDat
 // BREP_SHELL
 //
 
+/// 境界表現の殻．面（Facet）の集まり．
 class DllExport BREP_SHELL
 {
 public:
@@ -132,6 +134,7 @@ public:
 // BREP_FACET
 //
 
+/// 境界表現の面．面の輪郭（Contour）を持つ．
 class DllExport BREP_FACET
 {
 public:
@@ -164,6 +167,7 @@ public:
 // BREP_CONTOUR
 //
 
+/// 境界表現の面の輪郭．輪になった Wing の列で表す．
 class DllExport BREP_CONTOUR
 {
 public:
@@ -204,6 +208,7 @@ public:
 // BREP_WING
 //
 
+/// 境界表現の稜線の片側．始点の頂点，輪郭の前後の Wing，属する Edge と Contour を持つ．
 class DllExport BREP_WING
 {
 public:
@@ -227,6 +232,7 @@ public:
 // BREP_EDGE
 //
 
+/// 境界表現の稜線．向きが逆の 2つの Wing を持つ．
 class DllExport BREP_EDGE
 {
 public: 
@@ -252,6 +258,7 @@ public:
 // BREP_VERTEX
 //
 
+/// 境界表現の頂点．
 class DllExport BREP_VERTEX
 {
 public:
@@ -288,6 +295,7 @@ public:
 // OctreeNode
 //
 
+/// 頂点を位置で検索するための八分木のノード．
 class DllExport OctreeNode
 {
 public:

@@ -3,7 +3,7 @@
 
 /**
 @brief    PNGグラフィックデータ定義用ヘッダ  
-@file     JpegTool.h
+@file
 @version  0.9
 @date     2009/03/08
 @author   Fumi.Iseki (C)
@@ -66,6 +66,7 @@ namespace jbxl {
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 
+/// PNG の画像データ．デストラクタは解放しない．free() で解放する．
 class PNGImage 
 {
 public:
@@ -92,7 +93,7 @@ public:
     void    fill(uByte v=(uByte)0);     ///< 全空間を画素値 v にする
     void    free(void);                 ///< グラフィックデータを開放する
 
-    uByte&  point(int x, int y, int c)   { return gp[col*(y*xs + x) + c];}
+    uByte&  point(int x, int y, int c)   { return gp[col*(y*xs + x) + c];}   ///< 座標 (x, y)，成分 c の画素の参照．範囲は検査しない
     void    getm(int x, int y, int c);
     void    setzero(int x, int y, int c) { getm(x, y, c); clear();}
 
@@ -119,7 +120,7 @@ int         writePNGData(FILE* fp, PNGImage* png);
 
 
 /**
-template <typename T>  MSGraph<T> PNGImage2MSGraph(PNGImage png)
+`template <typename T>  MSGraph<T> PNGImage2MSGraph(PNGImage png)`
 
 PNGイメージデータを MSGraph型イメージデータに変換する
 
@@ -170,13 +171,12 @@ template <typename T>  MSGraph<T> PNGImage2MSGraph(PNGImage png)
 
 
 /**
-template <typename T>  PNGImage  MSGraph2PNGImage(MSGraph<T> vp)
+`template <typename T>  PNGImage  MSGraph2PNGImage(MSGraph<T> vp)`
 
 MSGraph型イメージデータを PNGイメージデータに変換する
 ヘッダ情報は変換しない（別途変換する）．
 
 @param  vp   MSGraph型イメージデータ
-@param  rle  RLE（連長圧縮）を行うかどうか
 
 @return PNGイメージデータ
 @retval JBXL_GRAPH_NODATA_ERROR   @b state データ無し

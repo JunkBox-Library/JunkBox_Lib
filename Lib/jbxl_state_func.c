@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   エラーメッセージ用ライブラリ
-@file    jbxl_state_func.c
+@file
 @author  Fumi.Iseki (C)
 */
 
@@ -63,6 +63,12 @@ void  jbxl_fprint_state_jp(FILE* fp, int no)
 
 //////////////////////////////////////////////////////
 
+/**
+void  jbxl_init_state_info(void)
+
+state 番号と名前・説明の対応表を作る．jbxl_fprint_state() などが必要に応じて呼び出すので，通常は直接呼ばなくてよい．
+既に表がある場合は作り直す．表はプロセス全体で共有する（排他はしない）．
+*/
 void  jbxl_init_state_info(void)
 {
     if (_jbxl_state_list!=NULL) {
@@ -77,6 +83,15 @@ void  jbxl_init_state_info(void)
 }
 
 
+/**
+void  jbxl_add_state(int id, const char* smb, const char* str)
+
+state 番号の対応表に 1件追加する．メモリ不足の場合は何も追加しない．
+
+@param  id   state 番号
+@param  smb  state の名前（マクロ名）
+@param  str  state の説明
+*/
 void  jbxl_add_state(int id, const char* smb, const char* str)
 {
     tList* node = add_tList_node_bystr(_jbxl_state_pointer, id, 0, smb, str, NULL, 0);

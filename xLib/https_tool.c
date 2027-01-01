@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   HTTPS ツールライブラリ
-@file    https_tool.c
+@file
 @author  Fumi.Iseki (C)
 */
 
@@ -26,7 +26,7 @@ int  send_https_header(int sofd, SSL* ssl, tList* pp, int mode)
 @param  ssl     接続相手への SSLソケット．SSL通信でない場合は NULL を指定．
 @param  pp      送信するヘッダが格納されるリストへのポインタ．
 @param  mode    @b ON:  ヘッダリスト内にコンテンツの一部があればそれも送信する．
-@param  mode    @b OFF: ヘッダリスト内にコンテンツの一部があっても送信しない．
+@n              @b OFF: ヘッダリスト内にコンテンツの一部があっても送信しない．
 
 @retval 0以上  mode==OFF: 送信した全データバイト数．
                mode==ON : 送信したコンテンツのバイト数．
@@ -146,6 +146,13 @@ int  send_https_file(int sofd, SSL* ssl, tList* pl, const char* fname)
 }
 
 
+/// read_http_header() に渡す受信関数．context は SSL*．ssl_tcp_recv_Buffer_wait() で 1回分のデータを受信する．
+static int https_header_read(int sofd, void* context, Buffer* buf, int tm)
+{
+    return ssl_tcp_recv_Buffer_wait(sofd, (SSL*)context, buf, tm);
+}
+
+
 /**
 int  recv_https_header(int sofd, SSL* ssl, tList** pl, int* len, int tm, FILE* fp, int* state)
 
@@ -155,13 +162,14 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
 
 @param       sofd   接続相手へのソケット
 @param       ssl    接続相手への SSLソケット．SSL通信でない場合は NULLを指定．
-@param[out]  *pl    ヘッダ情報が格納されるリストへのポインタ．NULLなら格納いない．
+@param[out]  *pl    ヘッダ情報が格納されるリストへのポインタ．NULLなら格納しない．
                     (*pl)->ldat.id に HTTPデータのコマンド種別が入る．(HTTP_GET_METHOD など)
 @param[out]  len    ヘッダ中の "Content-Length" の値（正の値）. 
                     "Content-Length" が存在しなければ @b HTTP_HEADER_UNKNOWN_LEN (0未満)．
                     チャンク形式なら @b HTTP_HEADER_CHUNKED (0未満)．
                     引き続く1回のセッション内でボディを転送するのなら，@b HTTP_HEADER_CLOSED_SESSION (0未満)．
                     受信データが HTTP でないなら @b HTTP_HEADER_NOT_HTTP @b (0未満)．
+@param       tm     タイムアウト秒数．
 @param       fp     受信した全てのデータを保存するためのファイルポインタ．NULLの場合は保存しない．
 @param[out]  state  サーバとの接続状態．接続中なら TRUE．切断した場合は FALSE．NULLを指定しても良い．
 
@@ -175,12 +183,6 @@ NULLでない fp が指定された場合，受信した全てのデータをフ
            成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
            途中までのデータが残る．
 */
-static int https_header_read(int sofd, void* context, Buffer* buf, int tm)
-{
-    return ssl_tcp_recv_Buffer_wait(sofd, (SSL*)context, buf, tm);
-}
-
-
 int  recv_https_header(int sofd, SSL* ssl, tList** pl, int* len, int tm, FILE* fp, int* state)
 {
     return read_http_header(sofd, ssl, https_header_read, pl, len, tm, fp, state, JBXL_SSL_RECV_ERROR);
@@ -262,6 +264,13 @@ int  recv_https_content(int sofd, SSL* ssl, Buffer* buf, int len, int tm, FILE* 
 }
 
 
+/// read_http_chunks() に渡す受信関数．context は SSL*．ssl_tcp_recv_Buffer_wait() で 1回分のデータを受信する．
+static int https_chunk_read(int sofd, void* context, Buffer* buf, int tm)
+{
+    return ssl_tcp_recv_Buffer_wait(sofd, (SSL*)context, buf, tm);
+}
+
+
 /**
 int  recv_https_chunked(int sofd, SSL* ssl, Buffer* buf, int tm, FILE* fp, int* state)
 
@@ -283,12 +292,6 @@ fp がNULLでなければ，受信データ（コンテンツ）はファイル�
            成功したとは限らない．呼出し側で fflush() 又は fclose() の戻り値を調べること．書込みに失敗した場合，fp には
            途中までのデータが残る．
 */
-static int https_chunk_read(int sofd, void* context, Buffer* buf, int tm)
-{
-    return ssl_tcp_recv_Buffer_wait(sofd, (SSL*)context, buf, tm);
-}
-
-
 int  recv_https_chunked(int sofd, SSL* ssl, Buffer* buf, int tm, FILE* fp, int* state)
 {
     return read_http_chunks(sofd, ssl, https_chunk_read, buf, tm, fp, state);

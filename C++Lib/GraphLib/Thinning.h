@@ -27,7 +27,7 @@ bool    deletable_5(int* v);
 
 
 /**
-template <typename T>  MSGraph<T>  centerLine(MSGraph<T> gx, int mode)
+`template <typename T>  MSGraph<T>  centerLine(MSGraph<T> gx, int mode)`
 
 3D画像に対して，連結数に基づいた細線化を行う．
 
@@ -253,7 +253,7 @@ template <typename T>  int  nonZeroBoxel(MSGraph<T> vp, int n)
 
 
 /**
-template <typename T>  bool deletable(MSGraph<T> vp, int n, int c, int d)
+`template <typename T>  bool deletable(MSGraph<T> vp, int n, int c, int d)`
 
 n で示されるボクセルが削除可能かどうか判定する．
 

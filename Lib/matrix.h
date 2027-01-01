@@ -113,7 +113,7 @@ matrix   sub_matrix(matrix a, matrix b);
 matrix   mlt_matrix(matrix a, matrix b);
 void     copy_matrix(matrix a, matrix b);
 void     free_matrix(matrix* a);
-void     clear_matrix(matrix* a);
+void     clear_matrix(matrix* a);                           ///< 全要素を 0.0 にする．大きさとバッファ部は変わらない．
 void     print_matrix(FILE* fp, matrix a);
 
 int*     get_imatrix(imatrix a, ...);
@@ -122,7 +122,7 @@ imatrix  sub_imatrix(imatrix a, imatrix b);
 imatrix  mlt_imatrix(imatrix a, imatrix b);
 void     copy_imatrix(imatrix a, imatrix b);
 void     free_imatrix(imatrix* a);
-void     clear_imatrix(imatrix* a);
+void     clear_imatrix(imatrix* a);                         ///< 全要素を 0 にする．大きさとバッファ部は変わらない．
 void     print_imatrix(FILE* fp, imatrix a);
 
 //

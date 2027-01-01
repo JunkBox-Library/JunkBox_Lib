@@ -15,11 +15,11 @@
 
 
 #define _INCLUDE_POSIX_SOURCE
-#define __EXTENSIONS__                // for Solaris
+#define __EXTENSIONS__                ///< for Solaris
 
 
 #ifndef _CRT_SECURE_NO_WARNINGS
-#define _CRT_SECURE_NO_WARNINGS       // for Windows
+#define _CRT_SECURE_NO_WARNINGS       ///< for Windows
 #endif
 
 
@@ -46,7 +46,7 @@
     #include <direct.h>
 
     #ifndef _MFC_APP_
-        #define _WINSOCKAPI_    // network.h で winsock2.h を読み込むため
+        #define _WINSOCKAPI_    ///< network.h で winsock2.h を読み込むため
         #include <windows.h>
     #endif
 
@@ -62,10 +62,10 @@
     #define  rmdir(d)    _rmdir(d)
     #define  mode_t      int
     #ifndef  S_IRUSR
-        #define  S_IRUSR 0400           // _S_IREAD
+        #define  S_IRUSR 0400           ///< _S_IREAD
     #endif
     #ifndef  S_IWUSR
-        #define  S_IWUSR 0200           // _S_IWRITE
+        #define  S_IWUSR 0200           ///< _S_IWRITE
     #endif
     #define  bzero(p, n)    ZeroMemory((p), (n))
     #define  bcopy(f, t, n) CopyMemory((t), (f), (n))
@@ -208,7 +208,7 @@
 
 
 #define  SINTMAX     2147483647
-#define  SINTMIN    -2147483647        // 2147483648 of -2147483648 is over flow from INT MAX 
+#define  SINTMIN    -2147483647        ///< 2147483648 of -2147483648 is over flow from INT MAX 
 #define  UINTMAX     4294967295
 #define  SWORDMAX         32767
 #define  SWORDMIN        -32768
@@ -271,9 +271,9 @@
 #endif
 
 
-#define  Frand()    (rand()/((double)RAND_MAX+1.0))                      // 0.0〜x未満 の実数を生成
-#define  Drand(x)   ((int)(rand()/((double)RAND_MAX+1.0)*((x)+1)))       // 0〜x までの整数を生成
-#define  LDrand(x)  ((long int)(rand()/((double)RAND_MAX+1.0)*((x)+1)))  // 0〜x までの long int を生成
+#define  Frand()    (rand()/((double)RAND_MAX+1.0))                      ///< 0.0〜x未満 の実数を生成
+#define  Drand(x)   ((int)(rand()/((double)RAND_MAX+1.0)*((x)+1)))       ///< 0〜x までの整数を生成
+#define  LDrand(x)  ((long int)(rand()/((double)RAND_MAX+1.0)*((x)+1)))  ///< 0〜x までの long int を生成
 
 
 #ifndef  WIN32 

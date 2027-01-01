@@ -378,13 +378,13 @@ bool  MeshFacetNode::computeVertexByBREP(Vector<double>* impvtx, Vector<double>*
 
 BREPを使用して，頂点データを処理する．頂点データは再インデックス化される@n
 データがインデックス化されていない場合，重複頂点を削除するのでデータサイズが小さくなる．@n
-法線ベクトルが計算されていない場合（ipnrmがNULLの場合），法線ベクトルを計算する．@n
+法線ベクトルが計算されていない場合（impnrmがNULLの場合），法線ベクトルを計算する．@n
 頂点数が多い場合は，処理に時間が掛かる．@n
 
 @param impvtx インポートする頂点の座標データ．（必須）
 @param impnrm インポートする法線ベクトルデータ．NULLの場合，再計算が行われる．（オプション）
 @param impmap インポートする頂点のUVマップデータ．（オプション）
-@param impmap インポートする頂点の重みデータ．（オプション）
+@param impwgt インポートする頂点の重みデータ．（オプション）
 @param impnum インポートするデータの数
 @param vcount ポリゴンの頂点数．通常は 3
 @return インポートに成功したかどうか．
@@ -668,11 +668,11 @@ int  jbxl::FillZeroNormals(const Vector<double>* vertex, Vector<double>* normal,
 // 距離の比較には縮尺しない元の座標を使うので，同じセル (又は近いセル) の中の最近傍は正しく選ぶ．
 // 格子の添字は浮動小数点のまま範囲を制限してから整数にする (範囲外の値の int へのキャストは未定義動作)．
 
-// 距離の比較用の値．通常は距離の二乗 d2 (正規化数) で比べる (fast)．d2 がアンダーフロー (正規化数の最小値未満) 又は
-// オーバーフローする場合は，距離の二乗を m * 2^e (m は [1, 2)) で表して比べる．zero は距離 0．
-// m と e は，差の各成分を最大の成分が [1, 2) になるように 2 のべき乗で縮尺して二乗の和を計算し，その指数を e に移して求める．
-// 2 のべき乗の縮尺は (アンダーフローとオーバーフローが無ければ) 丸めを変えないので，d2 が正規化数の範囲では
-// 両方の表し方の大小 (同じ距離を含む) は一致する．
+/// 距離の比較用の値．通常は距離の二乗 d2 (正規化数) で比べる (fast)．d2 がアンダーフロー (正規化数の最小値未満) 又は
+/// オーバーフローする場合は，距離の二乗を m * 2^e (m は [1, 2)) で表して比べる．zero は距離 0．
+/// m と e は，差の各成分を最大の成分が [1, 2) になるように 2 のべき乗で縮尺して二乗の和を計算し，その指数を e に移して求める．
+/// 2 のべき乗の縮尺は (アンダーフローとオーバーフローが無ければ) 丸めを変えないので，d2 が正規化数の範囲では
+/// 両方の表し方の大小 (同じ距離を含む) は一致する．
 struct _WDist {
     bool   fast;
     bool   zero;
@@ -682,7 +682,7 @@ struct _WDist {
 };
 
 
-// 距離の二乗 (dx^2 + dy^2 + dz^2) * 2^ex2 の m * 2^e の表現．dx, dy, dz は有限の値
+/// 距離の二乗 (dx^2 + dy^2 + dz^2) * 2^ex2 の m * 2^e の表現．dx, dy, dz は有限の値
 static _WDist  _wdist_scaled(double dx, double dy, double dz, int ex2)
 {
     _WDist d = { false, true, 0.0, 0, 0.0 };
@@ -699,7 +699,7 @@ static _WDist  _wdist_scaled(double dx, double dy, double dz, int ex2)
 }
 
 
-// 元の座標の点 w と v の距離の比較用の値．差が double の範囲を超える場合は半分にした座標の差で計算する
+/// 元の座標の点 w と v の距離の比較用の値．差が double の範囲を超える場合は半分にした座標の差で計算する
 static _WDist  _wdist(const double* w, const double* v)
 {
     double dx = w[0] - v[0], dy = w[1] - v[1], dz = w[2] - v[2];
@@ -722,7 +722,7 @@ static _WDist  _wdist(const double* w, const double* v)
 }
 
 
-// fast の値を m * 2^e の表現にする
+/// fast の値を m * 2^e の表現にする
 static _WDist  _wdist_slow(const _WDist& a)
 {
     if (!a.fast || a.zero) return a;
@@ -735,7 +735,7 @@ static _WDist  _wdist_slow(const _WDist& a)
 }
 
 
-// a が b より近いか (同じ距離は false．先に見つけた頂点を選ぶ従来の規則)
+/// a が b より近いか (同じ距離は false．先に見つけた頂点を選ぶ従来の規則)
 static bool  _wdist_less(const _WDist& a, const _WDist& b)
 {
     if (b.zero) return false;
@@ -750,7 +750,7 @@ static bool  _wdist_less(const _WDist& a, const _WDist& b)
 #define  _WGRID_MARGIN  (1.0/(double)(1LL<<46))
 
 
-// 縮尺した座標 v の格子の添字．格子の外の値は端のセルにする．cell は正の有限の値
+/// 縮尺した座標 v の格子の添字．格子の外の値は端のセルにする．cell は正の有限の値
 static int  _wgrid_index(double v, double mn, double cell, int n)
 {
     double t = (v - mn)/cell;
@@ -760,7 +760,7 @@ static int  _wgrid_index(double v, double mn, double cell, int n)
 }
 
 
-// jbxl::FindEmptyWeightSources() の本体．std::bad_alloc は呼び出し元で捕まえる．
+/// jbxl::FindEmptyWeightSources() の本体．std::bad_alloc は呼び出し元で捕まえる．
 static int  _find_empty_weight_sources(MeshFacetNode* facet, std::vector<EmptyWeightSource>& sources)
 {
     // llmesh では，どのジョイントにも結び付いていない頂点が含まれる場合がある（重みデータが 0xff だけ）．

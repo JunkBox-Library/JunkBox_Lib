@@ -1,6 +1,6 @@
 ﻿/**  
 @brief   IP Address Tool
-@file    ipaddr_tool.c
+@file
 @author  Fumi Iseki 
 @date    2005/09/21
 */
@@ -67,7 +67,7 @@ tList*  read_ipaddr_fp(FILE* fp)
 }
 
 
-/*
+/**
 ネットマスクが書かれていて，その形式が正しくない場合に TRUE を返す．空白，',' 以降はコメントとみなす．
 メモリ不足で調べられない場合も TRUE を返す．
 */
@@ -174,6 +174,21 @@ tList*  to_ipaddress_list(tList* lp)
 
 
 /**
+ホスト名 hname がドメイン dom（または dom そのもの）に含まれるか．ラベル単位で比較する．
+*/
+static int  _is_host_in_domain(const char* dom, const char* hname)
+{
+    size_t dl = strlen(dom);
+    size_t hl = strlen(hname);
+
+    if (dl==0 || hl<dl) return FALSE;
+    if (strncasecmp(dom, hname+hl-dl, dl)) return FALSE;
+    if (hl==dl || dom[0]=='.' || hname[hl-dl-1]=='.') return TRUE;
+    return FALSE;
+}
+
+
+/**
 int  is_host_in_list(tList* lp, unsigned char* num, char* hname)
 
 リストlpの キー部に格納されている ホスト情報と num, hname が同じネットワークに属するか
@@ -193,21 +208,6 @@ hnameと比較する（ラベル単位の後方一致．大文字小文字は区
 @retval TRUE   リスト中に同じネットワークに属するエントリが存在する．
 @retval FALSE  リスト中に同じネットワークに属するエントリは存在しない．
 */
-/*
-ホスト名 hname がドメイン dom（または dom そのもの）に含まれるか．ラベル単位で比較する．
-*/
-static int  _is_host_in_domain(const char* dom, const char* hname)
-{
-    size_t dl = strlen(dom);
-    size_t hl = strlen(hname);
-
-    if (dl==0 || hl<dl) return FALSE;
-    if (strncasecmp(dom, hname+hl-dl, dl)) return FALSE;
-    if (hl==dl || dom[0]=='.' || hname[hl-dl-1]=='.') return TRUE;
-    return FALSE;
-}
-
-
 int  is_host_in_list(tList* lp, unsigned char* num, char* hname)
 {
     unsigned char* addr;

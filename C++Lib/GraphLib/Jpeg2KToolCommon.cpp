@@ -1,5 +1,5 @@
 ﻿/**
-Jpeg2KToolCommon.cpp
+@file
 
 Jpeg20000 の v1, v2 の共通ライブラリ
 

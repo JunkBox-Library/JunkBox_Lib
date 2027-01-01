@@ -152,7 +152,7 @@ static const char*  _fbx_error_string(int err)
 }
 
 
-/*
+/**
 static int  _fbx_replaceable(const char* path)
 
 出力先 path が無いか，置き換えてよい種類 (通常のファイル，又はシンボリックリンク．リンク自体を置き換える) かを調べる．
@@ -186,7 +186,7 @@ static int  _fbx_replaceable(const char* path)
 }
 
 
-/*
+/**
 static int  _fbx_replace_file(const char* src, const char* dst)
 
 ファイル src (出力の一時ファイル) の名前を dst に変える．dst が既にあれば置き換える．置き換えに失敗した場合は，
@@ -212,7 +212,7 @@ static int  _fbx_replace_file(const char* src, const char* dst)
 }
 
 
-/*
+/**
 static bool  _fbx_output_path(const char* fname, const char* out_dirn, std::string& path, std::string& dirn)
 
 出力ファイルのパス (out_dirn + 正規化したファイル名，拡張子は .fbx) と，そのディレクトリ (一時ファイルを作る場所) を作る．
@@ -260,7 +260,7 @@ static bool  _fbx_output_path(const char* fname, const char* out_dirn, std::stri
 }
 
 
-/*
+/**
 static bool  _fbx_keep_file_mode(FILE* fp, const char* path)
 
 POSIX で，置き換える既存のファイル path が通常のファイルの場合は，その許可属性 (下位 9 ビット) を一時ファイルに設定する．

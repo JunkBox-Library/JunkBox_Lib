@@ -73,7 +73,7 @@ xpがメモリを持っていれば，msgはメモリ管理機能なしになる
 
 
 /**
-template <typename T=uWord> class ExMSGraph : public MSGraph<T>
+`template <typename T=uWord> class ExMSGraph : public MSGraph<T>`
 
     @deprecated 非推奨 (ファイル先頭の説明を参照)．
 
@@ -86,7 +86,7 @@ template <typename T=uWord> class ExMSGraph : public MSGraph<T>
 {
 public:
 //protected:
-    int*    refno;  // メモリ領域への参照オブジェクト数
+    int*    refno;  ///< メモリ領域への参照オブジェクト数
 
 //
 public:
@@ -95,15 +95,15 @@ public:
     ExMSGraph(int* rn=NULL)  { MSGraph<T>::init(); setRefer(rn);}
     virtual ~ExMSGraph(void) {}
 
-    void   set(int x, int y=1, int z=1, T v=(T)0, T b=(T)0, double rz=1.0, int*rn=NULL);
-    void   set(RBound<int> rb, T v=(T)0, T b=(T)0, double rz=1.0, int*rn=NULL);
-    void   mimicry(ExMSGraph<T> s) { set(s.xs, s.ys, s.zs, s.zero, s.base, s.RZxy, NULL);}
+    void   set(int x, int y=1, int z=1, T v=(T)0, T b=(T)0, double rz=1.0, int*rn=NULL);   ///< x*y*z の画像領域を確保し，画素値 v で初期化する．rn は参照数の変数（NULL なら今のものを使う）
+    void   set(RBound<int> rb, T v=(T)0, T b=(T)0, double rz=1.0, int*rn=NULL);   ///< 境界 rb の大きさの画像領域を確保する
+    void   mimicry(ExMSGraph<T> s) { set(s.xs, s.ys, s.zs, s.zero, s.base, s.RZxy, NULL);}   ///< s と同じ大きさの，新しい画像領域を確保する．画素値は複製しない
 
     bool   isNull(void);                                ///< グラフィックデータを持いないか？
     void   free(void);                                  ///< グラフィックデータを開放する（メモリ管理なし兼用）
     void   mfree(bool azero=false);                     ///< グラフィックデータを開放する
     void   ffree(void);                                 ///< グラフィックデータを強制開放する
-    void   setRefer(int* rn);
+    void   setRefer(int* rn);   ///< 参照数の変数 rn を使う．値は 1（画像が無ければ -1）になる．rn の所有権は移らない
 
     ExMSGraph<T> operator= (ExMSGraph<T>& s);
     ExMSGraph<T> operator= (MSGraph<T>& s);
@@ -169,7 +169,7 @@ template <typename T>  bool  ExMSGraph<T>::isNull(void)
 
 
 /**
-template <typename T>  void  ExMSGraph<T>::free(void) 
+`template <typename T>  void  ExMSGraph<T>::free(void)` 
 
 グラフィックデータを開放する
 
@@ -192,7 +192,7 @@ template <typename T>  void  ExMSGraph<T>::free(void)
 
 
 /**
-template <typename T>  void  ExMSGraph<T>::mfree(bool azero) 
+`template <typename T>  void  ExMSGraph<T>::mfree(bool azero)` 
 
 グラフィックデータを開放する
 
@@ -222,7 +222,7 @@ template <typename T>  void  ExMSGraph<T>::mfree(bool azero)
 
 
 /**
-template <typename T>  void  ExMSGraph<T>::ffree() 
+`template <typename T>  void  ExMSGraph<T>::ffree()` 
 
 グラフィックデータを強制的に開放する
 */

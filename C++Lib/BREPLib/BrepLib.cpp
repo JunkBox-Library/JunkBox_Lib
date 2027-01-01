@@ -21,12 +21,14 @@ BrepSolidList::~BrepSolidList(void)
 }
 
 
+/// リストを空にする．登録されている Solid は解放しない．
 void  BrepSolidList::init(void)
 {
     solid_list.clear();
 }
 
 
+/// 登録されている Solid を全て解放し，リストを空にする．
 void  BrepSolidList::free(void)
 {
     BREP_SOLID_LIST::iterator isolid;
@@ -36,6 +38,7 @@ void  BrepSolidList::free(void)
 }
 
 
+/// 登録されている Solid のデータを解放し，リストを空にする．Solid のオブジェクト自体は解放しない．
 void  BrepSolidList::clear(void)
 {
     BREP_SOLID_LIST::iterator isolid;
@@ -118,7 +121,7 @@ int  BrepSolidList::addSolid(MeshObjectData* mesh)
 }
 
 
-/*
+/**
 出力する全てのソリッドの面 (contour) の 3 頂点の座標と法線 (getMerge() が使う値) が有限であることを調べる．
 getMerge() で面を作り直す前に調べる (作り直しでは有限でない面が黙って落ちるので)．
 @retval  1  全て有限 (面が無い場合を含む)

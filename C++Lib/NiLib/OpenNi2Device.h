@@ -1,6 +1,11 @@
 ﻿#ifndef  __JBXL_OPENNI2_DEV_H_
 #define  __JBXL_OPENNI2_DEV_H_
 
+/**
+@brief    OpenNI2/NiTE デバイス ヘッダ
+@file     OpenNi2Device.h
+*/
+
 #ifdef  ENABLE_OPENNI2
 
 #ifdef WIN32
@@ -36,6 +41,7 @@ namespace jbxl {
 //#define   OPENNI2_AUDIO_INDEX     2
 
 
+/// OpenNI2 と NiTE のデバイス．深度，カラー画像，ユーザの検出を扱う．通常は COpenNiTool から使用する．
 class  COpenNi2Device
 {
 public:

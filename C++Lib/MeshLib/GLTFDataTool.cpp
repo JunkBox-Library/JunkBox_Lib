@@ -215,10 +215,10 @@ void  GLTFData::setEngine(int e)
 }
 
 
-// JSON の文字列のリテラル ("..." ．前後の引用符を含む) を dst に作る．str の '"'，'\\'，制御文字 (0x00〜0x1f) はエスケープする．
-// quoted が true で str が引用符で囲まれている場合は，前後の引用符を除いた内容をエスケープする (ジョイント名は "name" の形で保持している)．
-// 以前は名前やパスをエスケープせずに JSON の文字列にしていたので，'"' や '\\' を含む名前で不正な JSON (途中までのパース) になっていた．
-// 確保に失敗した場合は false (dst は空)．
+/// JSON の文字列のリテラル ("..." ．前後の引用符を含む) を dst に作る．str の '"'，'\\'，制御文字 (0x00〜0x1f) はエスケープする．
+/// quoted が true で str が引用符で囲まれている場合は，前後の引用符を除いた内容をエスケープする (ジョイント名は "name" の形で保持している)．
+/// 以前は名前やパスをエスケープせずに JSON の文字列にしていたので，'"' や '\\' を含む名前で不正な JSON (途中までのパース) になっていた．
+/// 確保に失敗した場合は false (dst は空)．
 static bool  _gltf_json_string(const char* str, bool quoted, Buffer* dst)
 {
     *dst = init_Buffer();
@@ -243,8 +243,8 @@ static bool  _gltf_json_string(const char* str, bool quoted, Buffer* dst)
 }
 
 
-// JSON の文字列 str をパースして parent に追加する (json_insert_parse_strict())．完全にパースできた場合だけ追加する．
-// 確保の失敗等でパースが途中で終わった場合 (json_insert_parse() は途中までの内容を追加する) は何も追加せずに NULL．
+/// JSON の文字列 str をパースして parent に追加する (json_insert_parse_strict())．完全にパースできた場合だけ追加する．
+/// 確保の失敗等でパースが途中で終わった場合 (json_insert_parse() は途中までの内容を追加する) は何も追加せずに NULL．
 static tJson*  _gltf_insert(tJson* parent, const char* str)
 {
     if (parent==NULL || str==NULL) return NULL;
@@ -252,14 +252,14 @@ static tJson*  _gltf_insert(tJson* parent, const char* str)
 }
 
 
-// snprintf() の結果が buf (大きさ LBUF．書き込みは LBUF-1 まで) に収まったか (切り詰められた JSON をパースしない)
+/// snprintf() の結果が buf (大きさ LBUF．書き込みは LBUF-1 まで) に収まったか (切り詰められた JSON をパースしない)
 static inline bool  _gltf_fmt_ok(int n)
 {
     return n>=0 && n<LBUF-1;
 }
 
 
-// パスの拡張子が ext か (change_file_extension_Buffer() は確保に失敗しても結果を返さない)
+/// パスの拡張子が ext か (change_file_extension_Buffer() は確保に失敗しても結果を返さない)
 static bool  _gltf_has_ext(Buffer path, const char* ext)
 {
     if (path.buf==NULL || ext==NULL) return false;
@@ -268,7 +268,7 @@ static bool  _gltf_has_ext(Buffer path, const char* ext)
 }
 
 
-// json の文字列の値を，エスケープした str にする (json_set_str_val() はエスケープせず，確保の失敗を返さない)．失敗した場合は false
+/// json の文字列の値を，エスケープした str にする (json_set_str_val() はエスケープせず，確保の失敗を返さない)．失敗した場合は false
 static bool  _gltf_set_str_val(tJson* json, const char* str)
 {
     if (json==NULL || str==NULL) return false;
@@ -329,11 +329,11 @@ void  GLTFData::initGLTF(void)
 // Affine Transfer
 //
 
-// 4x4 行列のまま計算するための補助関数．Joint の計算で使う．
-// （以前の AffineTrans の合成 (operator*) や逆変換 (getInverseAffine()) は成分を経由していたので，せん断を含む行列では近似に
-// なっていた．現在は行列のまま計算するが，Joint の計算はこの補助関数のままにしている．）
-// エラー状態 (行列を確保できず，要素が失われている) の場合は false（m は成分から作った行列）．
-// 行列が無い場合 (free() の後など) は成分から作った行列．それ以外は保持している行列（以前と同じ）．有限かどうかは呼出し側で調べる．
+/// 4x4 行列のまま計算するための補助関数．Joint の計算で使う．
+/// （以前の AffineTrans の合成 (operator*) や逆変換 (getInverseAffine()) は成分を経由していたので，せん断を含む行列では近似に
+/// なっていた．現在は行列のまま計算するが，Joint の計算はこの補助関数のままにしている．）
+/// エラー状態 (行列を確保できず，要素が失われている) の場合は false（m は成分から作った行列）．
+/// 行列が無い場合 (free() の後など) は成分から作った行列．それ以外は保持している行列（以前と同じ）．有限かどうかは呼出し側で調べる．
 static bool  _get_affine_matrix(AffineTrans<double>& a, double m[4][4])
 {
     if (a.is_error() || !a._valid_matrix()) {
@@ -347,8 +347,8 @@ static bool  _get_affine_matrix(AffineTrans<double>& a, double m[4][4])
 }
 
 
-// 3次元ベクトル v の長さを，最大の絶対値で割ってから計算する (極小・極大の値で 2乗がアンダーフロー・オーバーフローしない)．
-// 0 ベクトルは 0，有限でない成分がある場合は -1．
+/// 3次元ベクトル v の長さを，最大の絶対値で割ってから計算する (極小・極大の値で 2乗がアンダーフロー・オーバーフローしない)．
+/// 0 ベクトルは 0，有限でない成分がある場合は -1．
 static double  _gltf_stable_length(const double v[3])
 {
     if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2])) return -1.0;
@@ -359,15 +359,15 @@ static double  _gltf_stable_length(const double v[3])
 }
 
 
-#define  JBXL_GLTF_TRS_ORTHO_EPS   1.0e-6               // 0 でない列の単位方向の内積の許容値 (直交の判定)
+#define  JBXL_GLTF_TRS_ORTHO_EPS   1.0e-6               ///< 0 でない列の単位方向の内積の許容値 (直交の判定)
 
-// 有限なアフィン行列 m の線形部分（左上の 3x3）の列を調べる．TRS（平行移動 * 回転 * スケール）の線形部分は回転行列の各列を
-// スケールした行列なので，0 でない列は互いに直交する（せん断を含まない）．
-// - 全ての成分が厳密に 0 の列だけをスケール 0 の列とする (zero[k]=true)．絶対的な閾値も，最大の列に対する相対的な閾値も使わない
-//   (1e-30 等の極小の 0 でない列もスケールとして残す．極小でも他の列と直交しない列は，丸めの残りとして消さずに TRS で表せないとする)．
-// - 0 でない列は，最大の絶対値で縮尺して長さ len[k] と単位方向 u[k] を求め，直交は単位方向の内積の絶対値が JBXL_GLTF_TRS_ORTHO_EPS
-//   以下で判定する（大きな列があっても小さな列の方向を無視しない）．
-// @retval false  有限でない，又は直交しない 0 でない列がある (TRS で表せない)．
+/// 有限なアフィン行列 m の線形部分（左上の 3x3）の列を調べる．TRS（平行移動 * 回転 * スケール）の線形部分は回転行列の各列を
+/// スケールした行列なので，0 でない列は互いに直交する（せん断を含まない）．
+/// - 全ての成分が厳密に 0 の列だけをスケール 0 の列とする (zero[k]=true)．絶対的な閾値も，最大の列に対する相対的な閾値も使わない
+///   (1e-30 等の極小の 0 でない列もスケールとして残す．極小でも他の列と直交しない列は，丸めの残りとして消さずに TRS で表せないとする)．
+/// - 0 でない列は，最大の絶対値で縮尺して長さ len[k] と単位方向 u[k] を求め，直交は単位方向の内積の絶対値が JBXL_GLTF_TRS_ORTHO_EPS
+///   以下で判定する（大きな列があっても小さな列の方向を無視しない）．
+/// @retval false  有限でない，又は直交しない 0 でない列がある (TRS で表せない)．
 static bool  _gltf_trs_columns(const double m[4][4], double len[3], double u[3][3], bool zero[3])
 {
     for (int k=0; k<3; k++) {
@@ -407,7 +407,7 @@ static void  _mul_matrix4(const double a[4][4], const double b[4][4], double c[4
 }
 
 
-// 全ての要素が有限か
+/// 全ての要素が有限か
 static bool  _finite_matrix4(const double m[4][4])
 {
     for (int i=0; i<4; i++) for (int j=0; j<4; j++) if (!std::isfinite(m[i][j])) return false;
@@ -415,7 +415,7 @@ static bool  _finite_matrix4(const double m[4][4])
 }
 
 
-// 全ての要素が有限で，float に変換できる範囲 (絶対値が FLT_MAX 以下) か．float で出力する行列 (IBM，Armature) の検査
+/// 全ての要素が有限で，float に変換できる範囲 (絶対値が FLT_MAX 以下) か．float で出力する行列 (IBM，Armature) の検査
 static bool  _float_matrix4(const double m[4][4])
 {
     for (int i=0; i<4; i++) for (int j=0; j<4; j++) if (!std::isfinite(m[i][j]) || fabs(m[i][j])>(double)FLT_MAX) return false;
@@ -423,15 +423,15 @@ static bool  _float_matrix4(const double m[4][4])
 }
 
 
-// 有限で，float に変換できる範囲 (絶対値が FLT_MAX 以下) か．範囲外の値の float へのキャストは未定義動作になる
+/// 有限で，float に変換できる範囲 (絶対値が FLT_MAX 以下) か．範囲外の値の float へのキャストは未定義動作になる
 static bool  _float_value(double v)
 {
     return std::isfinite(v) && fabs(v)<=(double)FLT_MAX;
 }
 
 
-// v を float に変換した値を，JSON の数値の文字列にする (有効桁数 JBXL_GLTF_FLOAT_PREC．元の float に戻せる．小数点は '.')．
-// BIN データと同じ float の値になる．float で表せない値，又は str が小さい場合は false (str は空文字列)．
+/// v を float に変換した値を，JSON の数値の文字列にする (有効桁数 JBXL_GLTF_FLOAT_PREC．元の float に戻せる．小数点は '.')．
+/// BIN データと同じ float の値になる．float で表せない値，又は str が小さい場合は false (str は空文字列)．
 static bool  _gltf_float_str(char* str, int len, double v)
 {
     if (str==NULL || len<=0) return false;
@@ -441,8 +441,8 @@ static bool  _gltf_float_str(char* str, int len, double v)
 }
 
 
-// v を float に変換した値を，JSON の配列に追加する (_gltf_float_str() と同じ表記)．
-// float で表せない値，配列でない，又はメモリを確保できない場合は false．
+/// v を float に変換した値を，JSON の配列に追加する (_gltf_float_str() と同じ表記)．
+/// float で表せない値，配列でない，又はメモリを確保できない場合は false．
 static bool  _gltf_append_float(tJson* array, double v)
 {
     if (array==NULL || !_float_value(v)) return false;
@@ -450,8 +450,8 @@ static bool  _gltf_append_float(tJson* array, double v)
 }
 
 
-// parent に末っ子として値のノードが追加されたか (before は追加前の末っ子)．json_append_array_int_val()，json_append_obj_int_val() は
-// void で，確保の失敗を返さない (値の無いノードを追加する場合もある) ので，追加したノードを確認する．
+/// parent に末っ子として値のノードが追加されたか (before は追加前の末っ子)．json_append_array_int_val()，json_append_obj_int_val() は
+/// void で，確保の失敗を返さない (値の無いノードを追加する場合もある) ので，追加したノードを確認する．
 static bool  _gltf_last_value_ok(tJson* parent, tJson* before)
 {
     if (parent==NULL) return false;
@@ -460,7 +460,7 @@ static bool  _gltf_last_value_ok(tJson* parent, tJson* before)
 }
 
 
-// 整数 val を JSON の配列に追加する (json_append_array_int_val() と同じ対象)．失敗した場合は false．
+/// 整数 val を JSON の配列に追加する (json_append_array_int_val() と同じ対象)．失敗した場合は false．
 static bool  _gltf_append_int(tJson* json, int val)
 {
     if (json==NULL) return false;
@@ -473,7 +473,7 @@ static bool  _gltf_append_int(tJson* json, int val)
 }
 
 
-// "key":val (val は整数) を JSON のオブジェクトに追加する (json_append_obj_int_val() と同じ対象)．失敗した場合は false．
+/// "key":val (val は整数) を JSON のオブジェクトに追加する (json_append_obj_int_val() と同じ対象)．失敗した場合は false．
 static bool  _gltf_append_obj_int(tJson* json, const char* key, int val)
 {
     if (json==NULL || key==NULL) return false;
@@ -488,8 +488,8 @@ static bool  _gltf_append_obj_int(tJson* json, const char* key, int val)
 }
 
 
-// 名前を含むノード (名前をエスケープして _gltf_insert() で作る) が，"name" と key (NULL でない場合．値を持つこと) を持つか．
-// _gltf_insert() は完全にパースできた場合だけ追加するが，念のために内容も確認する．
+/// 名前を含むノード (名前をエスケープして _gltf_insert() で作る) が，"name" と key (NULL でない場合．値を持つこと) を持つか．
+/// _gltf_insert() は完全にパースできた場合だけ追加するが，念のために内容も確認する．
 static bool  _gltf_named_node_ok(tJson* node, const char* key)
 {
     if (node==NULL) return false;
@@ -500,8 +500,8 @@ static bool  _gltf_named_node_ok(tJson* node, const char* key)
 }
 
 
-// 部分ピボット選択付きの Gauss-Jordan 法．特異な場合 (ピボットの絶対値が JBXL_EPS 未満)，入力，演算の途中，結果のいずれかに
-// 有限でない値がある場合は false (inv は変更しない)．NaN の比較は false になるので，ピボットの判定は「JBXL_EPS 以上でない」で行う．
+/// 部分ピボット選択付きの Gauss-Jordan 法．特異な場合 (ピボットの絶対値が JBXL_EPS 未満)，入力，演算の途中，結果のいずれかに
+/// 有限でない値がある場合は false (inv は変更しない)．NaN の比較は false になるので，ピボットの判定は「JBXL_EPS 以上でない」で行う．
 static bool  _inv_matrix4(const double m[4][4], double inv[4][4])
 {
     if (!_finite_matrix4(m)) return false;
@@ -540,8 +540,8 @@ static bool  _inv_matrix4(const double m[4][4], double inv[4][4])
 }
 
 
-// IBM = inverse_bind[jnt] * bind_shape (UE の場合は * ue_trans) を行列のまま計算する．
-// 行列がエラー状態 (確保の失敗) の場合は false．
+/// IBM = inverse_bind[jnt] * bind_shape (UE の場合は * ue_trans) を行列のまま計算する．
+/// 行列がエラー状態 (確保の失敗) の場合は false．
 static bool  _get_ibm_matrix(SkinJointData* skin_joint, int jnt, AffineTrans<double>* ue_trans, double m[4][4])
 {
     double bs[4][4];
@@ -557,7 +557,7 @@ static bool  _get_ibm_matrix(SkinJointData* skin_joint, int jnt, AffineTrans<dou
 }
 
 
-// joints_list (先頭のアンカーの次 top から) の中で，jl の親ジョイントの位置（順番）を返す．無い場合は -1
+/// joints_list (先頭のアンカーの次 top から) の中で，jl の親ジョイントの位置（順番）を返す．無い場合は -1
 static int  _get_joint_parent_num(tList* top, tList* jl)
 {
     int num = 0;
@@ -570,13 +570,13 @@ static int  _get_joint_parent_num(tList* top, tList* jl)
 
 
 #define  JBXL_GLTF_TRS_EPS   1.0e-6
-#define  JBXL_GLTF_SIMILAR_EPS 1.0e-2   // 相似変換とみなす相対誤差
-#define  JBXL_GLTF_JOINT_EPS 1.0e-3     // SHELL 間でジョイントの行列が一致するとみなす誤差 (ジョイント空間)
+#define  JBXL_GLTF_SIMILAR_EPS 1.0e-2   ///< 相似変換とみなす相対誤差
+#define  JBXL_GLTF_JOINT_EPS 1.0e-3     ///< SHELL 間でジョイントの行列が一致するとみなす誤差 (ジョイント空間)
 
 static void  _gltf_rotation_quaternion(const double c[3][3], double q[4]);
 
-// アフィン変換行列を translation (3), rotation (quaternion x, y, z, w), scale (3) に分解して trs[10] に格納する．
-// 3x3 部分の列ベクトルが直交していない（せん断がある）場合は false を返す（trs には近似値が入る）．
+/// アフィン変換行列を translation (3), rotation (quaternion x, y, z, w), scale (3) に分解して trs[10] に格納する．
+/// 3x3 部分の列ベクトルが直交していない（せん断がある）場合は false を返す（trs には近似値が入る）．
 static bool  _decompose_matrix4(const double m[4][4], double trs[10])
 {
     double c[3][3];     // c[k] は k列目の列ベクトル
@@ -605,8 +605,8 @@ static bool  _decompose_matrix4(const double m[4][4], double trs[10])
 }
 
 
-// 列ベクトル c[0]〜c[2] を列とする回転行列 (r[i][j] = c[j][i]) から Shepperd の方法で quaternion (x, y, z, w) を求めて q[4] に格納する．
-// w は 0 以上にし，長さを 1 に正規化する（長さがほぼ 0 の場合は単位 quaternion）．
+/// 列ベクトル c[0]〜c[2] を列とする回転行列 (r[i][j] = c[j][i]) から Shepperd の方法で quaternion (x, y, z, w) を求めて q[4] に格納する．
+/// w は 0 以上にし，長さを 1 に正規化する（長さがほぼ 0 の場合は単位 quaternion）．
 static void  _gltf_rotation_quaternion(const double c[3][3], double q[4])
 {
     double r11 = c[0][0], r12 = c[1][0], r13 = c[2][0];
@@ -637,9 +637,9 @@ static void  _gltf_rotation_quaternion(const double c[3][3], double q[4])
 }
 
 
-#define  JBXL_GLTF_TRS_CHECK_EPS  1.0e-5   // TRS から作り直した行列と元の行列の許容誤差 (相対)
+#define  JBXL_GLTF_TRS_CHECK_EPS  1.0e-5   ///< TRS から作り直した行列と元の行列の許容誤差 (相対)
 
-// 単位ベクトル v に直交する単位ベクトルを決定的に選んで w に返す（v の成分の絶対値が最も小さい軸方向から v の成分を除いて正規化）
+/// 単位ベクトル v に直交する単位ベクトルを決定的に選んで w に返す（v の成分の絶対値が最も小さい軸方向から v の成分を除いて正規化）
 static void  _gltf_orthogonal_vector(const double v[3], double w[3])
 {
     int k = 0;
@@ -661,13 +661,13 @@ static void  _gltf_cross(const double a[3], const double b[3], double c[3])
 }
 
 
-// TRS (trs[10]: translation, rotation (x, y, z, w), scale) を float に変換した値から T*R*S の行列を作り，m と列ごとに比べる．
-// 線形部分の各列 j の許容誤差は，0 でない (スケールとして残した) 列は JBXL_GLTF_TRS_CHECK_EPS * len[j] (列自身の長さに対する相対誤差．
-// 大きな別の列があっても小さな列の消失や方向の誤りを許さない)，0 の列は 0 (スケールも厳密に 0)．
-// 平行移動は JBXL_GLTF_TRS_CHECK_EPS * (|m[i][3]|．1 未満なら 1)．
-// 0 でない列のスケールが float で 0 になる場合は false．float の非正規化数のスケールは一律には拒否せず，列の相対誤差が許容誤差以内
-// なら受理する (例: 2^-140 は float で正確に表せるので受理．1e-44 程度は float の丸めの相対誤差が 1e-5 を超えるので false)．
-// 許容誤差は，float への変換の丸め (相対 6.0e-8 程度) と，直交性の許容 (JBXL_GLTF_TRS_ORTHO_EPS) を含む値にしている．
+/// TRS (trs[10]: translation, rotation (x, y, z, w), scale) を float に変換した値から T*R*S の行列を作り，m と列ごとに比べる．
+/// 線形部分の各列 j の許容誤差は，0 でない (スケールとして残した) 列は JBXL_GLTF_TRS_CHECK_EPS * len[j] (列自身の長さに対する相対誤差．
+/// 大きな別の列があっても小さな列の消失や方向の誤りを許さない)，0 の列は 0 (スケールも厳密に 0)．
+/// 平行移動は JBXL_GLTF_TRS_CHECK_EPS * (|m[i][3]|．1 未満なら 1)．
+/// 0 でない列のスケールが float で 0 になる場合は false．float の非正規化数のスケールは一律には拒否せず，列の相対誤差が許容誤差以内
+/// なら受理する (例: 2^-140 は float で正確に表せるので受理．1e-44 程度は float の丸めの相対誤差が 1e-5 を超えるので false)．
+/// 許容誤差は，float への変換の丸め (相対 6.0e-8 程度) と，直交性の許容 (JBXL_GLTF_TRS_ORTHO_EPS) を含む値にしている．
 static bool  _gltf_trs_reconstruct_ok(const double m[4][4], const double trs[10], const double len[3], const bool zero[3])
 {
     double f[10];
@@ -697,12 +697,12 @@ static bool  _gltf_trs_reconstruct_ok(const double m[4][4], const double trs[10]
 }
 
 
-// 特異な (スケール 0 の列を含む) 又はスケールが極小で成分に分解できなかった有限なアフィン行列 m を，glTF のノードの TRS
-// (trs[10]: translation, rotation (x, y, z, w), scale) に分解する．列の判定は _gltf_trs_columns() (全ての成分が 0 の列がスケール 0．
-// 0 でない列は単位方向で直交を確認する)．回転の基底は 0 でない列の方向とし，スケール 0 の列の方向は外積等で決定的に補って
-// 右手系の正規直交基底にする．0 でない列が 3つで左手系 (行列式が負) の場合は，1列目のスケールを負にする (_decompose_matrix4() と同じ)．
-// 全ての列が 0 の場合は単位回転．作った TRS を float に変換して T*R*S を作り直し，列ごとに m と一致することを確認する．
-// @retval false  0 でない列が直交しない，有限でない，float で表せない，又は作り直した行列が一致しない（呼出し側で data_error）．
+/// 特異な (スケール 0 の列を含む) 又はスケールが極小で成分に分解できなかった有限なアフィン行列 m を，glTF のノードの TRS
+/// (trs[10]: translation, rotation (x, y, z, w), scale) に分解する．列の判定は _gltf_trs_columns() (全ての成分が 0 の列がスケール 0．
+/// 0 でない列は単位方向で直交を確認する)．回転の基底は 0 でない列の方向とし，スケール 0 の列の方向は外積等で決定的に補って
+/// 右手系の正規直交基底にする．0 でない列が 3つで左手系 (行列式が負) の場合は，1列目のスケールを負にする (_decompose_matrix4() と同じ)．
+/// 全ての列が 0 の場合は単位回転．作った TRS を float に変換して T*R*S を作り直し，列ごとに m と一致することを確認する．
+/// @retval false  0 でない列が直交しない，有限でない，float で表せない，又は作り直した行列が一致しない（呼出し側で data_error）．
 static bool  _gltf_singular_trs(const double m[4][4], double trs[10])
 {
     if (!_finite_matrix4(m)) return false;
@@ -757,7 +757,7 @@ static bool  _gltf_singular_trs(const double m[4][4], double trs[10])
 }
 
 
-// 3x3 部分の最大の絶対値
+/// 3x3 部分の最大の絶対値
 static double  _max_abs_matrix3(const double m[4][4])
 {
     double mx = 0.0;
@@ -766,7 +766,7 @@ static double  _max_abs_matrix3(const double m[4][4])
 }
 
 
-// 3x3 部分が相似変換（直交行列 x 等方スケール）か．tol は相対誤差
+/// 3x3 部分が相似変換（直交行列 x 等方スケール）か．tol は相対誤差
 static bool  _is_similarity_matrix3(const double m[4][4], double tol)
 {
     double n[3];
@@ -784,7 +784,7 @@ static bool  _is_similarity_matrix3(const double m[4][4], double tol)
 }
 
 
-// 3x3 部分を極分解して直交行列部分を r に返す (r の並進は 0)．R(k+1) = (R(k) + R(k)^-T)/2 の反復
+/// 3x3 部分を極分解して直交行列部分を r に返す (r の並進は 0)．R(k+1) = (R(k) + R(k)^-T)/2 の反復
 static bool  _polar_rotation_matrix3(const double m[4][4], double r[4][4])
 {
     double a[4][4], inv[4][4];
@@ -1515,7 +1515,7 @@ void  GLTFData::addNodes(AffineTrans<double>* affine)
 }
 
 
-// SL のボーン (mPelvis, mFaceRoot など．名前が m で始まる) か．コリジョンボリューム (PELVIS など) は大文字で始まる
+/// SL のボーン (mPelvis, mFaceRoot など．名前が m で始まる) か．コリジョンボリューム (PELVIS など) は大文字で始まる
 static bool  _is_sl_bone_name(const std::string& name)
 {
     size_t pos = (!name.empty() && name[0]=='"') ? 1 : 0;
@@ -1523,9 +1523,9 @@ static bool  _is_sl_bone_name(const std::string& name)
 }
 
 
-// SL のボーンの inverse_bind (joint.inv) の線形部分 (3x3) で，最も多くのボーンが共有するものを lmat に返す．
-// SL のボーンは既定の姿勢で回転もスケールも持たないので，その inverse_bind の線形部分はバインド空間からジョイント空間への変換になる．
-// コリジョンボリュームは独自の回転とスケールを持つので使わない．ボーンが無い場合は false．
+/// SL のボーンの inverse_bind (joint.inv) の線形部分 (3x3) で，最も多くのボーンが共有するものを lmat に返す．
+/// SL のボーンは既定の姿勢で回転もスケールも持たないので，その inverse_bind の線形部分はバインド空間からジョイント空間への変換になる．
+/// コリジョンボリュームは独自の回転とスケールを持つので使わない．ボーンが無い場合は false．
 static bool  _get_common_linear_matrix(std::vector<GLTFSkeletonJoint>& joints, double lmat[4][4])
 {
     int num = (int)joints.size();
@@ -1554,7 +1554,7 @@ static bool  _get_common_linear_matrix(std::vector<GLTFSkeletonJoint>& joints, d
 }
 
 
-// 正規の階層 tmpl の名前からインデックスへの対応を作る．名前の重複，親のインデックスの範囲外，循環がある場合は false
+/// 正規の階層 tmpl の名前からインデックスへの対応を作る．名前の重複，親のインデックスの範囲外，循環がある場合は false
 static bool  _joints_template_index(const GLTFJointsTemplate& tmpl, std::map<std::string, int>& index)
 {
     index.clear();
@@ -1573,14 +1573,14 @@ static bool  _joints_template_index(const GLTFJointsTemplate& tmpl, std::map<std
 }
 
 
-// スケルトンの全ての SHELL の階層 (vjoints, vparents) と矛盾しない一つの木 (parent) を作る (FBXDataTool の _fbx_merge_hierarchy() と同じ)．
-// names はスケルトンのジョイントの名前．
-// 正規の階層 tmpl がある場合: ジョイント j の親は，tmpl での j の祖先のうちスケルトンにある最も近いもの (無い場合は根)．
-//   tmpl に無いジョイントがある場合は false．
-// tmpl が無い場合: j の親は，j を含む各 SHELL での親の候補のうち，他の全ての候補を祖先に持つもの (最も深いもの)．祖先の関係は，
-//   全ての SHELL の親子の関係を合わせて推移的に辿る．そのような候補が無い場合は false (関係が分からないものは推測しない)．
-// どちらの場合も，循環する場合，統合した木を各 SHELL のジョイントに制限したときの最も近い祖先がその SHELL での親と一致しない
-// 場合は false (矛盾)．
+/// スケルトンの全ての SHELL の階層 (vjoints, vparents) と矛盾しない一つの木 (parent) を作る (FBXDataTool の _fbx_merge_hierarchy() と同じ)．
+/// names はスケルトンのジョイントの名前．
+/// 正規の階層 tmpl がある場合: ジョイント j の親は，tmpl での j の祖先のうちスケルトンにある最も近いもの (無い場合は根)．
+///   tmpl に無いジョイントがある場合は false．
+/// tmpl が無い場合: j の親は，j を含む各 SHELL での親の候補のうち，他の全ての候補を祖先に持つもの (最も深いもの)．祖先の関係は，
+///   全ての SHELL の親子の関係を合わせて推移的に辿る．そのような候補が無い場合は false (関係が分からないものは推測しない)．
+/// どちらの場合も，循環する場合，統合した木を各 SHELL のジョイントに制限したときの最も近い祖先がその SHELL での親と一致しない
+/// 場合は false (矛盾)．
 static bool  _merge_joint_hierarchy(const std::vector<std::string>& names, const std::vector<std::vector<int> >& vjoints,
                                     const std::vector<std::vector<int> >& vparents, const GLTFJointsTemplate* tmpl, std::vector<int>& parent)
 {
@@ -1671,7 +1671,7 @@ static bool  _merge_joint_hierarchy(const std::vector<std::string>& names, const
 }
 
 
-// スケルトンのジョイントの名前
+/// スケルトンのジョイントの名前
 static std::vector<std::string>  _skeleton_joint_names(const std::vector<GLTFSkeletonJoint>& joints)
 {
     std::vector<std::string> names(joints.size());
@@ -1735,7 +1735,7 @@ bool  GLTFData::setJointsHierarchy(tList* hierarchy)
 }
 
 
-// スケルトン a と b の内容を交換する（例外を投げない）
+/// スケルトン a と b の内容を交換する（例外を投げない）
 static void  _swap_skeleton(GLTFSkeleton& a, GLTFSkeleton& b)
 {
     a.joints.swap(b.joints);
@@ -2409,7 +2409,7 @@ void  GLTFData::addMaterials(MeshFacetNode* facet)
 }
 
 
-/*
+/**
 OpenSim (Blinn-Phong) のパラメータから PBR の smoothness (= 1 - roughness) を求める．
 
 Unity 用の SelectOARShader.cs (URP) の GetSmoothness() と同じ表．どちらかを変更する場合は両方を直すこと．
@@ -3269,7 +3269,7 @@ SHELL毎に呼び出され，SHELL中の全FACETのジオメトリ情報を this
 
 @param  facet           SHELL中の FACETの先頭データ．
 @param  shell_indexes   SHELL中の indexデータの総数．
-@param  shell_vetexes   SHELL中の vertexデータの総数．
+@param  shell_vertexes  SHELL中の vertexデータの総数．
 @param  skin_joint      SHELLの Joint情報へのポインタ．
 @param  ue_trans        UE5 Bug 修正用 Affine変換行列．addNode() で変換した分を元に戻すための逆行列．
 */

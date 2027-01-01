@@ -133,6 +133,7 @@ void  COpenNi2Device::free(void)
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Create/Delete Generators
 
+/// デバイスを開く．fname に ONI ファイルを指定すると録画を再生し，NULL なら最初に見つかったデバイスを使う．
 BOOL  COpenNi2Device::create_Context(char* fname)
 {
     if (context==NULL) {
@@ -163,6 +164,7 @@ BOOL  COpenNi2Device::create_Context(char* fname)
 }
 
 
+/// 深度（と use_image が TRUE ならカラー画像）を，ONI ファイル fname に録画する準備をする．
 BOOL  COpenNi2Device::create_Recorder(char* fname, BOOL use_image)
 {
     if (fname==NULL) {
@@ -529,6 +531,7 @@ BOOL  COpenNi2Device::set_DepthData(void)
 }
 
 
+/// ユーザの検出結果のフレームを読み込む．成功すれば TRUE．
 BOOL  COpenNi2Device::set_SceneData(void) 
 {
     if (user!=NULL) {

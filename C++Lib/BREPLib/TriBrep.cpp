@@ -286,9 +286,9 @@ void  jbxl::FillShortageWings(BREP_SOLID* solid, int method, bool mode)
 
 @param  solid   ソリッドデータへのポインタ
 @param  method  @b 1: 三番目のVertexを探すアルゴリズムは Next.
-@param  method  @b 2: 三番目のVertexを探すアルゴリズムは Near.
+@n              @b 2: 三番目のVertexを探すアルゴリズムは Near.
 @param  mode    @b true : 多重Edgeを認める．
-@param  mode    @b false: 多重Edgeを認めない．
+@n              @b false: 多重Edgeを認めない．
 */
 DllExport void  jbxl::FillShortageWings(BREP_SOLID* solid, int method, bool mode)
 {
@@ -333,7 +333,7 @@ Contours List と Wings Listの内容は保障される．
 
 @param  solid  ソリッドデータへのポインタ
 @param  mode   @b true : 多重Edgeを認める．
-@param  mode   @b false: 多重Edgeを認めない．
+@n             @b false: 多重Edgeを認めない．
 */
 DllExport int  jbxl::FillShortageWings_Next(BREP_SOLID* solid, bool mode)
 {
@@ -379,7 +379,7 @@ Contours List と Wings Listの内容は保障される．
 
 @param  solid  ソリッドデータへのポインタ
 @param  mode   @b true : 多重Edgeを認める．
-@param  mode   @b false: 多重Edgeを認めない．
+@n             @b false: 多重Edgeを認めない．
 */
 DllExport int  jbxl::FillShortageWings_Near(BREP_SOLID* solid, bool mode)
 {
@@ -483,7 +483,7 @@ Shellに対して，vert[0]〜vert[2]の三角形Contourを補充する．
 @param          shell  シェルデータへのポインタ
 @param[in,out]  vert   頂点情報．補填された三角形の頂点情報が追加される．
 @param          mode   @b true:  多重Edgeを認める．
-@param          mode   @b false: 多重Edgeを認めない．
+@n                     @b false: 多重Edgeを認めない．
 */
 DllExport bool  jbxl::PatchupContour(BREP_SHELL* shell, BREP_VERTEX** vert, bool mode)
 {
@@ -869,10 +869,10 @@ DllExport int  jbxl::IsAtLine(BREP_VERTEX** v)
     TVector<double> vect3 = Vertex2TVector(v[2]) - vect1;
     vect1 = vect1 - vect;
 
-    // ProportionVector(v1, v2) は，v1, v2 がともにトレランス内で零ベクトル（関係する点がトレランス内で一致する）の場合，
-    // 比例係数を決められないので -HUGE_VALF を返す（以前はこの場合に 0 除算になっていた）．
-    // この場合は点が一致した縮退した三角形なので，ProportionVector() を呼ぶ前に，その段階で直線上にあると判定する．
-    // （零ベクトルの判定は ProportionVector() 内のトレランスの判定と同じ）
+    /// ProportionVector(v1, v2) は，v1, v2 がともにトレランス内で零ベクトル（関係する点がトレランス内で一致する）の場合，
+    /// 比例係数を決められないので -HUGE_VALF を返す（以前はこの場合に 0 除算になっていた）．
+    /// この場合は点が一致した縮退した三角形なので，ProportionVector() を呼ぶ前に，その段階で直線上にあると判定する．
+    /// （零ベクトルの判定は ProportionVector() 内のトレランスの判定と同じ）
     #define  IS_ZERO_TVECTOR(v)  ((v).n<Max((v).t, Zero_Eps))
 
     int mode = 0;
@@ -1071,6 +1071,7 @@ DllExport bool  jbxl::CollisionTriContour3D(BREP_CONTOUR* contour1, BREP_CONTOUR
 }
 
 
+/// 同じ平面にある 2つの三角形の Contour が衝突しているかどうかをチェックする．
 DllExport bool  jbxl::CollisionTriContour2D(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2)
 {
     double  uc, vc, tm, um, ut, vt, tmt, umt;
@@ -1150,6 +1151,7 @@ DllExport bool  jbxl::CollisionTriContour2D(BREP_CONTOUR* contour1, BREP_CONTOUR
 }
 
 
+/// contour1 の頂点または辺の中点が，同じ平面にある三角形 contour2 の内部にあるかどうかをチェックする．contour2 の directR, directS, directRS を予め計算しておくこと．
 DllExport bool  jbxl::IsInTriangle(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2)
 {
     double  tc, uc, tt, ut;
@@ -1180,6 +1182,7 @@ DllExport bool  jbxl::IsInTriangle(BREP_CONTOUR* contour1, BREP_CONTOUR* contour
                 return true;
             }
         }
+        wing = wing->next;
     }
     return false;
 }
@@ -1202,6 +1205,7 @@ DllExport bool  jbxl::SamePlaneContour(BREP_CONTOUR* contour1, BREP_CONTOUR* con
         if (Xabs(um)<Max(umt, Zero_Eps) && Xabs(tm)<Max(tmt, Zero_Eps)) {
             lineno++;
         }
+        wing = wing->next;
     }
 
     if (lineno>=2) return true;
@@ -1209,6 +1213,7 @@ DllExport bool  jbxl::SamePlaneContour(BREP_CONTOUR* contour1, BREP_CONTOUR* con
 }
 
 
+/// 2つの三角形の Contour が共有する頂点の数（0～3）を返す．
 DllExport int  jbxl::CommonVertex(BREP_CONTOUR* contour1, BREP_CONTOUR* contour2)
 {
     BREP_VERTEX_LIST  vertex_list;
@@ -1507,6 +1512,7 @@ DllExport int  jbxl::CloseTriSolid(BREP_SOLID* solid, bool check, CVCounter* cou
 }
 
 
+/// wing1 の終点と wing2 の始点が同じ頂点かどうかを返す．
 DllExport  bool  jbxl::IsConnectEdges(BREP_WING* wing1, BREP_WING* wing2)
 {
     if (GetWingOtherSide(wing1)->vertex==wing2->vertex) return true;

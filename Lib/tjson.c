@@ -1,6 +1,6 @@
 /**
 @brief   Tiny JSON ライブラリ 
-@file    tjson.c
+@file
 @version 1.3.0
 @author  Fumi.Iseki (C)
 @date    2027/01/01
@@ -704,8 +704,8 @@ tJson*  json_parse_seq(tJson* json, const char* str, int num)
 // 逆 Parser
 //
 
-// 逆パース用のバッファ追加関数 (txml.c の _xml_cat_s2Buffer() と同じ)．追加に失敗した場合は buf->state に負数を設定する．
-// buf->state が負数の場合は何もしない．str (src) が NULL の場合は何も追加しない (エラーではない．従来の出力と同じ)．
+/// 逆パース用のバッファ追加関数 (txml.c の _xml_cat_s2Buffer() と同じ)．追加に失敗した場合は buf->state に負数を設定する．
+/// buf->state が負数の場合は何もしない．str (src) が NULL の場合は何も追加しない (エラーではない．従来の出力と同じ)．
 static void  _json_cat_s2Buffer(const void* str, Buffer* buf)
 {
     if (buf==NULL || buf->state<0 || str==NULL) return;
@@ -739,8 +739,8 @@ ppに格納された tJsonデータを mode に従って，元の書式に戻し
 
 @param  pp     tJsonデータが格納されたツリーへのポインタ
 @param  mode   @b JSON_ONELINE_FORMAT 改行なしの一行にする．
-@param  mode   @b JSON_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
-@param  mode   @b JSON_INDENT_FORMAT  先頭にインデント("    ")をつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
+@n             @b JSON_CRLF_FORMAT    ノードの終わりを CR(0x0d), LF(0x0a)で改行する．
+@n             @b JSON_INDENT_FORMAT  先頭にインデント("    ")をつけ，ノードごとに改行 CR LF (0x0d,0x0a)する．
 @return 変換したJSONデータを格納した Buffer変数．
 @return バッファの確保，又は連結に失敗した場合は空の Buffer（buf.buf==NULL）．不完全な JSON は返さない
         （以前は連結の失敗を調べずに，値の欠けた JSON を返していた）．
@@ -956,8 +956,8 @@ tJsonデータを modeに従って，fp に出力する.
 @param  fp     出力先のファイルポインタ
 @param  json   tJsonデータが格納されたツリーへのポインタ
 @param  mode   @b JSON_ONELINE_FORMAT 改行なしの一行にする．
-@param  mode   @b JSON_CRLF_FORMAT    ノードの終わりを CR LF(0x0d, 0x0a) で改行する．
-@param  mode   @b JSON_INDENT_FORMAT  先頭にインデント(TAB 0x09)をつけ，ノードごとに改行 CR LF (0x0d, 0x0a)する．
+@n             @b JSON_CRLF_FORMAT    ノードの終わりを CR LF(0x0d, 0x0a) で改行する．
+@n             @b JSON_INDENT_FORMAT  先頭にインデント(TAB 0x09)をつけ，ノードごとに改行 CR LF (0x0d, 0x0a)する．
 */
 void  print_json(FILE* fp, tJson* json, int mode)
 {
@@ -1243,7 +1243,7 @@ tJson*  json_insert_child(tJson* parent, tJson* child)
 }
 
 
-/*
+/**
 tJson*  _json_insert_parsed_tree(tJson* parent, tJson* jcld)
 
 json_parse() の結果（一時ツリー）を json_insert_child() で parent に挿入する．
@@ -1312,7 +1312,7 @@ static tJson*  _json_insert_parsed_tree(tJson* parent, tJson* jcld)
 }
 
 
-/*
+/**
 int  _json_parsed_ok(tJson* jcld)
 
 json_parse() の結果が完全にパースできたもの（アンカーで state が JBXL_JSON_PARSED）か．
@@ -1330,10 +1330,10 @@ static int  _json_parsed_ok(tJson* jcld)
 }
 
 
-/*
+/**
 int  _json_make_key_str(Buffer* buf, const char* key, const char* tail)
 
-{"key"<tail>} の文字列を buf に作る（key が " で囲まれていない場合は " で囲む）．
+{"key"@<tail@>} の文字列を buf に作る（key が " で囲まれていない場合は " で囲む）．
 確保に失敗した場合は FALSE（buf は解放済み）．以前は確保失敗を無視して，空のキー等の別の文字列をパースしていた．
 */
 static int  _json_make_key_str(Buffer* buf, const char* key, const char* tail)
@@ -1651,8 +1651,8 @@ parent の子として child そのものを 直接結合する(add_tTreeを使�
 child の TOPが ANCHORノードまたは JSON_TEMP_NODE の場合，そのノードは削除され，*child は書き換えられる．
 
 @param       parent  結合対象の JSONノード
-@param[in]   child   結合するJSONノード
-@param[out]  child   child のTOPがANCHOR または JSON_TEMP_NODE の場合，そのノードを削除したjsonツリーのTOP.
+@param[in,out]   child   結合するJSONノード
+@n                   child のTOPがANCHOR または JSON_TEMP_NODE の場合，そのノードを削除したjsonツリーのTOP.
 @return      結合結果の JSON Treeの TOP
 */
 tJson*   join_json(tJson* parent, tJson** child)
@@ -1681,6 +1681,7 @@ tJson*  search_top_bracket_json(tJson* pp, int nn)
 
 ツリーが複数のルート(TOP)を持つ場合（state==JBXL_JSON_MULTI_ROOT），指定された順番のTOPへのポインタを返す．
 
+@param   pp 検索するツリーの一部へのポインタ（同じ階層の先頭まで戻ってから探す）．
 @param   nn 何番目のTOPを返すか指定する．nn<=0 は nn==1 とみなす．
 @return  見つかったノードへのポインタ．見つからない場合は，NULL
 */
@@ -2053,6 +2054,14 @@ tList*   _search_all_node_strval_json(tList* list, tJson* pp, const char* name, 
 }
 
 
+/**
+Buffer  get_json_val(tJson* json)
+
+ノード json の属性値を返す．前後が同じ引用符（" または '）で囲まれている場合は，引用符を除く．
+
+@param  json  JSON のノード
+@return 属性値を格納した Buffer．要 free_Buffer()．json が NULL または値が無い場合は buf==NULL の Buffer．
+*/
 Buffer  get_json_val(tJson* json)
 {
     Buffer val = init_Buffer();

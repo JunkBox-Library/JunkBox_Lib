@@ -1,6 +1,6 @@
 ﻿/**
 @brief    グラフィックデータ定義
-@file     gdata.c
+@file
 @version  3.0
 @author   Fumi.Iseki (C) 
 @date     2002/08/01
@@ -14,7 +14,7 @@
 #include "jbxl_state.h"
 
 
-// Pixel indices throughout gLib are int.
+/// Pixel indices throughout gLib are int.
 static int valid_graph_size(int x, int y, int z, size_t bytes)
 {
     return x>0 && y>0 && z>0 && bytes>0 &&
@@ -23,8 +23,8 @@ static int valid_graph_size(int x, int y, int z, size_t bytes)
 }
 
 int     ZeroBase = 0;
-double  RZxy     = 1.0;     // 3D 画像での x,y 対 z方向比　(z方向のピクセル間隔)/(x,y方向のピクセル間隔）
-int     ChkRZxy  = OFF;     // RZxy　が設定されているなら ON, 設定されていないなら OFF 
+double  RZxy     = 1.0;     ///< 3D 画像での x,y 対 z方向比　(z方向のピクセル間隔)/(x,y方向のピクセル間隔）
+int     ChkRZxy  = OFF;     ///< RZxy　が設定されているなら ON, 設定されていないなら OFF 
 
 
 /**

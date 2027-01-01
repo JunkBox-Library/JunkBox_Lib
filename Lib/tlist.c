@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   Tiny List 構造ライブラリ
-@file    tlist.c
+@file
 @version 
 @author  Fumi.Iseki (C)
 @date    2008/02/01
@@ -316,8 +316,7 @@ tList*  del_tList_node(tList** node)
 リスト用のノードを削除．
 リストポインタ nodeが指すノードを削除し,リスト構造を詰める．
 
-@param[in]  *node  削除ノードへのポインタ．
-@param[out] *node  NULL
+@param[in,out] node  削除ノードへのポインタ．ポインタのアドレスを渡す．戻るときに *node は NULL になる．
 @return 削除したノードの直後のノードへのポインタ．
 */
 tList*  del_tList_node(tList** node)
@@ -332,7 +331,7 @@ tList*  del_tList_node(tList** node)
 }    
 
 
-/*
+/**
 ノードを複製する．失敗した場合は複製側で確保した領域を解放して，結果コードを返す．
 ノード間のポインタは複製しない．子へのリンクを持たないので num は 0 から始める．
 */
@@ -601,7 +600,7 @@ void  set_tList_node_bydata(tList* node, tList_data dat)
 }
 
 
-/*
+/**
 set_tList_node_bystr() / set_tList_node_byBuffer() の共通処理．
 
 nkey, nval は複製済みの新しいキーと値（所有権はこの関数に移る．NULL なら変更しない）．
@@ -847,8 +846,7 @@ tList*  del_tList(tList** pp)
 
 指定したリストノード以降のリストを削除．
 
-@param[in]  *pp  削除するノードへのポインタ．
-@param[out] *pp  NULL
+@param[in,out] pp  削除するノードへのポインタ．ポインタのアドレスを渡す．戻るときに *pp は NULL になる．
 
 @return 削除したノード(s)の親ノードへのポインタ．
 */
@@ -883,8 +881,7 @@ void  del_all_tList(tList** pp)
 但し altp のリンク先は削除しない．
 pp はりスト中であれば，どこを指していても良い．
 
-@param[in]  *pp  削除を開始するノードへのポインタ．
-@param[out] *pp  NULL
+@param[in,out] pp  削除を開始するノードへのポインタ．ポインタのアドレスを渡す．戻るときに *pp は NULL になる．
 */
 void  del_all_tList(tList** pp)
 {
@@ -952,7 +949,7 @@ int  del_tList_key(tList** pl, const char* key, int no)
 }
 
 
-/*
+/**
 リストを先頭から順に複製する．失敗した場合は途中まで複製したリストを解放して，結果コードを返す．
 */
 static int  _dup_tList(tList* pp, tList** dup)
@@ -1182,9 +1179,9 @@ no番目にあるのを捜し出す．
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1220,9 +1217,9 @@ no番目にあるのを捜し出す．
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1258,9 +1255,9 @@ no番目にあるのを捜し出す．
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1296,9 +1293,9 @@ no番目にあるのを捜し出す．
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1334,7 +1331,7 @@ no番目にあるのを捜し出す．
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー．
 @param  len  0以上: key が plのキーに含まれるかどうか検査する．
-@param  len  負数:  plのキーが Keyに含まれるかどうか検査する．
+@n           負数:  plのキーが Keyに含まれるかどうか検査する．
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1381,7 +1378,7 @@ no番目にあるのを捜し出す．
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー．
 @param  len  0以上: key が plのキーに含まれるかどうか検査する．
-@param  len  負数:  plのキーが Keyに含まれるかどうか検査する．
+@n           負数:  plのキーが Keyに含まれるかどうか検査する．
 @param  no   一致した物の中で何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1428,9 +1425,9 @@ char* 型変数によるリストの後方からのノードのサーチ．@n
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で後ろから数えて何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1466,9 +1463,9 @@ char* 型変数によるリストの後方からのノードのサーチ．大�
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で後ろから数えて何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1504,9 +1501,9 @@ char* 型変数によるリストの後方からのノードのサーチ．文�
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で後ろから数えて何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1542,9 +1539,9 @@ char* 型変数によるリストの後方からのノードのサーチ．文�
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー（文字列）
 @param  len  1以上: 一致させる長さ．
-@param  len  @b TLIST_MATCH_COMPLETE   (0): 完全一致．
-@param  len  @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
-@param  len  @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
+@n           @b TLIST_MATCH_COMPLETE   (0): 完全一致．
+@n           @b TLIST_MATCH_TLISTKEY  (-1): pl->key.buf の長さに合わせる．
+@n           @b TLIST_MATCH_STRINGKEY (-2): key の長さに合わせる．
 @param  no   一致した物の中で後ろから数えて何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1582,7 +1579,7 @@ char* 型変数によるリストの後方からのノードの部分文字列�
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー．
 @param  len  0以上: key が plのキーに含まれるかどうか検査する．
-@param  len  負数:  plのキーが Keyに含まれるかどうか検査する．
+@n           負数:  plのキーが Keyに含まれるかどうか検査する．
 @param  no   一致した物の中で後ろから数えて何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -1631,7 +1628,7 @@ char* 型変数による後方からのノードの部分文字列サーチ．�
 @param  pl   サーチを開始するノードへのポインタ．
 @param  key  サーチキー．
 @param  len  0以上: key が plのキーに含まれるかどうか検査する．
-@param  len  負数:  plのキーが Keyに含まれるかどうか検査する．
+@n           負数:  plのキーが Keyに含まれるかどうか検査する．
 @param  no   一致した物の中で後ろから数えて何番目の物を返すか指定する．1から数える．
 
 @return 一致したノードへのポインタ
@@ -2310,9 +2307,9 @@ tList*  read_tList_file(const char* fname, int mode)
 
 @param  fname  ファイル名． 
 @param  mode   0: ファイルをそのまま読み込む．
-@param  mode   1: 先頭が # の行はリストに加えない．また前後の空白を削除し，その他の連続する空白も1つの空白に変換する．@n
+@n             1: 先頭が # の行はリストに加えない．また前後の空白を削除し，その他の連続する空白も1つの空白に変換する．@n
                   さらにタブは一個の空白として処理される．
-@param  mode   2: 1の場合に加えて，途中の # 以降も無視する
+@n             2: 1の場合に加えて，途中の # 以降も無視する
 
 @return 格納したリストへのポインタ．
 */
@@ -2339,9 +2336,9 @@ tList*  read_tList_fp(FILE* fp, int mode)
 
 @param  fp    ファイルポインタ． 
 @param  mode  0: ファイルをそのまま読み込む．
-@param  mode  1: 先頭が # の行はリストに加えない．また前後の空白を削除し，その他の連続する空白も1つの空白に変換する．@n
+@n            1: 先頭が # の行はリストに加えない．また前後の空白を削除し，その他の連続する空白も1つの空白に変換する．@n
                  また，タブは一個の空白として処理される．
-@param  mode  2: 1の場合に加えて，途中の # 以降も無視する
+@n            2: 1の場合に加えて，途中の # 以降も無視する
 
 @return 格納したリストへのポインタ．
 

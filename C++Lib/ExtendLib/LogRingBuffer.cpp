@@ -79,6 +79,7 @@ int  CLogRingBuffer::init(int size)
 }
 
 
+/// 全ての行を空にする．領域は解放しない．
 void  CLogRingBuffer::clear()
 {
     if (maxBufSize<=0 || pBuf==NULL) return;

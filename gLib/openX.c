@@ -1,6 +1,6 @@
 ﻿/**
 @brief    X-Winow 表示用関数
-@file     openX.c
+@file
 @version  2.11
 @author   Fumi.Iseki (C)
 */
@@ -141,6 +141,16 @@ void  displayClose(openX xid)
 }
 
 
+/**
+openX  displayOpen(int xs, int ys, int cflg)
+
+X Window のウィンドウを開く．X11 がある環境だけで使える．
+
+@param  xs    ウィンドウの幅
+@param  ys    ウィンドウの高さ
+@param  cflg  MONOC なら色の表をグレースケールにする．それ以外は RGB 各 5段階
+@return openX 構造体．使い終わったら displayClose()．失敗した場合は id が -1（X サーバに接続できない場合は display も NULL）
+*/
 openX  displayOpen(int xs, int ys, int cflg)
 {
     Window     root_window;
@@ -217,6 +227,7 @@ openX  displayOpen(int xs, int ys, int cflg)
 }
 
 
+/// 描画色を設定する．r, g, b は 0.0 ～ 1.0（範囲外は丸める）で，各 5段階のうち最も近い色を使う．
 void  set_color(openX xid, double r, double g, double b)
 {
     int ir, ig, ib;

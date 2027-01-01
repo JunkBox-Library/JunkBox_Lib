@@ -1,6 +1,6 @@
 ﻿/**
 @brief   Buffer型サポートプログラム 
-@file    buffer.c
+@file
 @version 1.3
 @author  Fumi.Iseki (C)
 @date    2012/07/23
@@ -1198,8 +1198,8 @@ Buffer  randbit_Buffer(int n)
 
 
 #define  DUMP_BUFFER_LINE_SIZE     85     // 16*5("%02x "+"%c ") + 5("   "+"\r\n");
-#define  DUMP_BUFFER_DELI_START    48     // 16*3("%02x ") 
-#define  DUMP_BUFFER_CHAR_START    51     // 16*3("%02x ") + 3("   ") 
+#define  DUMP_BUFFER_DELI_START    48     ///< 16*3("%02x ") 
+#define  DUMP_BUFFER_CHAR_START    51     ///< 16*3("%02x ") + 3("   ") 
 
 /**
 Buffer  dump_Buffer(Buffer buf)
@@ -1263,8 +1263,8 @@ int  recalc_strlen_Buffer(Buffer* buf)
 Buffer型変数のデータ部を文字列と見なして，その長さを返す．@n
 vldsz は再計算される．
 
-@param[in]  buf  操作対象文字列 
-@param[out] buf  @b vldsz 文字列の長さ．再計算される．
+@param[in,out]  buf  操作対象文字列 
+@n               @b vldsz 文字列の長さ．再計算される．
 @return  文字列の長さ．
 */
 int  recalc_strlen_Buffer(Buffer* buf)
@@ -1276,13 +1276,13 @@ int  recalc_strlen_Buffer(Buffer* buf)
 
 
 /**
-void    add_indent_Buffer(Buffer* buf, char* cc, int num);
+void    add_indent_Buffer(Buffer* buf, char cc, int len)
 
-buf にインデント(cc x num個) を付加する．
+buf にインデント(cc x len個) を付加する．
 
 @param  buf  インデントを付加するバッファ．
-@param  cc   インデントの文字．' ' や '\t'
-param   len  インデントの文字数．
+@param  cc   インデントの文字．' ' や '@\t'
+@param  len  インデントの文字数．
 */
 void    add_indent_Buffer(Buffer* buf, char cc, int len)
 {

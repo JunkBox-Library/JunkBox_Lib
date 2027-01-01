@@ -375,6 +375,7 @@ void  close_ldap_connection(LDAP* ld, JBXL_LDAP_Host** p_ldap_host, JBXL_LDAP_Dn
 
 ////////////////////////////////////////////////////////////////////////
 
+/// LDAP サーバの情報を初期化する．既に持っているデータは解放しない．
 void  init_LDAP_Host(JBXL_LDAP_Host* host)
 {
     if (host==NULL) return;
@@ -386,6 +387,7 @@ void  init_LDAP_Host(JBXL_LDAP_Host* host)
 }
 
 
+/// LDAP の DN の情報を初期化する．既に持っているデータは解放しない．
 void  init_LDAP_Dn(JBXL_LDAP_Dn* dn)
 {
     if (dn==NULL) return;
@@ -396,6 +398,7 @@ void  init_LDAP_Dn(JBXL_LDAP_Dn* dn)
 }
 
 
+/// LDAP サーバの情報の中のデータを解放し，初期化する．host 自体は解放しない．
 void  free_LDAP_Host(JBXL_LDAP_Host* host)
 {
     if (host==NULL) return;
@@ -405,6 +408,7 @@ void  free_LDAP_Host(JBXL_LDAP_Host* host)
 }
 
 
+/// LDAP の DN の情報の中のデータを解放する．dn 自体は解放しない．
 void  free_LDAP_Dn(JBXL_LDAP_Dn* dn)
 {
     if (dn==NULL) return;
@@ -415,6 +419,7 @@ void  free_LDAP_Dn(JBXL_LDAP_Dn* dn)
 }
 
 
+/// 初期化した LDAP サーバの情報を作る．要 del_LDAP_Host()．メモリ不足の場合は NULL．
 JBXL_LDAP_Host*  new_LDAP_Host(void)
 {
     JBXL_LDAP_Host* host = (JBXL_LDAP_Host*)malloc(sizeof(JBXL_LDAP_Host));
@@ -425,6 +430,7 @@ JBXL_LDAP_Host*  new_LDAP_Host(void)
 }
 
 
+/// 初期化した LDAP の DN の情報を作る．要 del_LDAP_Dn()．メモリ不足の場合は NULL．
 JBXL_LDAP_Dn*  new_LDAP_Dn(void)
 {
     JBXL_LDAP_Dn* dn = (JBXL_LDAP_Dn*)malloc(sizeof(JBXL_LDAP_Dn));
@@ -435,6 +441,7 @@ JBXL_LDAP_Dn*  new_LDAP_Dn(void)
 }
 
 
+/// LDAP サーバの情報を中のデータを含めて解放し，*p_host を NULL にする．
 void  del_LDAP_Host(JBXL_LDAP_Host** p_host)
 {
     if (p_host==NULL) return;
@@ -445,6 +452,7 @@ void  del_LDAP_Host(JBXL_LDAP_Host** p_host)
 }
 
 
+/// LDAP の DN の情報を中のデータを含めて解放し，*p_dn を NULL にする．
 void  del_LDAP_Dn(JBXL_LDAP_Dn** p_dn)
 {
     if (p_dn==NULL) return;

@@ -76,6 +76,7 @@ public:
     Quaternion(T S, Vector<T> v) { setRotation(S, v);}
     virtual ~Quaternion(void) {}
 
+    /// 実際のノルムを計算して n に設定し，その値を返す．正規化はしない．
     T       norm(void)  { n = (T)VectorNorm4(s, x, y, z); return n;}
     void    normalize(void);
     /// 実際のノルムの二乗が 1 と丸め誤差 (16 ulp) の範囲で等しいか．n のキャッシュは使わない．NaN は false．
@@ -84,10 +85,13 @@ public:
     /// 無効な回転 (c<0) は単位回転．信頼度 c は変えない．
     Quaternion<T> _rotation_quaternion(void) const { Quaternion<T> q = *this; T cc = q.c; if (cc<(T)0.0) q.init(cc); else if (!q._is_unit_norm()) { q.normalize(); q.c = cc;} return q;}
 
-    void    set(T S, T X, T Y, T Z, T N=(T)0.0, T C=(T)1.0);
+    void    set(T S, T X, T Y, T Z, T N=(T)0.0, T C=(T)1.0);   ///< 成分を設定する．S がスカラー部，(X, Y, Z) がベクトル部．C は信頼度．正規化はしない
+    /// 回転しないクォータニオン（単位元）にする．C は信頼度．
     void    init(T C=(T)1.0)  { s=n=(T)1.0; x=y=z=(T)0.0; c=C;}
 
+    /// ベクトル部 (x, y, z) を返す．
     Vector<T> getVector() { Vector<T> v(x, y, z, (T)0.0, c); return v;}
+    /// スカラー部 s を返す．
     T         getScalar() { return s;}
     T         getAngle()  { return (T)(2.0*acos(_cos_half_angle()));}    ///< 0〜2π．ノルムが 1 でない場合は正規化した値で計算する
     T         getMathAngle() { T t=(T)(2.0*acos(_cos_half_angle())); if(t>(T)PI)t-=(T)PI2; return t;} ///< -π〜π
@@ -97,10 +101,10 @@ public:
     Matrix<T> getRotMatrix();
 
     void    setRotation(T e, Vector<T> v);
-    void    setRotation(T e, T X, T Y, T Z, T N=(T)0.0) { Vector<T> v(X, Y, Z, N); setRotation(e, v);}
+    void    setRotation(T e, T X, T Y, T Z, T N=(T)0.0) { Vector<T> v(X, Y, Z, N); setRotation(e, v);}   ///< 軸 (X, Y, Z) の周りに角度 e（ラジアン）回転するクォータニオンにする
 
-    void    setRotate(T e, Vector<T> v) { setRotation(e, v);}
-    void    setRotate(T e, T X, T Y, T Z, T N=(T)0.0)   { Vector<T> v(X, Y, Z, N); setRotation(e, v);}
+    void    setRotate(T e, Vector<T> v) { setRotation(e, v);}   ///< setRotation() と同じ
+    void    setRotate(T e, T X, T Y, T Z, T N=(T)0.0)   { Vector<T> v(X, Y, Z, N); setRotation(e, v);}   ///< setRotation() と同じ
 
     // 注：eの成分は演算順
     void    setExtEulerXYZ(Vector<T> e);    //
@@ -110,17 +114,17 @@ public:
     void    setExtEulerYXZ(Vector<T> e);    // 
     void    setExtEulerZXY(Vector<T> e);    // 
 
-    Vector<T> getExtEulerXYZ(Vector<T>* vt=NULL) { return Quaternion2ExtEulerXYZ<T>(*this, vt);}
-    Vector<T> getExtEulerZYX(Vector<T>* vt=NULL) { return Quaternion2ExtEulerZYX<T>(*this, vt);}
-    Vector<T> getExtEulerXZY(Vector<T>* vt=NULL) { return Quaternion2ExtEulerXZY<T>(*this, vt);}
-    Vector<T> getExtEulerYZX(Vector<T>* vt=NULL) { return Quaternion2ExtEulerYZX<T>(*this, vt);}
-    Vector<T> getExtEulerYXZ(Vector<T>* vt=NULL) { return Quaternion2ExtEulerYXZ<T>(*this, vt);}
-    Vector<T> getExtEulerZXY(Vector<T>* vt=NULL) { return Quaternion2ExtEulerZXY<T>(*this, vt);}
+    Vector<T> getExtEulerXYZ(Vector<T>* vt=NULL) { return Quaternion2ExtEulerXYZ<T>(*this, vt);}   ///< オイラー角を返す．Quaternion2ExtEulerXYZ() を参照
+    Vector<T> getExtEulerZYX(Vector<T>* vt=NULL) { return Quaternion2ExtEulerZYX<T>(*this, vt);}   ///< オイラー角を返す．Quaternion2ExtEulerZYX() を参照
+    Vector<T> getExtEulerXZY(Vector<T>* vt=NULL) { return Quaternion2ExtEulerXZY<T>(*this, vt);}   ///< オイラー角を返す．Quaternion2ExtEulerXZY() を参照
+    Vector<T> getExtEulerYZX(Vector<T>* vt=NULL) { return Quaternion2ExtEulerYZX<T>(*this, vt);}   ///< オイラー角を返す．Quaternion2ExtEulerYZX() を参照
+    Vector<T> getExtEulerYXZ(Vector<T>* vt=NULL) { return Quaternion2ExtEulerYXZ<T>(*this, vt);}   ///< オイラー角を返す．Quaternion2ExtEulerYXZ() を参照
+    Vector<T> getExtEulerZXY(Vector<T>* vt=NULL) { return Quaternion2ExtEulerZXY<T>(*this, vt);}   ///< オイラー角を返す．Quaternion2ExtEulerZXY() を参照
 
     Vector<T> execRotation(Vector<T> v);
     Vector<T> execInvRotation(Vector<T> v);
-    Vector<T> execRotate(Vector<T> v)    { return execRotation(v);}
-    Vector<T> execInvRotate(Vector<T> v) { return execInvRotation(v);}
+    Vector<T> execRotate(Vector<T> v)    { return execRotation(v);}   ///< execRotation() と同じ
+    Vector<T> execInvRotate(Vector<T> v) { return execInvRotation(v);}   ///< execInvRotation() と同じ
 };
 
 
@@ -258,12 +262,17 @@ template <typename T=double> Vector<T>  Quaternion2ExtEulerZXY(Quaternion<T> qut
 #define          Quaternion2RotMatrix(q)  (q).getRotMatrix()
 
 
-// E -> Q   （注：eの成分は演算順）
+/// E -> Q   （注：eの成分は演算順）
 template <typename T> inline Quaternion<T> ExtEulerXYZ2Quaternion(Vector<T> e) { Quaternion<T> q; q.setExtEulerXYZ(e); return q;}
+/// 固定座標の Z, Y, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，クォータニオンに変換する．
 template <typename T> inline Quaternion<T> ExtEulerZYX2Quaternion(Vector<T> e) { Quaternion<T> q; q.setExtEulerZYX(e); return q;}
+/// 固定座標の X, Z, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，クォータニオンに変換する．
 template <typename T> inline Quaternion<T> ExtEulerXZY2Quaternion(Vector<T> e) { Quaternion<T> q; q.setExtEulerXZY(e); return q;}
+/// 固定座標の Y, Z, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，クォータニオンに変換する．
 template <typename T> inline Quaternion<T> ExtEulerYZX2Quaternion(Vector<T> e) { Quaternion<T> q; q.setExtEulerYZX(e); return q;}
+/// 固定座標の Y, X, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，クォータニオンに変換する．
 template <typename T> inline Quaternion<T> ExtEulerYXZ2Quaternion(Vector<T> e) { Quaternion<T> q; q.setExtEulerYXZ(e); return q;}
+/// 固定座標の Z, X, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，クォータニオンに変換する．
 template <typename T> inline Quaternion<T> ExtEulerZXY2Quaternion(Vector<T> e) { Quaternion<T> q; q.setExtEulerZXY(e); return q;}
 
 
@@ -389,7 +398,7 @@ template <typename T> void  Quaternion<T>::setRotation(T e, Vector<T> v)
 
 
 /**
-template <typename T> void  Quaternion<T>::setExtEulerYZX(Vector<T> e)
+`template <typename T> void  Quaternion<T>::setExtEulerYZX(Vector<T> e)`
 
 Y->Z->X の順にオイラー角でベクトルを回転させる場合のクオータニオンを計算する．
 
@@ -599,6 +608,7 @@ template <typename T> Vector<T>  Quaternion<T>::execInvRotation(Vector<T> v)
 
 // ExtEuler -> Rotation Matrix
 //
+/// 固定座標の X, Y, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，3x3 の回転行列に変換する．要 Matrix::free()．
 template <typename T> Matrix<T>  ExtEulerXYZ2RotMatrix(Vector<T> eul)
 {
     Matrix<T> mtx(2, 3, 3);
@@ -624,6 +634,7 @@ template <typename T> Matrix<T>  ExtEulerXYZ2RotMatrix(Vector<T> eul)
 }
 
 
+/// 固定座標の Z, Y, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，3x3 の回転行列に変換する．要 Matrix::free()．
 template <typename T> Matrix<T>  ExtEulerZYX2RotMatrix(Vector<T> eul)
 {
     Matrix<T> mtx(2, 3, 3);
@@ -649,6 +660,7 @@ template <typename T> Matrix<T>  ExtEulerZYX2RotMatrix(Vector<T> eul)
 }
 
 
+/// 固定座標の X, Z, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，3x3 の回転行列に変換する．要 Matrix::free()．
 template <typename T> Matrix<T>  ExtEulerXZY2RotMatrix(Vector<T> eul)
 {
     Matrix<T> mtx(2, 3, 3);
@@ -674,6 +686,7 @@ template <typename T> Matrix<T>  ExtEulerXZY2RotMatrix(Vector<T> eul)
 }
 
 
+/// 固定座標の Y, Z, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，3x3 の回転行列に変換する．要 Matrix::free()．
 template <typename T> Matrix<T>  ExtEulerYZX2RotMatrix(Vector<T> eul)
 {
     Matrix<T> mtx(2, 3, 3);
@@ -699,6 +712,7 @@ template <typename T> Matrix<T>  ExtEulerYZX2RotMatrix(Vector<T> eul)
 }
 
 
+/// 固定座標の Z, X, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，3x3 の回転行列に変換する．要 Matrix::free()．
 template <typename T> Matrix<T>  ExtEulerZXY2RotMatrix(Vector<T> eul)
 {
     Matrix<T> mtx(2, 3, 3);
@@ -724,6 +738,7 @@ template <typename T> Matrix<T>  ExtEulerZXY2RotMatrix(Vector<T> eul)
 }
 
 
+/// 固定座標の Y, X, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）を，3x3 の回転行列に変換する．要 Matrix::free()．
 template <typename T> Matrix<T>  ExtEulerYXZ2RotMatrix(Vector<T> eul)
 {
     Matrix<T> mtx(2, 3, 3);
@@ -752,6 +767,12 @@ template <typename T> Matrix<T>  ExtEulerYXZ2RotMatrix(Vector<T> eul)
 // Rotation Matrix Elements -> ExtEuler
 // vct の出力規約は Quaternion2ExtEuler と同じ．
 //
+/**
+`template <typename T> Vector<T>  RotMatrixElements2ExtEulerXYZ(T m11, T m12, T m13, T m21, T m31, T m32, T m33, Vector<T>* vct=NULL)`
+
+回転行列の要素 mij（i 行 j 列）を，固定座標の X, Y, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrixElements2ExtEulerXYZ(T m11, T m12, T m13, T m21, T m31, T m32, T m33, Vector<T>* vct=NULL)
 {
     Vector<T> eul((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -808,6 +829,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerXYZ(T m11, T m12, T m
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrixElements2ExtEulerZYX(T m11, T m12, T m13, T m21, T m23, T m31, T m33, Vector<T>* vct=NULL)`
+
+回転行列の要素 mij（i 行 j 列）を，固定座標の Z, Y, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrixElements2ExtEulerZYX(T m11, T m12, T m13, T m21, T m23, T m31, T m33, Vector<T>* vct=NULL)
 {
     Vector<T> eul((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -864,6 +891,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerZYX(T m11, T m12, T m
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrixElements2ExtEulerXZY(T m11, T m12, T m13, T m21, T m22, T m23, T m31, Vector<T>* vct=NULL)`
+
+回転行列の要素 mij（i 行 j 列）を，固定座標の X, Z, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrixElements2ExtEulerXZY(T m11, T m12, T m13, T m21, T m22, T m23, T m31, Vector<T>* vct=NULL)
 {
     Vector<T> eul((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -920,6 +953,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerXZY(T m11, T m12, T m
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrixElements2ExtEulerYZX(T m11, T m12, T m13, T m21, T m22, T m31, T m32, Vector<T>* vct=NULL)`
+
+回転行列の要素 mij（i 行 j 列）を，固定座標の Y, Z, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrixElements2ExtEulerYZX(T m11, T m12, T m13, T m21, T m22, T m31, T m32, Vector<T>* vct=NULL)
 {
     Vector<T> eul((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -976,6 +1015,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerYZX(T m11, T m12, T m
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrixElements2ExtEulerYXZ(T m12, T m21, T m22, T m23, T m31, T m32, T m33, Vector<T>* vct=NULL)`
+
+回転行列の要素 mij（i 行 j 列）を，固定座標の Y, X, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrixElements2ExtEulerYXZ(T m12, T m21, T m22, T m23, T m31, T m32, T m33, Vector<T>* vct=NULL)
 {
     Vector<T> eul((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -1032,6 +1077,12 @@ template <typename T> Vector<T>  RotMatrixElements2ExtEulerYXZ(T m12, T m21, T m
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrixElements2ExtEulerZXY(T m12, T m13, T m21, T m22, T m23, T m32, T m33, Vector<T>* vct=NULL)`
+
+回転行列の要素 mij（i 行 j 列）を，固定座標の Z, X, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrixElements2ExtEulerZXY(T m12, T m13, T m21, T m22, T m23, T m32, T m33, Vector<T>* vct=NULL)
 {
     Vector<T> eul((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -1103,6 +1154,12 @@ template <typename T> inline bool  _RotMatrixValid3x3(const Matrix<T>& mtx)
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrix2ExtEulerXYZ(Matrix<T> mtx, Vector<T>* vct=NULL)`
+
+3x3 以上の回転行列 mtx を，固定座標の X, Y, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrix2ExtEulerXYZ(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
     if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -1120,6 +1177,12 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerXYZ(Matrix<T> mtx, Vector<T>*
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrix2ExtEulerZYX(Matrix<T> mtx, Vector<T>* vct=NULL)`
+
+3x3 以上の回転行列 mtx を，固定座標の Z, Y, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrix2ExtEulerZYX(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
     if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -1137,6 +1200,12 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerZYX(Matrix<T> mtx, Vector<T>*
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrix2ExtEulerXZY(Matrix<T> mtx, Vector<T>* vct=NULL)`
+
+3x3 以上の回転行列 mtx を，固定座標の X, Z, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrix2ExtEulerXZY(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
     if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -1154,6 +1223,12 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerXZY(Matrix<T> mtx, Vector<T>*
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrix2ExtEulerYZX(Matrix<T> mtx, Vector<T>* vct=NULL)`
+
+3x3 以上の回転行列 mtx を，固定座標の Y, Z, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrix2ExtEulerYZX(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
     if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -1171,6 +1246,12 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerYZX(Matrix<T> mtx, Vector<T>*
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrix2ExtEulerYXZ(Matrix<T> mtx, Vector<T>* vct=NULL)`
+
+3x3 以上の回転行列 mtx を，固定座標の Y, X, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrix2ExtEulerYXZ(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
     if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -1188,6 +1269,12 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerYXZ(Matrix<T> mtx, Vector<T>*
 }
 
 
+/**
+`template <typename T> Vector<T>  RotMatrix2ExtEulerZXY(Matrix<T> mtx, Vector<T>* vct=NULL)`
+
+3x3 以上の回転行列 mtx を，固定座標の Z, X, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  RotMatrix2ExtEulerZXY(Matrix<T> mtx, Vector<T>* vct=NULL)
 {
     if (!_RotMatrixValid3x3(mtx)) return Vector<T>((T)0.0, (T)0.0, (T)0.0, (T)0.0, -(T)1.0);
@@ -1208,6 +1295,12 @@ template <typename T> Vector<T>  RotMatrix2ExtEulerZXY(Matrix<T> mtx, Vector<T>*
 // Quaternion -> ExtEuler
 //
 //template <typename T> Vector<T>  Quaternion2ExtEulerXYZ(Quaternion<T> qut, Vector<T>* vct=NULL)
+/**
+`template <typename T> Vector<T>  Quaternion2ExtEulerXYZ(Quaternion<T> qut, Vector<T>* vct)`
+
+クォータニオンを，固定座標の X, Y, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  Quaternion2ExtEulerXYZ(Quaternion<T> qut, Vector<T>* vct)
 {
     Matrix<T> mtx = qut.getRotMatrix();
@@ -1219,6 +1312,12 @@ template <typename T> Vector<T>  Quaternion2ExtEulerXYZ(Quaternion<T> qut, Vecto
 
 
 //template <typename T> Vector<T>  Quaternion2ExtEulerZYX(Quaternion<T> qut, Vector<T>* vct=NULL)
+/**
+`template <typename T> Vector<T>  Quaternion2ExtEulerZYX(Quaternion<T> qut, Vector<T>* vct)`
+
+クォータニオンを，固定座標の Z, Y, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  Quaternion2ExtEulerZYX(Quaternion<T> qut, Vector<T>* vct)
 {
     Matrix<T> mtx = qut.getRotMatrix();
@@ -1230,6 +1329,12 @@ template <typename T> Vector<T>  Quaternion2ExtEulerZYX(Quaternion<T> qut, Vecto
 
 
 //template <typename T> Vector<T>  Quaternion2ExtEulerXZY(Quaternion<T> qut, Vector<T>* vct=NULL)
+/**
+`template <typename T> Vector<T>  Quaternion2ExtEulerXZY(Quaternion<T> qut, Vector<T>* vct)`
+
+クォータニオンを，固定座標の X, Z, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  Quaternion2ExtEulerXZY(Quaternion<T> qut, Vector<T>* vct)
 {
     Matrix<T> mtx = qut.getRotMatrix();
@@ -1241,6 +1346,12 @@ template <typename T> Vector<T>  Quaternion2ExtEulerXZY(Quaternion<T> qut, Vecto
 
 
 //template <typename T> Vector<T>  Quaternion2ExtEulerYZX(Quaternion<T> qut, Vector<T>* vct=NULL)
+/**
+`template <typename T> Vector<T>  Quaternion2ExtEulerYZX(Quaternion<T> qut, Vector<T>* vct)`
+
+クォータニオンを，固定座標の Y, Z, X 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  Quaternion2ExtEulerYZX(Quaternion<T> qut, Vector<T>* vct)
 {
     Matrix<T> mtx = qut.getRotMatrix();
@@ -1252,6 +1363,12 @@ template <typename T> Vector<T>  Quaternion2ExtEulerYZX(Quaternion<T> qut, Vecto
 
 
 //template <typename T> Vector<T>  Quaternion2ExtEulerYXZ(Quaternion<T> qut, Vector<T>* vct=NULL)
+/**
+`template <typename T> Vector<T>  Quaternion2ExtEulerYXZ(Quaternion<T> qut, Vector<T>* vct)`
+
+クォータニオンを，固定座標の Y, X, Z 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  Quaternion2ExtEulerYXZ(Quaternion<T> qut, Vector<T>* vct)
 {
     Matrix<T> mtx = qut.getRotMatrix();
@@ -1263,6 +1380,12 @@ template <typename T> Vector<T>  Quaternion2ExtEulerYXZ(Quaternion<T> qut, Vecto
 
 
 //template <typename T> Vector<T>  Quaternion2ExtEulerZXY(Quaternion<T> qut, Vector<T>* vct=NULL)
+/**
+`template <typename T> Vector<T>  Quaternion2ExtEulerZXY(Quaternion<T> qut, Vector<T>* vct)`
+
+クォータニオンを，固定座標の Z, X, Y 軸の順に回転するオイラー角（ラジアン．成分は回転の順）に変換する．
+解は 2つある．vct（2要素以上の配列）を指定すると vct[0] に戻り値と同じ解，vct[1] にもう一つの解が入る．変換できない場合は，信頼度 c が負．
+*/
 template <typename T> Vector<T>  Quaternion2ExtEulerZXY(Quaternion<T> qut, Vector<T>* vct)
 {
     Matrix<T> mtx = qut.getRotMatrix();
@@ -1281,6 +1404,7 @@ template <typename T> Vector<T>  Quaternion2ExtEulerZXY(Quaternion<T> qut, Vecto
 // 要素に有限でない値がある場合は，無効な単位クォータニオン (c=-1) を返す．
 // 直交性 (det=+1) は検査しない．回転行列でない行列（スケール，せん断，鏡映を含む）の結果は回転として保証しない．
 //
+/// 回転行列の要素 mij（i 行 j 列）を，クォータニオンに直接変換する．有限でない要素がある場合は信頼度 c が負．直交性は検査しない．
 template <typename T> Quaternion<T>  RotMatrixElements2Quaternion(T m11, T m12, T m13, T m21, T m22, T m23, T m31, T m32, T m33)
 {
     Quaternion<T> qut;
@@ -1325,10 +1449,10 @@ template <typename T> Quaternion<T>  RotMatrixElements2Quaternion(T m11, T m12, 
 }
 
 
-// mtx は 3x3 以上の 2次元マトリックス．そうでない場合（空のマトリックスなど）は無効な単位クォータニオン (c=-1) を返す．
-// 直交性 (回転行列か) は検査しない．直交でない行列（せん断，スケールを含む行列）では，Shepperd の式による近似の回転を
-// 正規化して返す（AffineTrans::computeComponents() のせん断の近似と同じ用途．従来どおり）．純粋な回転行列であることを
-// 確かめる必要がある場合は，呼出し側で直交性と行列式 (+1) を検査すること．
+/// mtx は 3x3 以上の 2次元マトリックス．そうでない場合（空のマトリックスなど）は無効な単位クォータニオン (c=-1) を返す．
+/// 直交性 (回転行列か) は検査しない．直交でない行列（せん断，スケールを含む行列）では，Shepperd の式による近似の回転を
+/// 正規化して返す（AffineTrans::computeComponents() のせん断の近似と同じ用途．従来どおり）．純粋な回転行列であることを
+/// 確かめる必要がある場合は，呼出し側で直交性と行列式 (+1) を検査すること．
 template <typename T> Quaternion<T>  RotMatrix2Quaternion(Matrix<T> mtx)
 {
     if (!_RotMatrixValid3x3(mtx)) {
@@ -1512,6 +1636,7 @@ template <typename T> Quaternion<T>  V2VQuaternion(Vector<T> a, Vector<T> b)
 }
 
 
+/// 3点 a, b, c から，ベクトル a→b を b→c の向きに回転するクォータニオンを求める．信頼度が負の点がある場合は，回転しないクォータニオン．
 template <typename T> Quaternion<T>  PPPQuaternion(Vector<T> a, Vector<T> b, Vector<T> c)
 {
     Quaternion<T> qut((T)1.0, (T)0.0, (T)0.0, (T)0.0, (T)1.0);
@@ -1523,6 +1648,7 @@ template <typename T> Quaternion<T>  PPPQuaternion(Vector<T> a, Vector<T> b, Vec
 }
 
 
+/// ベクトル a を，点 b から点 c への向きに回転するクォータニオンを求める．信頼度が負の引数がある場合は，回転しないクォータニオン．
 template <typename T> Quaternion<T>  VPPQuaternion(Vector<T> a, Vector<T> b, Vector<T> c)
 {
     Quaternion<T> qut((T)1.0, (T)0.0, (T)0.0, (T)0.0, (T)1.0);
@@ -1534,6 +1660,7 @@ template <typename T> Quaternion<T>  VPPQuaternion(Vector<T> a, Vector<T> b, Vec
 }
 
 
+/// 点 a から点 b へのベクトルを，ベクトル c の向きに回転するクォータニオンを求める．信頼度が負の引数がある場合は，回転しないクォータニオン．
 template <typename T> Quaternion<T>  PPVQuaternion(Vector<T> a, Vector<T> b, Vector<T> c)
 {
     Quaternion<T> qut((T)1.0, (T)0.0, (T)0.0, (T)0.0, (T)1.0);

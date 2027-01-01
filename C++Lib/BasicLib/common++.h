@@ -19,9 +19,9 @@
 namespace jbxl {
 
 
-//
-// case of C, isNull() is ormal function, see tools.h
-//
+///
+/// case of C, isNull() is ormal function, see tools.h
+///
 inline  bool  isNull(void* p) {
     if (p==NULL) return true;
 

@@ -1,6 +1,11 @@
 ﻿#ifndef  __JBXL_CPP_MESHOBJECTDATA_H_
 #define  __JBXL_CPP_MESHOBJECTDATA_H_
 
+/**
+@brief    3Dオブジェクトの最終的なデータ形式 ヘッダ
+@file     MeshObjectData.h
+*/
+
 #include  "MeshFacetNode.h"
 
 
@@ -47,20 +52,22 @@ public:
     MeshObjectData(const char* name=NULL) { init(name);}
     virtual ~MeshObjectData(void)   { free();}
 
-    void    init(const char* name=NULL);
-    void    free(void);
-    void    free_value(void);
-    void    clear(void);
+    void    init(const char* name=NULL);   ///< 空の状態にして，名前と別名を name にする．持っている領域は解放しない
+    void    free(void);   ///< 名前，入力の作業用データ，アフィン変換，全ての FACET を解放する
+    void    free_value(void);   ///< 入力の作業用データだけを解放する
+    void    clear(void);   ///< 解放して，空の状態に戻す
 
     //
+    /// データ名を設定する．str は複製し，canonical_filename_Buffer() で変換する．
     void    setName(const char* str) { free_Buffer(&data_name); data_name=make_Buffer_str(str); canonical_filename_Buffer(&data_name, TRUE);}
-    char*   getName(void) { return _tochar(data_name.buf);}
+    char*   getName(void) { return _tochar(data_name.buf);}   ///< データ名を返す．禁 free
+    /// 別名を設定する．str は複製し，canonical_filename_Buffer() で変換する．
     void    setAltName(const char* str) { free_Buffer(&alt_name); alt_name=make_Buffer_str(str); canonical_filename_Buffer(&alt_name, TRUE);}
-    char*   getAltName(void) { return _tochar(alt_name.buf);}
+    char*   getAltName(void) { return _tochar(alt_name.buf);}   ///< 別名を返す．禁 free
     
     /// a の独立した複製を保持する．a が現在の affineTrans 自身（または行列を共有するもの）でもよい．
     void    setAffineTrans(AffineTrans<double> a) { replaceAffineTrans(affineTrans, a);}
-    void    delAffineTrans(void) { freeAffineTrans(affineTrans);}
+    void    delAffineTrans(void) { freeAffineTrans(affineTrans);}   ///< アフィン変換を解放する
 
 public:
     //      addData(){addNode();}
@@ -79,6 +86,7 @@ public:
 };
 
 
+/// new した MeshObjectData を解放し，ポインタを NULL にする．
 inline void  freeMeshObjectData(MeshObjectData*& data) { if(data!=NULL) { data->free(); delete data; data=NULL;} }
 
 

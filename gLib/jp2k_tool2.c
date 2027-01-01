@@ -1,7 +1,7 @@
 ﻿/**
 @brief    JP2K TOOL2 with OpenJpeg-2.x
 
-@file     jp2k_tool2.c
+@file
 @version  1.0
 @date     2023/12/20
 @author   Fumi.Iseki (C)
@@ -18,6 +18,7 @@ this software is based on OpenJPEG. http://www.openjpeg.org/
 
 #if OPENJPEG_VER >= JP2K_VER_20
 
+/// JP2KImage を初期化する．既に持っているデータは解放しない．
 void  init_jp2k(JP2KImage* jp)
 {
     if (jp==NULL) return;
@@ -33,6 +34,7 @@ void  init_jp2k(JP2KImage* jp)
 }
 
 
+/// JP2KImage の画像データを解放し，初期化する．jp 自体は解放しない．
 void  free_jp2k(JP2KImage* jp)
 {
     if (jp==NULL) return;
@@ -44,6 +46,7 @@ void  free_jp2k(JP2KImage* jp)
 }
 
 
+/// 読み込んだ画像（jp->image）から，JP2KImage の大きさとチャンネル数（xs, ys, ws, hs, col）を設定する．
 void  setup_jp2k(JP2KImage* jp)
 {
     if (jp==NULL || jp->image==NULL || jp->image->comps==NULL) return;
@@ -109,6 +112,15 @@ int  get_jp2k_format(uByte* buf)
 }
 
 
+/**
+JP2KImage  read_jp2k_file(const char* fname)
+
+JPEG 2000 のファイルを読み込む．形式（JP2，J2K，JPT）はファイルの先頭から判定し，どちらでもない場合は JPT とみなす．
+
+@param  fname  ファイル名
+@return 画像データ．要 free_jp2k()．失敗した場合は state に負数が入る（JBXL_GRAPH_IVDARG_ERROR, JBXL_GRAPH_OPFILE_ERROR,
+        JBXL_GRAPH_HEADER_ERROR，または read_jp2k_data() のエラー）．
+*/
 JP2KImage  read_jp2k_file(const char* fname)
 {
     unsigned char head[12];

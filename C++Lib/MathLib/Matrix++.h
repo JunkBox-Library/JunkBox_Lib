@@ -23,7 +23,7 @@ namespace jbxl {
 
 
 /**
-template <typename T=double> class  Matrix
+`template <typename T=double> class  Matrix`
 
 @par 多次元マトリックス型  Matrix 
 - 注: Matrix型の引数は (行, 列, ....)となるので，直接メモリにアクセスする場合は注意が必要である．
@@ -84,7 +84,7 @@ public:
 
 
 /**
-template <typename T>  Matrix<T>::Matrix(int nn, ...)
+`template <typename T>  Matrix<T>::Matrix(int nn, ...)`
 
 コンストラクタ 
 
@@ -118,7 +118,7 @@ template <typename T>  Matrix<T>::Matrix(int nn, ...)
 
 
 /**
-template <typename T>  void  Matrix<T>::init(int nn, ...) 
+`template <typename T>  void  Matrix<T>::init(int nn, ...)` 
 
 現在のバッファ部を解放して (free())，任意(n)次元の実数マトリックスのバッファ部をつくり出す．@n
 要素自体は (T)0に初期化される．現在のバッファ部を解放する以外は，コンストラクタと同じ．@n
@@ -148,7 +148,7 @@ template <typename T>  void  Matrix<T>::init(int nn, ...)
 
 
 /**
-template <typename T>  void  Matrix<T>::getm(int nn, int* size)
+`template <typename T>  void  Matrix<T>::getm(int nn, int* size)`
   
 現在のバッファ部を解放して，任意(n)次元の実数マトリックスのバッファ部をつくり出す．@n
 要素自体は (T)0に初期化される．init(nn, ...) とは引数の形が違うだけ．@n
@@ -167,7 +167,7 @@ template <typename T>  void  Matrix<T>::getm(int nn, int* size)
 
 
 /**
-template <typename T>  bool  Matrix<T>::alloc(int nn, const int* size)
+`template <typename T>  bool  Matrix<T>::alloc(int nn, const int* size)`
 
 nn次元，各次元の要素数 size[] のバッファ部を新しく確保し，成功した場合だけ現在のバッファ部を解放して入れ替える．@n
 次元数，各次元の要素数は 1以上で，全要素数が int に収まらなければならない．@n
@@ -207,7 +207,7 @@ template <typename T>  bool  Matrix<T>::alloc(int nn, const int* size)
 
 
 /**  
-template <typename T>  T&  Matrix<T>::element(int i, ...) 
+`template <typename T>  T&  Matrix<T>::element(int i, ...)` 
 
 Matrix の要素を返す．次元数に制限はない．インデックスは1から数える（0からではない）．@n
 データが無い場合や，どれかのインデックスが 1〜その次元の要素数 の範囲外の場合は err を返す．@n
@@ -251,7 +251,7 @@ template <typename T>  T&  Matrix<T>::element(int i, ...)
 
 
 /**
-template <typename T> void   print_Matrix(FILE* fp, Matrix<T> a)
+`template <typename T> void   print_Matrix(FILE* fp, Matrix<T> a)`
 
 実数マトリックスの要素を標準出力に書き出す．デバッグ用．
 
@@ -270,7 +270,7 @@ template <typename T> void   print_Matrix(FILE* fp, Matrix<T> a)
 
 
 /**
-template <typename T>  bool  Matrix<T>::replace(Matrix<T> a)
+`template <typename T>  bool  Matrix<T>::replace(Matrix<T> a)`
 
 自分が所有しているバッファを，a の独立した複製で置き換える．@n
 先に複製を作り，成功した場合だけ現在のバッファを解放するので，a が自分自身でも良い．
@@ -299,7 +299,7 @@ template <typename T>  bool  Matrix<T>::replace(Matrix<T> a)
 
 
 /**
-template <typename T>  Matrix<T>  dup_Matrix(Matrix<T> a)
+`template <typename T>  Matrix<T>  dup_Matrix(Matrix<T> a)`
 
 同じ Matrixデータを作り出す．ただしメモリ部は共有しない．@n
 メモリを確保できない場合は空のマトリックスを返す．@n
@@ -329,17 +329,6 @@ template <typename T>  Matrix<T>  dup_Matrix(Matrix<T> a)
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // オペレータ
 
-/**
-template <typename T>  Matrix<T> operator * (const Matrix<T> a, const Matrix<T> b)
-
-マトリックスの掛け算．@n
-マトリックス a, bを掛け算して，結果のマトリックスを返す．
-
-@param  a  掛けられるマトリックス．
-@param  b  掛けるマトリックス．
-
-@return 掛け算結果のマトリックス．掛け算不能，または失敗の場合は空のマトリックス．
-*/
 /// 次元数 nn，各次元の要素数 size[] が正で，その積が r と一致するか（Matrix の内部の整合性）．
 template <typename T>  bool  _MatrixValidShape(const Matrix<T>& a)
 {
@@ -354,6 +343,17 @@ template <typename T>  bool  _MatrixValidShape(const Matrix<T>& a)
 }
 
 
+/**
+`template <typename T>  Matrix<T> operator * (const Matrix<T> a, const Matrix<T> b)`
+
+マトリックスの掛け算．@n
+マトリックス a, bを掛け算して，結果のマトリックスを返す．
+
+@param  a  掛けられるマトリックス．
+@param  b  掛けるマトリックス．
+
+@return 掛け算結果のマトリックス．掛け算不能，または失敗の場合は空のマトリックス．
+*/
 template <typename T>  Matrix<T> operator * (const Matrix<T> a, const Matrix<T> b)
 {
     int  i, j, k, n, ii, aa, bb;
@@ -435,7 +435,7 @@ template <typename T>  Matrix<T> operator * (const Matrix<T> a, const Matrix<T> 
 
 
 /**
-template <typename T>  Matrix<T> operator * (const Matrix<T> a, const Matrix<T> b)
+`template <typename T>  Vector<T> operator * (const Matrix<T> a, const Vector<T> v)`
 
 マトリックスとベクトルの掛け算．@n
 マトリックス a と 3Dベクトル vを掛け算して，結果のベクトルを返す．@n
@@ -583,7 +583,7 @@ template <typename T> inline void  Matrix4Multiply(const T a[4][4], const T b[4]
 
 
 /**
-template <typename T> bool  Matrix4Inverse(const T m[4][4], T inv[4][4])
+`template <typename T> bool  Matrix4Inverse(const T m[4][4], T inv[4][4])`
 
 4x4 行列の逆行列を，部分ピボット選択付きの Gauss-Jordan 法で計算する．inv は m と同じでも良い．@n
 特異な場合 (ピボットの絶対値が JBXL_EPS 未満)，入力，演算の途中，結果のいずれかに有限でない値がある場合は false (inv は変更しない)．

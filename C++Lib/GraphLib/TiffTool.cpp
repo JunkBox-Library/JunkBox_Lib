@@ -8,7 +8,7 @@ gLib/tiff_tool.c と，それが使う gLib/gdata.c (make_MSGraph() など) を 
 処理の内容は gLib と同じ．gLib 側を修正すれば，再コンパイルでこちらにも反映される．
 
 この翻訳単位は gLib の gdata.h (C の MSGraph) を読み込むので，C++Lib の Gdata.h を読み込まないこと．@n
-#include の相対パスは，インクルードするファイルのディレクトリから探されるので，
+\#include の相対パスは，インクルードするファイルのディレクトリから探されるので，
 tiff_tool.c 中の "tiff_tool.h", "gdata.h" は gLib のものが使われる．
 */
 

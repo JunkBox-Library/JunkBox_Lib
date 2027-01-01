@@ -24,7 +24,7 @@
 #define  JBXL_FIO_PUB_KEY      0x000b
 #define  JBXL_FIO_SPKI         0x000c
 
-#define  JBXL_FIO_ORIGINAL     0x0000      // 本来のデータ形式．曖昧!!
+#define  JBXL_FIO_ORIGINAL     0x0000      ///< 本来のデータ形式．曖昧!!
 #define  JBXL_FIO_BIN          0x0000
 #define  JBXL_FIO_DER          0x0000
 #define  JBXL_FIO_BASE64       0x0010

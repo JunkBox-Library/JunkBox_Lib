@@ -1,6 +1,6 @@
 ﻿/**
 @brief   BVHツールプログラム
-@file    bvh_tool.c
+@file
 @author  Fumi.Iseki (C)
 */
 
@@ -15,6 +15,7 @@
 // Basic Function of BVHData
 //
 
+/// 空の BVHData を作る．要 del_BVHData()．メモリ不足の場合は NULL．
 BVHData*   new_BVHData(void)
 {
     BVHData* bvh = NULL;
@@ -28,6 +29,7 @@ BVHData*   new_BVHData(void)
 }
 
 
+/// BVHData を中のデータを含めて解放し，*bvh を NULL にする．
 void  del_BVHData(BVHData** bvh)
 {
     if (bvh==NULL || *bvh==NULL) return;
@@ -40,6 +42,7 @@ void  del_BVHData(BVHData** bvh)
 }
 
 
+/// BVHData を初期化する．既に持っているデータは解放しない．
 void  init_BVHData(BVHData* bvh)
 {
     if (bvh==NULL) return;
@@ -51,6 +54,7 @@ void  init_BVHData(BVHData* bvh)
 }
 
 
+/// BVHData の中のデータを解放し，初期化する．bvh 自体は解放しない．
 void  clear_BVHData(BVHData* bvh)
 {
     if (bvh==NULL) return;
@@ -159,6 +163,7 @@ tList*  bvh_find_line(FILE* fp, const char* key)
 }
 
 
+/// 関節のツリー pp（姉妹ノードと子孫を含む）のチャンネル数の合計を返す．
 int  bvh_count_channels(tTree* pp)
 {
     int cnt = 0;
@@ -176,6 +181,7 @@ int  bvh_count_channels(tTree* pp)
 }
 
 
+/// 関節のツリー pp（姉妹ノードと子孫を含む）のノードの数を返す．End Site も 1つに数える．
 int  bvh_count_joints(tTree* pp)
 {
     int cnt = 0;
@@ -236,6 +242,7 @@ void  bvh_get_parameter(BVHData* bvh)
 }
 
 
+/// bvh_get_parameter() の補助関数．関節とチャンネルの数を再帰的に bvh に加える．
 void  _bvh_recsv_get_parameter(tTree* pp, BVHData* bvh)
 {
     if (pp==NULL) return;
@@ -254,6 +261,7 @@ void  _bvh_recsv_get_parameter(tTree* pp, BVHData* bvh)
 }
 
 
+/// インデント（空白 4つ x depth）を出力する．
 void  _bvh_space_format(FILE* fp, int depth)
 {
     int i;
@@ -310,6 +318,16 @@ int  bvh_write_file(const char* fn, BVHData* bvh)
 }
 
 
+/**
+int  bvh_print_data(FILE* fp, BVHData* bvh)
+
+BVH 形式のデータ（HIERARCHY と MOTION）を fp に出力する．
+
+@param  fp   出力先．この関数では閉じない
+@param  bvh  出力するデータ
+@retval 0     成功．書き込みのエラーは検査しない
+@retval 負数  エラー．JBXL_ARGS_ERROR, JBXL_FILE_OPEN_ERROR（fp が NULL）, JBXL_BVH_HIERARCHY_ERROR, JBXL_BVH_MOTION_ERROR
+*/
 int  bvh_print_data(FILE* fp, BVHData* bvh)
 {
     if (bvh==NULL || bvh->hierarchy==NULL || bvh->motion==NULL) return JBXL_ARGS_ERROR;
@@ -328,6 +346,7 @@ int  bvh_print_data(FILE* fp, BVHData* bvh)
 }
 
 
+/// BVH の HIERARCHY 部を fp に出力する．成功は 0，引数の誤りは JBXL_ARGS_ERROR．
 int  bvh_print_hierarchy(FILE* fp, BVHData* bvh)
 {
     if (fp==NULL || bvh==NULL || bvh->hierarchy==NULL) return JBXL_ARGS_ERROR;
@@ -341,6 +360,7 @@ int  bvh_print_hierarchy(FILE* fp, BVHData* bvh)
 }
 
 
+/// bvh_print_hierarchy() の補助関数．関節を再帰的に出力する．常に 0 を返す．
 int  _bvh_recsv_print_hierarchy(FILE* fp, tTree* tree)
 {
     if (tree!=NULL) {
@@ -410,6 +430,7 @@ int  _bvh_recsv_print_hierarchy(FILE* fp, tTree* tree)
 }
 
 
+/// BVH の MOTION 部を fp に出力する．成功は 0，引数の誤りは JBXL_ARGS_ERROR．
 int  bvh_print_motion(FILE* fp, BVHData* bvh)
 {
     if (fp==NULL || bvh==NULL || bvh->motion==NULL) return JBXL_ARGS_ERROR;
@@ -439,6 +460,16 @@ int  bvh_print_motion(FILE* fp, BVHData* bvh)
 // BVH Parser
 //
 
+/**
+BVHData*  bvh_parse_data(FILE* fp)
+
+BVH 形式のデータを fp から読み込む．
+
+@param  fp  BVH のファイル．この関数では閉じない
+@return 読み込んだデータ．要 del_BVHData()．途中で失敗した場合も，そこまでのデータを返すことがあるので，
+        state が JBXL_NORMAL であることを確かめること．
+@retval NULL  HIERARCHY 部が無い，または読み込めない，メモリ不足
+*/
 BVHData*  bvh_parse_data(FILE* fp)
 {
     BVHData* bvh = NULL;
@@ -514,6 +545,12 @@ BVHData*  bvh_parse_data(FILE* fp)
 
 
 //
+/**
+void  bvh_parse_motion(BVHData* bvh, FILE* fp)
+
+BVH の MOTION 部のフレームのデータを読み込む．bvh の channels と frame_num を先に設定しておくこと．
+読み込めたフレームの数が frame_num に入る．全て読み込めた場合だけ state が JBXL_NORMAL になり，それ以外は JBXL_BVH_MOTION_ERROR になる．
+*/
 void  bvh_parse_motion(BVHData* bvh, FILE* fp)
 {
     if (bvh==NULL || fp==NULL) return;
@@ -558,7 +595,7 @@ void  bvh_parse_motion(BVHData* bvh, FILE* fp)
 }
 
 
-// OFFSET の値 (トークン) を変換する．トークンが無い場合は 0.0 のまま（従来どおり）．数値でない等の場合は *err=TRUE
+/// OFFSET の値 (トークン) を変換する．トークンが無い場合は 0.0 のまま（従来どおり）．数値でない等の場合は *err=TRUE
 static void  _bvh_offset_value(tList* lt, double* val, int* err)
 {
     if (lt==NULL || lt->ldat.key.buf==NULL) return;

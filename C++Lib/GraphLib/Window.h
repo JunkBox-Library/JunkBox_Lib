@@ -31,7 +31,7 @@ template <typename T> void  wDraw_rel3D(MSGraph<T>* vp, double x, double y, doub
 
 
 /**
-template <typename T> void  wSetPixel(MSGraph<T> vp, double x, double y, int cc)
+`template <typename T> void  wSetPixel(MSGraph<T> vp, double x, double y, int cc)`
 
 ワールド座標系に点を打つ．
 
@@ -50,7 +50,7 @@ template <typename T> void  wSetPixel(MSGraph<T> vp, double x, double y, int cc)
 
 
 /**
-template <typename T> void  wSetPixel3D(MSGraph<T> vp, double x, double y, double z, int cc)
+`template <typename T> void  wSetPixel3D(MSGraph<T> vp, double x, double y, double z, int cc)`
 
 3次元のワールド座標系に点を打つ．
 
@@ -71,7 +71,7 @@ template <typename T> void  wSetPixel3D(MSGraph<T> vp, double x, double y, doubl
 
 
 /**
-template <typename T> T wGetPixel(MSGraph<T> vp, double x, double y)
+`template <typename T> T wGetPixel(MSGraph<T> vp, double x, double y)`
 
 ワールド座標系の点のデータを得る．
 
@@ -90,7 +90,7 @@ template <typename T> T wGetPixel(MSGraph<T> vp, double x, double y)
 
 
 /**
-template <typename T> T     wGetPixel3D(MSGraph<T> vp, double x, double y, double z)
+`template <typename T> T     wGetPixel3D(MSGraph<T> vp, double x, double y, double z)`
 
 3次元のワールド座標系の点のデータを得る．
 
@@ -111,7 +111,7 @@ template <typename T> T     wGetPixel3D(MSGraph<T> vp, double x, double y, doubl
 
 
 /**
-template <typename T> void  wLine(MSGraph<T> vp, double x1, double y1, double x2, double y2, int cc)
+`template <typename T> void  wLine(MSGraph<T> vp, double x1, double y1, double x2, double y2, int cc)`
 
 ワールド座標系に線を引く．
 
@@ -136,7 +136,7 @@ template <typename T> void  wLine(MSGraph<T> vp, double x1, double y1, double x2
 
 
 /**
-template <typename T> void  wLine3D(MSGraph<T> vp, double x1, double y1, double z1, double x2, double y2, double z2, int cc)
+`template <typename T> void  wLine3D(MSGraph<T> vp, double x1, double y1, double z1, double x2, double y2, double z2, int cc)`
 
 3次元のワールド座標系に線を引く．
 
@@ -183,7 +183,7 @@ template <typename T> int  wCircle3D(MSGraph<T> vp, Vector<double> ox, Vector<do
 
 
 /**
-template <typename T> void  wDraw(MSGraph<T>* vp, double x, double y, int cc)
+`template <typename T> void  wDraw(MSGraph<T>* vp, double x, double y, int cc)`
 
 ワールド座標系で現地点から指定した地点へ線を引く．指定した地点が現地点となる．
 
@@ -200,7 +200,7 @@ template <typename T> void  wDraw(MSGraph<T>* vp, double x, double y, int cc)
 
 
 /**
-template <typename T> void  wDraw3D(MSGraph<T>* vp, double x, double y, double z, int cc)
+`template <typename T> void  wDraw3D(MSGraph<T>* vp, double x, double y, double z, int cc)`
 
 3次元のワールド座標系で現地点から指定した地点へ線を引く．指定した地点が現地点となる．
 
@@ -218,7 +218,7 @@ template <typename T> void  wDraw3D(MSGraph<T>* vp, double x, double y, double z
 
 
 /**
-template <typename T> void  wDraw_rel(MSGraph<T>* vp, double x, double y, int cc)
+`template <typename T> void  wDraw_rel(MSGraph<T>* vp, double x, double y, int cc)`
 
 ワールド座標系で現地点を起点として相対的に線を引く．線の終点が現地点となる．
 
@@ -238,7 +238,7 @@ template <typename T> void  wDraw_rel(MSGraph<T>* vp, double x, double y, int cc
 
 
 /**
-template <typename T> void  wDraw_rel3D(MSGraph<T>* vp, double x, double y, double z, int cc)
+`template <typename T> void  wDraw_rel3D(MSGraph<T>* vp, double x, double y, double z, int cc)`
 
 3次元のワールド座標系で現地点を起点として相対的に線を引く．線の終点が現地点となる．
 

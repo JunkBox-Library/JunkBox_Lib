@@ -61,10 +61,10 @@ typedef struct
 typedef struct {
   struct jpeg_destination_mgr pub;  // public fields 
 
-  unsigned char** outbuffer;        // target buffer 
+  unsigned char** outbuffer;        ///< target buffer 
   unsigned long*  outsize;
-  unsigned char*  newbuffer;        // newly allocated buffer 
-  JOCTET * buffer;                  // start of buffer 
+  unsigned char*  newbuffer;        ///< newly allocated buffer 
+  JOCTET * buffer;                  ///< start of buffer 
   size_t bufsize;
 } my_mem_destination_mgr;
 

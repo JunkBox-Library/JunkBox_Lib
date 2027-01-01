@@ -2,6 +2,9 @@
 #define  __JBXL_CPP_FBX_TOOL_H_
 
 /**
+@brief    FBX ファイル用ツール ヘッダ
+@file     FBXDataTool.h
+
   FBX ファイル用ツール
 
   FBX 7.4 のバイナリ形式のファイルを出力する（Autodesk FBX SDK は使用しない）．
@@ -138,6 +141,8 @@ public:
 //
 
 /**
+ FBX データを作成し，ファイルに出力するクラス．
+ addShell() で SHELL を追加し，execAffineTrans() の後に outputFile() で出力する．失敗の理由は output_error に入る．
 */
 class  FBXData
 {
@@ -169,22 +174,22 @@ public:
     int     output_error;               ///< 失敗の理由 (FBXDATA_ERR_*)．data_error の場合はその理由，それ以外は最後の outputFile() の結果
 
 public:
-    void    init(void); 
-    void    free(void); 
+    void    init(void);   ///< 初期値を設定する
+    void    free(void);   ///< 持っているデータを全て解放する
 
-    void    setUnity(bool b) { this->forUnity = b;}
-    void    setUE(bool b)    { this->forUE    = b;}
-    void    setEngine(int);
+    void    setUnity(bool b) { this->forUnity = b;}   ///< Unity 用の出力にするかのフラグだけを変える．通常は setEngine() を使う
+    void    setUE(bool b)    { this->forUE    = b;}   ///< Unreal Engine 用の出力にするかのフラグだけを変える．通常は setEngine() を使う
+    void    setEngine(int);   ///< 出力先の 3Dエンジンを設定する．JBXL_3D_ENGINE_UNITY，JBXL_3D_ENGINE_UE など
 
     /// a の独立した複製を保持する．a が現在の affineTrans 自身（または行列を共有するもの）でもよい．
     void    setAffineTrans (AffineTrans<double> a) { replaceAffineTrans(affineTrans, a);}
-    void    delAffineTrans (void) { freeAffineTrans(this->affineTrans);}
+    void    delAffineTrans (void) { freeAffineTrans(this->affineTrans);}   ///< アフィン変換を解放する
     Vector<double> execAffineTrans(void);
     Vector<double> exec_affine_trans(void);     ///< execAffineTrans() の本体 (例外を投げる．直接呼ばないこと)
 
     bool    setJointsHierarchy(tList* hierarchy);
     void    addShell(MeshObjectData* meshdata, bool collider, SkinJointData* joints_data=NULL, tList* joints_template=NULL);
-    void    closeSolid(void) {}
+    void    closeSolid(void) {}   ///< 何もしない．他の形式と呼び出し方を揃えるための関数
 
     //void    outputFile(const char* fn, const char* out_dirn, const char* ptm_dirn, const char* tex_dirn, const char* bin_dirn);
     bool    outputFile(const char* fn, const char* out_dirn, const char* tex_dirn, const char* bin_dirn);
@@ -192,6 +197,7 @@ public:
 };
 
 
+/// FBXData を解放する．ポインタは値渡しなので，呼び出し側の変数は NULL にならない．解放後は自分で NULL にすること．
 inline void  freeFBXData(FBXData* fbx) { if(fbx!=NULL) { fbx->free(); delete fbx; fbx=NULL;} }
 
 

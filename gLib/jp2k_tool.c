@@ -1,7 +1,7 @@
 ﻿/**
 @brief    JP2K TOOL with OpenJpeg-1.5
 
-@file     jp2k_tool.c
+@file
 @version  0.9
 @date     2014/10/19
 @author   Fumi.Iseki (C)

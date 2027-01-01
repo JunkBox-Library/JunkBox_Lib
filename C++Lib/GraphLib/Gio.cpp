@@ -236,7 +236,7 @@ int  jbxl::writeRasData(FILE* fp, CmnHead* hd, int obit)
 }
 
 
-// 呼び出し側でファイル位置とデータ長を確認してから読み込む．
+/// 呼び出し側でファイル位置とデータ長を確認してから読み込む．
 static int readImagePayload(FILE* fp, CmnHead& hd, bool cnt, bool common)
 {
     if (hd.bsize>0) {
@@ -321,7 +321,7 @@ CmnHead  jbxl::readUserSetData(FILE* fp, CmnHead* chd, bool cnt)
 }
 
 
-// ファイル名を受け取る既存 API では，Z と lsize の省略を許す．
+/// ファイル名を受け取る既存 API では，Z と lsize の省略を許す．
 static int prepareUserSetHeader(CmnHead* hd, uint64_t file_size)
 {
     if (hd->zsize==0) hd->zsize = 1;
@@ -335,7 +335,7 @@ static int prepareUserSetHeader(CmnHead* hd, uint64_t file_size)
 }
 
 
-// 共通ヘッダの旧レイアウトも，実ファイル長と一致する場合に限り読み込む．
+/// 共通ヘッダの旧レイアウトも，実ファイル長と一致する場合に限り読み込む．
 static int commonHeaderSize(const CmnHead& hd, uint64_t file_size)
 {
     uint64_t size = (uint64_t)CMN_HEADER_WIRE_SIZE+hd.bsize+hd.lsize;
@@ -473,7 +473,7 @@ CmnHead  jbxl::readMoonData(FILE* fp, unsigned int fsz, bool no_ntoh)
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // DICOM
 
-// DICOM はリトルエンディアン
+/// DICOM はリトルエンディアン
 static uWord  _dicom_word(const uByte* ptr)
 {
     return (uWord)(ptr[0] | (ptr[1]<<8));
@@ -725,7 +725,7 @@ CmnHead  jbxl::readXHead(const char* fn, CmnHead* chd)
 @param  fn       ヘッダの読み込みを行うファイル名．
 @param[out] chd  ヘッダ情報を格納する．
 
-@retval 読み込んだグラフィックデータを記述する共通ヘッダ（データ本体は無し）．@n
+@return 読み込んだグラフィックデータを記述する共通ヘッダ（データ本体は無し）．@n
         エラーなら kind=HEADER_ERROR となる．
 */
 CmnHead  jbxl::readXHead(const char* fn, CmnHead* chd)

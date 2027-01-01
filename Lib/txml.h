@@ -295,7 +295,7 @@ tList*  get_xml_content_list(tXML* pp, tXML* pt); ///< XMLツリー pp内で XML
 int     set_xml_content_list(tXML* pp, tXML* pt, const char* content);              ///< get_xml_content_list() で検出したコンテントを, content で置き換える．
 
 tList*  get_xml_node_list_bystr(tXML* pp, const char* str);                         ///< get_xml_node_list() の _bystr バージョン．
-tList*  get_xml_content_list_bystr(tXML* pp, const char* str);                      ///< get_xml_conetnt_list_bystr() の _bystr バージョン．
+tList*  get_xml_content_list_bystr(tXML* pp, const char* str);                      ///< get_xml_content_list() の _bystr バージョン．
 int     set_xml_content_list_bystr(tXML* pp, const char* str, const char* content); ///< set_xml_content_list_bystr() の _bystr バージョン．
 
 #define get_xml_node_list_str(p, s)          get_xml_node_list_bystr((p), (s))          ///< get_xml_node_list_bystr()

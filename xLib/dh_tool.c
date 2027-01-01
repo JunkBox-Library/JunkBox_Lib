@@ -1,6 +1,6 @@
 /**
 @brief   Diffie-Hellman用 ライブラリ
-@file    dh_tool.c
+@file
 @author  Fumi.Iseki (C)
 
 @par ライブラリ

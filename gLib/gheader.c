@@ -1,6 +1,6 @@
 ﻿/**
 @brief    グラフィックデータヘッダ定義用ライブラリ
-@file     gheader.c
+@file
 @author   Fumi.Iseki (C) 
 */
 

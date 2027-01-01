@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   マトリックス＆ベクトルライブラリ 
-@file    matrix.c
+@file
 @author  Fumi.Iseki (C)
 */
 
@@ -350,6 +350,21 @@ void  free_matrix(matrix* a)
 
 
 /**
+void  clear_matrix(matrix* a)
+
+マトリックスの全ての要素を 0.0 にする．次元数と各次元の要素数は変わらず，バッファ部も開放しない．@n
+a が NULL の場合と，バッファ部が無い（mx が NULL の）場合は何もしない．
+
+@param  a  マトリックスへのポインタ．
+*/
+void  clear_matrix(matrix* a)
+{
+    if (a==NULL || a->mx==NULL) return;
+    for (int i=0; i<a->r; i++) a->mx[i] = 0.0;
+}
+
+
+/**
 void  free_imatrix(imatrix* a)
 
 整数マトリックスのバッファ部を開放する．
@@ -363,6 +378,21 @@ void  free_imatrix(imatrix* a)
     a->sz = NULL;
     a->mx = NULL;
     a->n  = a->r  = 0;
+}
+
+
+/**
+void  clear_imatrix(imatrix* a)
+
+整数マトリックスの全ての要素を 0 にする．次元数と各次元の要素数は変わらず，バッファ部も開放しない．@n
+a が NULL の場合と，バッファ部が無い（mx が NULL の）場合は何もしない．
+
+@param  a  整数マトリックスへのポインタ．
+*/
+void  clear_imatrix(imatrix* a)
+{
+    if (a==NULL || a->mx==NULL) return;
+    for (int i=0; i<a->r; i++) a->mx[i] = 0;
 }
 
 

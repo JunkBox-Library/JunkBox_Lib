@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   パスワードライブラリ
-@file    password.c
+@file
 @author  Fumi.Iseki (C)
 */
 
@@ -71,8 +71,8 @@ char* get_nis_passwdf(char* usrid)
 
 usrid の NIS のパスワードファイル情報を得る．
 
-@param  userid  調べるユーザ名
-@return userid のパスワードファイル情報（パスワードファイルの１行）．要 free
+@param  usrid   調べるユーザ名
+@return usrid のパスワードファイル情報（パスワードファイルの１行）．要 free
 */
 char* get_nis_passwdf(char* usrid)
 {
@@ -115,8 +115,8 @@ struct passwd* getnisnam(char* usrid)
 
 NIS から usrid のパスワードを得る．
 
-@param  userid  調べるユーザ名
-@return userid のパスワード構造体へのポインタ．要 free
+@param  usrid   調べるユーザ名
+@return usrid のパスワード構造体へのポインタ．要 free
 */
 
 struct passwd* getnisnam(char* usrid)

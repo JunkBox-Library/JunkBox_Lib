@@ -112,7 +112,7 @@ typedef struct _RasHead {
 // ファイル上の共通ヘッダ長（8個の32ビット整数）
 #define CMN_HEADER_WIRE_SIZE 32
 
-// 共通ヘッダのメタデータ（ホストバイト順）
+/// 共通ヘッダのメタデータ（ホストバイト順）
 typedef struct _CmnHead_Entry {
     int kind;                   ///< Kind of Graphics Format
     int xsize;                  ///< Width of Graphics
@@ -124,8 +124,8 @@ typedef struct _CmnHead_Entry {
     int option;                 ///< General purpose (pating)
 } CmnHead_Entry;
 
-// 作業用
-// ポインタを含むため sizeof(CmnHead) は ABI に依存する．
+/// 作業用
+/// ポインタを含むため sizeof(CmnHead) は ABI に依存する．
 typedef struct _CmnHead {
     union {
         CmnHead_Entry entry;

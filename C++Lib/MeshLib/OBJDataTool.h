@@ -2,6 +2,9 @@
 #define  __JBXL_CPP_OBJ_TOOL_H_
 
 /**
+@brief    Wavefront OBJ ファイル用ツール ヘッダ
+@file     OBJDataTool.h
+
   Wavefront OBJ ファイル用ツール
 
 */
@@ -46,12 +49,12 @@ num_obj はアンカーのみ有効な値を持つ．アンカーでない場合
 class  OBJData
 {
 public:
-    OBJData(int n=0) { this->init(n);}  // n: OBJデータ（SHELLデータ）の総数．デフォルト（n=0）ではアンカーを作る
+    OBJData(int n=0) { this->init(n);}  ///< n: OBJデータ（SHELLデータ）の総数．デフォルト（n=0）ではアンカーを作る
     virtual ~OBJData(void) { this->free();}
 
 public:
     Buffer  obj_name;
-    int     num_obj;                    // nextに続くOBJ（SHELL）データの総数．        
+    int     num_obj;                    ///< nextに続くOBJ（SHELL）データの総数．        
 
     bool    phantom_out;
     bool    no_offset;
@@ -67,23 +70,23 @@ public:
     OBJFacetMtlNode* mtl_node;
 
 public:
-    void    init(int n); 
-    void    free(void); 
-    void    delete_next(void);
+    void    init(int n);   ///< 初期値を設定する．持っている領域は解放しない
+    void    free(void);   ///< 持っているデータを全て解放する
+    void    delete_next(void);   ///< 後に続く全てのデータを解放する
 
-    void    setUnity(bool b) { this->forUnity = b;}
-    void    setUE(bool b)    { this->forUE    = b;}
-    void    setEngine(int);
+    void    setUnity(bool b) { this->forUnity = b;}   ///< Unity 用の出力にするかのフラグだけを変える．通常は setEngine() を使う
+    void    setUE(bool b)    { this->forUE    = b;}   ///< Unreal Engine 用の出力にするかのフラグだけを変える．通常は setEngine() を使う
+    void    setEngine(int);   ///< 出力先の 3Dエンジンを設定する．JBXL_3D_ENGINE_UNITY，JBXL_3D_ENGINE_UE など
 
     /// a の独立した複製を保持する．a が現在の affineTrans 自身（または行列を共有するもの）でもよい．
     void    setAffineTrans (AffineTrans<double> a) { replaceAffineTrans(affineTrans, a);}
-    void    delAffineTrans (void) { freeAffineTrans(this->affineTrans);}
+    void    delAffineTrans (void) { freeAffineTrans(this->affineTrans);}   ///< アフィン変換を解放する
 
     Vector<double> execAffineTrans(void);
 
 public:
-    void    addShell(MeshObjectData* shelldata, bool collider);
-    void    closeSolid(void) {}
+    void    addShell(MeshObjectData* shelldata, bool collider);   ///< メッシュ shelldata を出力用のデータに加える．shelldata の所有権は移らない
+    void    closeSolid(void) {}   ///< 何もしない．他の形式と呼び出し方を揃えるための関数
 
     //void    outputFile(const char* fn, const char* out_path, const char* ptm_dirn, const char* tex_dirn, const char* mtl_dirn);
     //void    output_mtl(char* fn, char* out_dirn, char* ptm_dirn, char* tex_dirn, char* bin_dirn);
@@ -95,7 +98,7 @@ public:
     //void    output_obj(const char* obj_path, const char* mtl_path);
 
 private:
-    // ファイルを作成して書き込み，閉じる (確定はしない)．作成したファイルは files に加える
+    /// ファイルを作成して書き込み，閉じる (確定はしない)．作成したファイルは files に加える
     bool    prepare_mtl(std::list<SafeOutputFile>& files, char* fn, char* out_dirn, char* tex_dirn, char* mtl_dirn);
     bool    prepare_obj(std::list<SafeOutputFile>& files, char* fn, char* out_dirn, char* tex_dirn, char* mtl_dirn);
 };

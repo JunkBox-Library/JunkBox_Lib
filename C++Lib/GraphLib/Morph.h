@@ -36,7 +36,7 @@ template <typename T>  MSGraph<T>  make_element_morph(Parameter x);
 
 
 /**
-template <typename T>  MSGraph<T> Morphology(MSGraph<T> vp, MSGraph<T> xp, int cc, int mode)
+`template <typename T>  MSGraph<T> Morphology(MSGraph<T> vp, MSGraph<T> xp, int cc, int mode)`
 
 画像vpに対して，エレメントxpで，modeのモルフォロジー演算を行う．@n
 現在は OPENING のmodeしかサポートしていない．
@@ -61,7 +61,7 @@ template <typename T>  MSGraph<T> Morphology(MSGraph<T> vp, MSGraph<T> xp, int c
 
 
 /**
-template <typename T>  MSGraph<T>  opening_morph(MSGraph<T> vp, MSGraph<T> xp, int cc)
+`template <typename T>  MSGraph<T>  opening_morph(MSGraph<T> vp, MSGraph<T> xp, int cc)`
 
 画像vpに対して，エレメントxpで，modeのモルフォロジー演算のオープニングを行う．@n
 元画像は保持される．
@@ -98,7 +98,7 @@ template <typename T>  MSGraph<T>  opening_morph(MSGraph<T> vp, MSGraph<T> xp, i
 
 
 /**
-template <typename T>  bool  point_open_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)
+`template <typename T>  bool  point_open_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)`
 
 オープニング可能かどうかチェックする．
 */
@@ -133,7 +133,7 @@ template <typename T>  bool  point_open_morph(MSGraph<T> vp, int x, int y, int z
 
 
 /**
-template <typename T>  void  copy_morph_element(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp)
+`template <typename T>  void  copy_morph_element(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp)`
 
 エレメントを対象画像にコピーする．
 */
@@ -164,7 +164,7 @@ template <typename T>  void  copy_morph_element(MSGraph<T> vp, int x, int y, int
 
 
 /**
-template <typename T> MSGraph<T>  fat_object_morph(MSGraph<T> vp, MSGraph<T> xp, int cc)
+`template <typename T> MSGraph<T>  fat_object_morph(MSGraph<T> vp, MSGraph<T> xp, int cc)`
 
 画像を太らせる処理（何て言うんだっけ？）
 */
@@ -194,7 +194,7 @@ template <typename T> MSGraph<T>  fat_object_morph(MSGraph<T> vp, MSGraph<T> xp,
 
 
 /**
-template <typename T>  bool  point_fat_object_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)
+`template <typename T>  bool  point_fat_object_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)`
 */
 template <typename T>  bool  point_fat_object_morph(MSGraph<T> vp, int x, int y, int z, MSGraph<T> xp, int cc)
 {
@@ -228,7 +228,7 @@ template <typename T>  bool  point_fat_object_morph(MSGraph<T> vp, int x, int y,
 
 
 /**
-template <typename T>  MSGraph<T>  make_element_morph(Parameter x)
+`template <typename T>  MSGraph<T>  make_element_morph(Parameter x)`
 
 モルフォロジー演算のエレメントを生成する．
 */

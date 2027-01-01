@@ -57,6 +57,7 @@ typedef XnVector3D XnPoint3D;
 ///////////////////////////////////////////////////////////
 //
 
+/// OpenNI2 と NiTE で骨格の検出を行う上位のクラス．OpenNI 1 用の同名のクラス（OpenNiTool.h）と同じ使い方ができる．
 class  COpenNiTool
 {
 public:

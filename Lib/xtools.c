@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   汎用拡張ツールプログラム 
-@file    xtools.c
+@file
 @version 1.1
 @author  Fumi.Iseki (C)
 @date    2009/02/13
@@ -294,7 +294,7 @@ int  tcp_recv_Buffer(int sock, Buffer* str)
 }
 
 
-/*
+/**
 Buffer の文字列の長さを返す．バッファ部 (bufsz) を超えて '\0' を探さない．
 */
 static int  _buffer_strlen(Buffer* str)
@@ -401,7 +401,7 @@ int  tcp_recv_Buffer_wait(int sock, Buffer* str, int tm)
 }
 
 
-/*
+/**
 tcp_recv_Buffer_tosize() と tcp_recv_Buffer_tosize_wait() の共通処理．waitflg が FALSE なら待ち時間を指定しない．
 */
 static int  _tcp_recv_Buffer_tosize(int sock, Buffer* str, Buffer* mod, int size, int tm, int waitflg)
@@ -1042,10 +1042,10 @@ Buffer  read_tagged_Buffer(FILE* fp, unsigned int* mode)
 save_tagged_Buffer() で保存したファイルから，Buffer をタグに従って読み込む．
 
 @param      fp    ファイルポインタ．
-@param[in]  mode  読み出したいデータの種別と読み出し時のデータ形式を JBXL_FIO_ マクロで指定する．
+@param[in,out]  mode  読み出したいデータの種別と読み出し時のデータ形式を JBXL_FIO_ マクロで指定する．
                   保存方されているデータと読み出したいデータの種別が一致しない場合は，データを返さない．
                   ただし，@b JBXL_FIO_ANY を指定した場合は一致しなくともデータを返す．
-@param[out] mode  読み出し時のデータ形式は現在のところ @b JBXL_FIO_ORIGINAL, @b JBXL_FIO_BASE64 のみサポート．
+@n                読み出し時のデータ形式は現在のところ @b JBXL_FIO_ORIGINAL, @b JBXL_FIO_BASE64 のみサポート．
                   リターン時に，保存されていたデータの種別のが JBXL_FIO_ マクロで格納される．
 
 @retval TRUE      成功．
@@ -1123,9 +1123,9 @@ Buffer  fgets_mstream_Buffer(Buffer buf, mstream* sb)
 の整合性は保証されない．
 
 @param      buf  バッファに一旦格納されるメッセージの入ったBuffer型変数．buf.bufはNULLでも可．
-@param[in]  sb   ストリームバッファ（リングバッファ型のストリームバッファ）．バッファ部が確保さえていなければ，自動的に確保される．
-@param[out] sb   @b state JBXL_ERROR : メッセージストリーム操作中にエラー
-@param[out] sb   @b state JBXL_NODATA: メッセージストリーム中に有効なデータがない．return は NULL
+@param[in,out]  sb   ストリームバッファ（リングバッファ型のストリームバッファ）．バッファ部が確保さえていなければ，自動的に確保される．
+@n               @b state JBXL_ERROR : メッセージストリーム操作中にエラー
+@n               @b state JBXL_NODATA: メッセージストリーム中に有効なデータがない．return は NULL
 
 @return 取り出した文字列へのポインタ
 */
@@ -1289,8 +1289,8 @@ int  put_Buffer_ringBuffer(ringBuffer* rb, Buffer* buf)
 
 リングバッファ rb へ Buffer データを vldszバイト格納する．
 
-@param[in]  rb   リングバッファへのポインタ
-@param[out] rb   @b state  JBXL_NORMAL: バッファは正常状態．JBXL_ERROR: バッファは異常な状態にある．
+@param[in,out]  rb   リングバッファへのポインタ
+@n               @b state  JBXL_NORMAL: バッファは正常状態．JBXL_ERROR: バッファは異常な状態にある．
 @param      buf  格納する Bufferデータへのポインタ．
 
 @retval 0以上  書き込んだバイト数．
@@ -1334,8 +1334,8 @@ Buffer*  get_Buffer_ringBuffer(ringBuffer* rb, int sz)
 リングバッファ rb から szバイトのデータを取り出し，Buffer型データに格納する．@n
 返されたデータは del_Buffer() する必要がある．
 
-@param[in]  rb   リングバッファへのポインタ
-@param[out] rb   @b state JBXL_NORMAL: バッファは正常状態．JBXL_ERROR: バッファは異常な状態にある．
+@param[in,out]  rb   リングバッファへのポインタ
+@n               @b state JBXL_NORMAL: バッファは正常状態．JBXL_ERROR: バッファは異常な状態にある．
 @param      sz   取り出すバイト数．
 
 @retval NULL以外 取り出した Bufferデータへのポインタ．要 del_Buffer() 
@@ -1860,7 +1860,7 @@ int  replace_item_tList_node(tList* lp, char deli, int nm, char* srcval, char* v
 // File/Directory Tools
 //
 
-/*
+/**
 get_dir_files_checked() 用．ディレクトリ名 pth にファイル名 name を連結したノードをリストの最後に追加する．
 */
 static int  _add_dir_file(tList** top, tList** last, Buffer* pth, const char* name, int fkind)

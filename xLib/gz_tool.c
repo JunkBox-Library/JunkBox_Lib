@@ -1,6 +1,6 @@
 ﻿/**
 @brief   ZLIB圧縮用ライブラリ
-@file    gz_tool.c
+@file
 @author  Fumi.Iseki (C)
 
 @attention
@@ -448,7 +448,7 @@ int  gz_decode_file(const char* fmfn, const char* tofn)
 }
 
 
-/*
+/**
 ファイル src の名前を dst に変える．dst が既にあれば置き換える．
 Windows の rename() は dst が存在すると失敗するので MoveFileEx() を使う．
 
@@ -524,6 +524,7 @@ int  gz_decode_file_replace(const char* fn, const char* tempdir)
 }
 
 
+/// データが gzip 形式かどうかを，先頭の 2Byte（0x1f 0x8b）だけで判定する．gzip なら TRUE．
 int  is_gz_data(Buffer enc)
 {
     if (enc.vldsz<2) return FALSE;

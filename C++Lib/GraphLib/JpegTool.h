@@ -46,6 +46,7 @@ namespace jbxl {
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 
+/// JPEG の画像データ．デストラクタは解放しない．free() で解放する．
 class JPEGImage 
 {
 public:
@@ -67,7 +68,7 @@ public:
     void    fill(JSAMPLE v=(JSAMPLE)0);                     ///< 全空間を画素値 v にする
     void    free(void);                                     ///< グラフィックデータを開放する
 
-    JSAMPLE& point(int x, int y, int c) { return image[y][x*col + c];}
+    JSAMPLE& point(int x, int y, int c) { return image[y][x*col + c];}   ///< 座標 (x, y)，成分 c の画素の参照．範囲は検査しない
     void    getm(int x, int y, int c);
     void    set (int x, int y, int c);
 };
@@ -91,7 +92,7 @@ JPEGImage   CmnHead2JPEGImage(CmnHead hd);
 
 
 /**
-template <typename T>  MSGraph<T> JPEGImage2MSGraph(JPEGImage jp)
+`template <typename T>  MSGraph<T> JPEGImage2MSGraph(JPEGImage jp)`
 
 Jpegイメージデータを MSGraph型イメージデータに変換する
 
@@ -129,7 +130,7 @@ template <typename T>  MSGraph<T> JPEGImage2MSGraph(JPEGImage jp)
 
 
 /**
-template <typename T>  JPEGImage  MSGraph2JPEGImage(MSGraph<T> vp)
+`template <typename T>  JPEGImage  MSGraph2JPEGImage(MSGraph<T> vp)`
 
 MSGraph型イメージデータを Jpegイメージデータに変換する
 

@@ -444,8 +444,8 @@ MIME でエンコードする（一行分のみ）．
 
 @param  str   エンコードする文字データ．
 @param  kind  @b MIME_BASE64_ENCODE      MIME + BASE64
-@param  kind  @b MIME_QUTDPRNTBL_ENCODE  MIME + quoted printable
-@param  kind  @b MIME_URL_ENCODE         RFC2231 (URL encode)
+@n            @b MIME_QUTDPRNTBL_ENCODE  MIME + quoted printable
+@n            @b MIME_URL_ENCODE         RFC2231 (URL encode)
 
 @return エンコードされた文字列．要 free
 */

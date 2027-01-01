@@ -1,6 +1,6 @@
 ﻿/** 
 @brief   暗号用ライブラリ
-@file    cipher.c
+@file
 @author  Fumi.Iseki (C)
 
 旧 DES API を使った実装の記録用．現在はビルド対象外

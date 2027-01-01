@@ -1,6 +1,11 @@
 #ifndef  __JBXL_ISNET_CLIENT_H_
 #define  __JBXL_ISNET_CLIENT_H_
 
+/**
+@brief    ISNETプロトコル クライアント側 ヘッダ（isnet.h から取り込まれる）
+@file     isnet_client.h
+*/
+
 // isnet.h から取り込まれる．単独では使用しない．
 
 // クライアント側での受信用ストリームの破棄（接続の開始・終了時に呼び出す）

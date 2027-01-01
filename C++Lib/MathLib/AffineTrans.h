@@ -82,7 +82,7 @@ namespace  jbxl {
 template <typename T=double> class  DllExport AffineTrans
 {
 private:
-    Matrix<T>        matrix;        // Matrix(2, 4, 4); 2次元 4x4行列 
+    Matrix<T>        matrix;        ///< Matrix(2, 4, 4); 2次元 4x4行列 
 
     Vector<T>        shift;
     Vector<T>        scale;
@@ -91,8 +91,8 @@ private:
 private:
     bool             _changed_matrix;
     bool             _changed_components;
-    bool             _matrix_no_scale;      // matrix は computeMatrix(false) で作られた (スケールを含まない)
-    bool             _error;                // エラー状態 (行列を確保できず，結果が分からない)
+    bool             _matrix_no_scale;      ///< matrix は computeMatrix(false) で作られた (スケールを含まない)
+    bool             _error;                ///< エラー状態 (行列を確保できず，結果が分からない)
 
 public:
     AffineTrans(void) { init();}
@@ -101,26 +101,26 @@ public:
     /// 単位変換にする (初回の状態設定)．既に持っている行列は解放しない (getMatrix() などで共有されている場合がある)．
     /// 行列を確保できない場合も全てのフラグを初期化する（以前は _matrix_no_scale が未初期化のまま残り，コピーで不定値を読んでいた）．
     void   init(void) { initComponents(); matrix = Matrix<T>(2, 4, 4); _changed_matrix = false; _matrix_no_scale = false; _error = false; computeMatrix();}
-    void   setup(void){ init();}
+    void   setup(void){ init();}   ///< init() と同じ
     /// 自分が所有している行列を解放してから単位変換にする．行列を他と共有している場合は使わないこと．
     /// free() の後や，コンストラクタの直後でも使える（free() は行列が無ければ何もしない）．
     void   reset(void){ free(); init();}
-    void   initComponents(void) { initScale(); initRotation(); initShift();}
+    void   initComponents(void) { initScale(); initRotation(); initShift();}   ///< 成分（拡大縮小，回転，平行移動）だけを単位変換にする
 
-    void   set(Vector<T> s, Quaternion<T> q, Vector<T> t) { scale = s; shift = t, rotate = q; _error = false; computeMatrix();}
-    void   free(void) { initComponents(); matrix.free(); _changed_matrix = false; _changed_components = false; _matrix_no_scale = false; _error = false;}
-    void   clear(void){ initComponents(); matrix.clear(); _changed_matrix = false; _error = false; computeMatrix();}
-    void   dup(AffineTrans a);
-    AffineTrans<T>  dup(void);
+    void   set(Vector<T> s, Quaternion<T> q, Vector<T> t) { scale = s; shift = t, rotate = q; _error = false; computeMatrix();}   ///< 成分（拡大縮小，回転，平行移動）を設定し，行列を計算する
+    void   free(void) { initComponents(); matrix.free(); _changed_matrix = false; _changed_components = false; _matrix_no_scale = false; _error = false;}   ///< 行列を解放し，成分を単位変換にする．行列を共有している場合は，どれか 1つだけで呼ぶ
+    void   clear(void){ initComponents(); matrix.clear(); _changed_matrix = false; _error = false; computeMatrix();}   ///< 行列を解放せずに，単位変換にする
+    void   dup(AffineTrans<T> a);   ///< a の独立した複製にする．今の行列は解放しない
+    AffineTrans<T>  dup(void);   ///< 自分の独立した複製を返す．要 free()
 
-    void   clean_matrix(void)           { _changed_matrix = false;}
-    void   clean_components(void)       { _changed_components = false;}
-    void   changed_matrix(void)         { _changed_matrix = true;}
-    void   changed_components(void)     { _changed_components = true;}
-    bool   is_changed_matrix(void)      { return _changed_matrix;}        // true なら computeComponents() を実行する（推奨）
-    bool   is_changed_components(void)  { return _changed_components;}    // true なら computeMatrix() を実行する（推奨）
-    bool   need_compute_matrix(void)    { return ( _changed_components && !_changed_matrix);}
-    bool   need_compute_components(void){ return (!_changed_components &&  _changed_matrix);}
+    void   clean_matrix(void)           { _changed_matrix = false;}   ///< 行列を変更したという印を消す
+    void   clean_components(void)       { _changed_components = false;}   ///< 成分を変更したという印を消す
+    void   changed_matrix(void)         { _changed_matrix = true;}   ///< 行列を変更したという印を付ける
+    void   changed_components(void)     { _changed_components = true;}   ///< 成分を変更したという印を付ける
+    bool   is_changed_matrix(void)      { return _changed_matrix;}        ///< true なら computeComponents() を実行する（推奨）
+    bool   is_changed_components(void)  { return _changed_components;}    ///< true なら computeMatrix() を実行する（推奨）
+    bool   need_compute_matrix(void)    { return ( _changed_components && !_changed_matrix);}   ///< 成分だけが変更されていて，行列の計算が必要か
+    bool   need_compute_components(void){ return (!_changed_components &&  _changed_matrix);}   ///< 行列だけが変更されていて，成分の計算が必要か
     /// エラー状態 (行列を確保できず，結果が分からない) か．
     bool   is_error(void)               { return _error;}
     void   _set_error(void)             { _error = true;}
@@ -131,56 +131,59 @@ public:
     void   _components_matrix(T m[4][4], bool with_scale);
     bool   _valid_matrix(void) { return matrix.n==2 && matrix.r==16 && matrix.sz!=NULL && matrix.mx!=NULL && matrix.sz[0]==4 && matrix.sz[1]==4;}
 
-    void   initShift(void) { shift.init(); _changed_components = true;}
-    void   initScale(void) { scale.set((T)1.0, (T)1.0, (T)1.0); _changed_components = true;}
-    void   initRotation(void) { rotate.init(); _changed_components = true;}
+    void   initShift(void) { shift.init(); _changed_components = true;}   ///< 平行移動を 0 にする
+    void   initScale(void) { scale.set((T)1.0, (T)1.0, (T)1.0); _changed_components = true;}   ///< スケールを 1 にする
+    void   initRotation(void) { rotate.init(); _changed_components = true;}   ///< 回転を無しにする
 
-    void   setShift(T x, T y, T z) { shift.set(x, y, z); _changed_components = true;}
-    void   setScale(T x, T y, T z) { scale.set(x, y, z); _changed_components = true;}
-    void   setRotation(T s, T x, T y, T z) { rotate.set(s, x, y, z); _changed_components = true;}
+    void   setShift(T x, T y, T z) { shift.set(x, y, z); _changed_components = true;}   ///< 平行移動を設定する
+    void   setScale(T x, T y, T z) { scale.set(x, y, z); _changed_components = true;}   ///< スケールを設定する
+    void   setRotation(T s, T x, T y, T z) { rotate.set(s, x, y, z); _changed_components = true;}   ///< 回転をクォータニオンの成分で設定する．正規化はしない
 
-    void   setShift(Vector<T> v) { shift = v; _changed_components = true;}
-    void   setScale(Vector<T> v) { scale = v; _changed_components = true;}
-    void   setRotation(Quaternion<T> q) { rotate = q; _changed_components = true;}
+    void   setShift(Vector<T> v) { shift = v; _changed_components = true;}   ///< 平行移動を設定する
+    void   setScale(Vector<T> v) { scale = v; _changed_components = true;}   ///< スケールを設定する
+    void   setRotation(Quaternion<T> q) { rotate = q; _changed_components = true;}   ///< 回転を設定する
 
-    void   addShift(T x, T y, T z) { shift.x += x; shift.y += y; shift.z += z; _changed_components = true;}
-    void   addScale(T x, T y, T z) { scale.x *= x; scale.y *= y; scale.z *= z; _changed_components = true;}
-    void   addRotation(T s, T x, T y, T z) { Quaternion<T> q(s, x, y, z); rotate = q*rotate; _changed_components = true;}
+    void   addShift(T x, T y, T z) { shift.x += x; shift.y += y; shift.z += z; _changed_components = true;}   ///< 平行移動を加える
+    void   addScale(T x, T y, T z) { scale.x *= x; scale.y *= y; scale.z *= z; _changed_components = true;}   ///< スケールを掛ける（加算ではない）
+    void   addRotation(T s, T x, T y, T z) { Quaternion<T> q(s, x, y, z); rotate = q*rotate; _changed_components = true;}   ///< 現在の回転の後に，クォータニオン (s, x, y, z) の回転を加える
 
+    /// 平行移動に v を加える．
     void   addShift(Vector<T> v) { shift = shift + v; _changed_components = true;}
+    /// スケールに v を掛ける（加算ではない）．
     void   addScale(Vector<T> v) { addScale(v.x, v.y, v.z);}
+    /// 現在の回転の後に q の回転を加える．
     void   addRotation(Quaternion<T> q) { rotate = q*rotate; _changed_components = true;}
 
-    // 行列の要素 (i, j は 1〜4) を設定する．設定できた場合は true．
-    // 行列が無い場合 (free() の後，確保失敗) は，先に成分から行列を作る．行列を確保できない場合は，設定する要素が失われるので
-    // エラー状態にして false（以前は何もせずに戻ったので，次の要素の設定が成功すると，欠けた行列が正しいものとして扱われた）．
-    // エラー状態の場合と，添字が範囲外の場合も false で，何も変更しない（範囲外の添字は以前は Matrix の err に書き込んでいた）．
+    /// 行列の要素 (i, j は 1〜4) を設定する．設定できた場合は true．
+    /// 行列が無い場合 (free() の後，確保失敗) は，先に成分から行列を作る．行列を確保できない場合は，設定する要素が失われるので
+    /// エラー状態にして false（以前は何もせずに戻ったので，次の要素の設定が成功すると，欠けた行列が正しいものとして扱われた）．
+    /// エラー状態の場合と，添字が範囲外の場合も false で，何も変更しない（範囲外の添字は以前は Matrix の err に書き込んでいた）．
     bool   setMatrix(int i, int j, T v) {
                if (_error || i<1 || i>4 || j<1 || j>4) return false;
                if (!_valid_matrix()) computeMatrix();
                if (!_valid_matrix()) { _error = true; return false;}
                matrix.element(i, j) = v; _changed_matrix = true; _matrix_no_scale = false; return true;}
-    T      getMatrix(int i, int j) { return matrix.element(i, j);}
-    bool   element(int i, int j, T v) { return setMatrix(i, j, v);}
-    T      element(int i, int j) { return matrix.element(i, j);}
+    T      getMatrix(int i, int j) { return matrix.element(i, j);}   ///< 行列の要素を返す．i，j は 1～4
+    bool   element(int i, int j, T v) { return setMatrix(i, j, v);}   ///< setMatrix() と同じ
+    T      element(int i, int j) { return matrix.element(i, j);}   ///< 行列の要素を返す．i，j は 1～4
 
-    T      getShiftX(void)   { return shift.x;}
-    T      getShiftY(void)   { return shift.y;}
-    T      getShiftZ(void)   { return shift.z;}
-    T      getScaleX(void)   { return scale.x;}
-    T      getScaleY(void)   { return scale.y;}
-    T      getScaleZ(void)   { return scale.z;}
-    T      getRotationS(void){ return rotate.s;}
-    T      getRotationX(void){ return rotate.x;}
-    T      getRotationY(void){ return rotate.y;}
-    T      getRotationZ(void){ return rotate.z;}
+    T      getShiftX(void)   { return shift.x;}   ///< 平行移動の x
+    T      getShiftY(void)   { return shift.y;}   ///< 平行移動の y
+    T      getShiftZ(void)   { return shift.z;}   ///< 平行移動の z
+    T      getScaleX(void)   { return scale.x;}   ///< スケールの x
+    T      getScaleY(void)   { return scale.y;}   ///< スケールの y
+    T      getScaleZ(void)   { return scale.z;}   ///< スケールの z
+    T      getRotationS(void){ return rotate.s;}   ///< 回転のクォータニオンのスカラー部
+    T      getRotationX(void){ return rotate.x;}   ///< 回転のクォータニオンの x
+    T      getRotationY(void){ return rotate.y;}   ///< 回転のクォータニオンの y
+    T      getRotationZ(void){ return rotate.z;}   ///< 回転のクォータニオンの z
 
-    Vector<T>       getScale (void)   { return scale;}
-    Quaternion<T>   getRotation(void) { return rotate;}
-    Vector<T>       getShift (void)   { return shift;}
-    Matrix<T>       getMatrix(void)   { return matrix;}
-    Matrix<T>       getRotationMatrix(void);
-    AffineTrans<T>  getInverseAffine(bool* ok = NULL);
+    Vector<T>       getScale (void)   { return scale;}   ///< スケール
+    Quaternion<T>   getRotation(void) { return rotate;}   ///< 回転
+    Vector<T>       getShift (void)   { return shift;}   ///< 平行移動
+    Matrix<T>       getMatrix(void)   { return matrix;}   ///< 保持している行列を返す．領域は共有しているので，返された方を free() しないこと
+    Matrix<T>       getRotationMatrix(void);   ///< 左上の 3x3 の行列を新しく作って返す．要 free()．行列が有効ならスケールを含む
+    AffineTrans<T>  getInverseAffine(bool* ok = NULL);   ///< 逆変換を返す．要 free()．成功したかは ok に入る．失敗すると単位変換を返す
 
     // operator * と下記関数は，最新の行列（getLatestMatrix()）の積を計算する．
     // 下記関数は，行列と成分を更新できた場合に true．行列を確保できない場合，自分か a がエラー状態の場合 (エラー状態にする)，
@@ -189,10 +192,10 @@ public:
     bool   affineMatrixAfter (AffineTrans<T> a);  // *this = (*this) * a を Matrix のままで計算する．
     bool   affineMatrixBefore(AffineTrans<T> a);  // *this = a * (*this) を Matrix のままで計算する．
 
-    bool   isSetComponents(void) { if(isSetShift() || isSetScale() || isSetRotation()) return true; else return false;}
-    bool   isSetShift(void){ return (shift !=Vector<T>());}
-    bool   isSetScale(void){ return (scale !=Vector<T>((T)1.0, (T)1.0, (T)1.0));}
-    bool   isSetRotation(void) { return (rotate!=Quaternion<T>());}
+    bool   isSetComponents(void) { if(isSetShift() || isSetScale() || isSetRotation()) return true; else return false;}   ///< 成分のどれかが単位変換でないか
+    bool   isSetShift(void){ return (shift !=Vector<T>());}   ///< 平行移動が 0 でないか
+    bool   isSetScale(void){ return (scale !=Vector<T>((T)1.0, (T)1.0, (T)1.0));}   ///< スケールが 1 でないか
+    bool   isSetRotation(void) { return (rotate!=Quaternion<T>());}   ///< 回転が設定されているか
     /// スケールの成分が全て正 (JBXL_EPS 以上) か．鏡映 (負のスケール) は false になる．逆変換できるかの判定には isInvertible() を使う．
     bool   isNormal(void){ if(scale.x>=JBXL_EPS && scale.y>=JBXL_EPS && scale.z>=JBXL_EPS) return true; else return false;}
     /// 最新の行列 (getLatestMatrix()) が有限で，逆行列を計算できるか (Matrix4Inverse())．負のスケール (鏡映) も逆変換できる．
@@ -201,29 +204,32 @@ public:
     /// 最新の行列 (getLatestMatrix()) が有限で，第4行が (0, 0, 0, 1) のアフィン行列か．エラー状態なら false．
     /// 成分に分解できるか（特異でないか）は問わない．
     bool   isAffineMatrix(void){ T m[4][4]; if (!getLatestMatrix(m)) return false; return m[3][0]==(T)0.0 && m[3][1]==(T)0.0 && m[3][2]==(T)0.0 && m[3][3]==(T)1.0;}
-    static bool _invertible_scale(T s) { T a = (s<(T)0.0) ? -s : s; return a>=(T)JBXL_EPS && a-a==(T)0.0;}  // a-a は NaN/Inf では 0 にならない
+    static bool _invertible_scale(T s) { T a = (s<(T)0.0) ? -s : s; return a>=(T)JBXL_EPS && a-a==(T)0.0;}  ///< a-a は NaN/Inf では 0 にならない
 
-    Vector<T> execMatrixTrans(Vector<T> v);
+    Vector<T> execMatrixTrans(Vector<T> v);   ///< 行列による変換．せん断を含む場合はこちらを使う
 
+    /// 成分による変換．スケール，回転，平行移動の順に適用する．せん断を含む行列の場合は近似になるので execMatrixTrans() を使う．
     Vector<T> execTrans(Vector<T> v)    { return execShift(execRotation(execScale(v)));}
+    /// 成分による逆変換．平行移動，回転，スケールの順に，それぞれの逆変換を適用する．スケールが 0 の成分は検査しない．
     Vector<T> execInvTrans(Vector<T> v) { return execInvScale(execInvRotation(execInvShift(v)));}
 
-    Vector<T> execRotationScale(Vector<T> v)    { return execRotation(execScale(v));} 
-    Vector<T> execInvRotationScale(Vector<T> v) { return execInvScale(execInvRotation(v));}
+    Vector<T> execRotationScale(Vector<T> v)    { return execRotation(execScale(v));}   ///< スケール，回転の順に適用する．平行移動はしない
+    Vector<T> execInvRotationScale(Vector<T> v) { return execInvScale(execInvRotation(v));}   ///< execRotationScale() の逆変換
     //
-    Vector<T> execShift(Vector<T> v)      { return Vector<T>(v.x+shift.x, v.y+shift.y, v.z+shift.z, (T)0.0, Min(v.c, shift.c));}
-    Vector<T> execInvShift(Vector<T> v)   { return Vector<T>(v.x-shift.x, v.y-shift.y, v.z-shift.z, (T)0.0, Min(v.c, shift.c));}
-    Vector<T> execScale(Vector<T> v)      { return Vector<T>(v.x*scale.x, v.y*scale.y, v.z*scale.z, (T)0.0, Min(v.c, scale.c));}
-    Vector<T> execInvScale(Vector<T> v)   { return Vector<T>(v.x/scale.x, v.y/scale.y, v.z/scale.z, (T)0.0, Min(v.c, scale.c));}
-    Vector<T> execRotation(Vector<T> v)   { return VectorRotation(v, rotate);}
-    Vector<T> execInvRotation(Vector<T> v){ return VectorInvRotation(v, rotate);}
+    Vector<T> execShift(Vector<T> v)      { return Vector<T>(v.x+shift.x, v.y+shift.y, v.z+shift.z, (T)0.0, Min(v.c, shift.c));}   ///< 平行移動だけを適用する
+    Vector<T> execInvShift(Vector<T> v)   { return Vector<T>(v.x-shift.x, v.y-shift.y, v.z-shift.z, (T)0.0, Min(v.c, shift.c));}   ///< 平行移動の逆変換
+    Vector<T> execScale(Vector<T> v)      { return Vector<T>(v.x*scale.x, v.y*scale.y, v.z*scale.z, (T)0.0, Min(v.c, scale.c));}   ///< スケールだけを適用する
+    Vector<T> execInvScale(Vector<T> v)   { return Vector<T>(v.x/scale.x, v.y/scale.y, v.z/scale.z, (T)0.0, Min(v.c, scale.c));}   ///< スケールの逆変換．0 の成分は検査しない
+    Vector<T> execRotation(Vector<T> v)   { return VectorRotation(v, rotate);}   ///< 回転だけを適用する
+    Vector<T> execInvRotation(Vector<T> v){ return VectorInvRotation(v, rotate);}   ///< 回転の逆変換
 
-    // for debug
+    /// for debug
     void   printMatrix(void);
     void   printComponents(void);
 };
 
 
+/// new した AffineTrans を解放し，ポインタを NULL にする．
 template <typename T> inline void  freeAffineTrans(AffineTrans<T>*& affine)
 {
     if (affine!=NULL){
@@ -395,7 +401,7 @@ template <typename T> AffineTrans<T>  AffineTrans<T>::getInverseAffine(bool* ok)
 
 
 /**
-template <typename T> void  AffineTrans<T>::affineMatrixAfter(AffineTrans<T> a)
+`template <typename T> void  AffineTrans<T>::affineMatrixAfter(AffineTrans<T> a)`
 
 *this = (*this) * a を Matrix のままで計算する．@n
 自分と a の最新の行列 (getLatestMatrix()) を使う（以前は保持している行列をそのまま使ったので，setShift() 等の直後
@@ -436,7 +442,7 @@ template <typename T> bool  AffineTrans<T>::affineMatrixAfter(AffineTrans<T> a)
 
 
 /**
-template <typename T> void  AffineTrans<T>::affineMatrixBefore(AffineTrans<T> a)
+`template <typename T> void  AffineTrans<T>::affineMatrixBefore(AffineTrans<T> a)`
 
 *this = a * (*this) を Matrix のままで計算する．最新の行列の扱い，戻り値は affineMatrixAfter() と同じ．
 */
@@ -508,6 +514,7 @@ template <typename T> void  AffineTrans<T>::_components_matrix(T m[4][4], bool w
 // 成分の方が新しい場合（_changed_components だけが立っている場合），行列がスケールなし (computeMatrix(false)) で作られている場合，
 // 行列が無い場合 (free() の後，確保失敗) は成分から作った行列．それ以外は保持している行列．
 // 全ての要素が有限なら true．エラー状態 (is_error()) の場合は，成分から作った行列を返して false．
+/// 最新の行列を m に取り出す．このオブジェクトは変更しない．行列に有限でない値がある場合と，エラー状態の場合は false．
 template <typename T> bool  AffineTrans<T>::getLatestMatrix(T m[4][4])
 {
     if (_error) {
@@ -529,6 +536,7 @@ template <typename T> bool  AffineTrans<T>::getLatestMatrix(T m[4][4])
 // 各コンポーネントから，変換行列を計算する．回転のクォータニオンは getRotMatrix() と同じ条件で正規化する（従来どおり）．
 // 無効な回転 (rotate.c<0) は正規化せずに (c を保持して) 単位回転とする．
 // 行列が無い場合 (free() の後，確保失敗) は確保する．確保できない場合は何もしない．
+/// 成分（スケール，回転，平行移動）から行列を作り直す．with_scale が false ならスケールを含めない．
 template <typename T> void   AffineTrans<T>::computeMatrix(bool with_scale)
 {
     if (_changed_matrix) {

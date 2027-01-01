@@ -22,7 +22,7 @@ namespace jbxl {
 
 
 /**
-template<typename T=double> class TVector
+`template<typename T=double> class TVector`
 
 トレランス付き 3次元ベクトルの定義．@n
 トレランス t は，ベクトルのユークリッドノルムで測った（座標の）最大絶対誤差と解する（operator == と同じ解釈．有限で非負の値を前提とする）．@n
@@ -91,7 +91,7 @@ inline double _TVectorScaledSum(const double* m, const int* k, int n)
 
 
 /**
-template <typename T> TVector<T> TVector<T>::normalize(void)
+`template <typename T> TVector<T> TVector<T>::normalize(void)`
 
 単位ベクトルにし，トレランスを更新する（浮動小数点型だけ）．@n
 n=||v||, r=t/n とすると，誤差球内の真値を正規化した方向との距離（弦の長さ）は sqrt(2-2*sqrt(1-r^2)) 以下．
@@ -146,7 +146,7 @@ template <typename T> TVector<T> TVector<T>::normalize(void)
 
 
 /**
-template <typename T> void TVector<T>::set(T X, T Y, T Z, T W, double N) 
+`template <typename T> void TVector<T>::set(T X, T Y, T Z, T W, double N)` 
 
 3次元ベクトルに値をセット．ノルムの計算有り（N<=0.0 の場合．Vector<T>::set() で VectorNorm3() により double で計算する）
 */
@@ -158,7 +158,7 @@ template <typename T> void TVector<T>::set(T X, T Y, T Z, T W, double N, double 
 
 
 /**
-template <typename W> inline bool _TVectorWithin(W dx, W dy, W dz, W tol)
+`template <typename W> inline bool _TVectorWithin(W dx, W dy, W dz, W tol)`
 
 ベクトル (dx, dy, dz) のユークリッドノルムが tol 以下かどうか．全ての値は有限で，tol は非負であること．@n
 2のべき乗でスケーリングしてから二乗を比較する（二乗のオーバーフロー／アンダーフローを避ける）．
@@ -180,7 +180,7 @@ template <typename W> inline bool _TVectorWithin(W dx, W dy, W dz, W tol)
 
 
 /**
-template <typename T> double  ProportionVector(TVector<T> v1, TVector<T> v2, T& t)
+`template <typename T> double  ProportionVector(TVector<T> v1, TVector<T> v2, T& t)`
 
 ベクトルv1, v2が一直線上にあるかどうかをチェックする．@n
 v1 = c*v2 の cを返す. tには cの誤差が入る．
@@ -292,7 +292,7 @@ template<typename T> inline TVector<T> operator - (const TVector<T> a)
 { return TVector<T>(-a.x, -a.y, -a.z, a.t, a.n); }
 
 
-/*
+/**
 成分スナップの移動量 s をトレランス tt に加える（範囲外の変換をしない）．
 浮動小数点型：T の範囲を超えれば +Inf．整数型：T の最大値で飽和する（切り捨ては従来どおり）．
 */
@@ -365,7 +365,7 @@ template<typename T, typename R> inline TVector<T> operator - (const TVector<T> 
 
 
 /**
-template<typename T, typename R> struct TVectorExactConversion
+`template<typename T, typename R> struct TVectorExactConversion`
 
 R の値（座標とトレランス）を T に正確に変換できる（狭窄変換にならない）か．@n
 整数→整数：R の値の範囲が T に含まれる（符号付き→符号なしは不可）．整数→浮動小数点：R の桁数が T の仮数の桁数以下．
@@ -424,18 +424,7 @@ template<typename T, typename R> inline TVector<T> operator * (const TVector<T> 
 { return TVector<T>(a.x*(T)d, a.y*(T)d, a.z*(T)d, a.t*Xabs((T)d));}
 
 
-/**
-template<typename T, typename R> inline TVector<T> operator / (const TVector<T> a, const R d)
-
-スカラーによる除算（エラーの契約を scalar / TVector と揃える）．@n
-浮動小数点型：d が非有限，0，T の範囲外，又は a.t が負・非有限の場合はトレランスを NaN にする（成分は IEEE の除算のまま．d が範囲外なら NaN）．
-公称値が T で表せない（±Inf）場合もトレランスは NaN．それ以外は a.t/|d|（T の最大値を超えれば +Inf，正の値が 0 になれば最小の正の値）．@n
-整数型：d が T で表せない（浮動小数点の d は切り捨てた値が T の範囲外，又は非有限），d が 0（浮動小数点の d は切り捨てて 0），
-又は符号付きの最小値 / -1（桁あふれ）の場合は失敗とし，零ベクトル，トレランスを T の最大値にする（従来は未定義動作）．
-成功の場合は従来どおり整数の除算（0 方向への切り捨て）で，トレランスは a.t/|d|（d が符号付きの最小値でも桁あふれしない）．@n
-整数型の失敗は「トレランスが T の最大値」で判定できる（成功でトレランスが T の最大値になるのは a.t が T の最大値で |d|=1 の場合だけ）．
-呼出し側は，整数型の結果を使う前にトレランスを確かめること．整数型の演算の契約の全体は未確定（今後整理する）．
-*/
+/// operator / の浮動小数点型の処理．
 template<typename T, typename R> inline TVector<T> _TVectorDivScalar(const TVector<T>& a, const R d, const std::false_type&)
 {
     const T qnan = std::numeric_limits<T>::quiet_NaN();
@@ -457,7 +446,7 @@ template<typename T, typename R> inline TVector<T> _TVectorDivScalar(const TVect
     return TVector<T>(xx, yy, zz, _TVectorErrorToT<T>(tt));
 }
 
-// 除数 d（型 R）を整数型 T に変換できるか（範囲外の変換をしない）．浮動小数点の d は切り捨てた値で判定する．
+/// 除数 d（型 R）を整数型 T に変換できるか（範囲外の変換をしない）．浮動小数点の d は切り捨てた値で判定する．
 template<typename T, typename R> inline bool _TVectorDivisorInRange(R d, const std::false_type&)    // R は浮動小数点型
 {
     if (!std::isfinite(d)) return false;
@@ -476,6 +465,7 @@ template<typename T, typename R> inline bool _TVectorDivisorInRange(R d, const s
     return (unsigned long long)d <= (unsigned long long)(std::numeric_limits<T>::max)();
 }
 
+/// operator / の整数型の処理．
 template<typename T, typename R> inline TVector<T> _TVectorDivScalar(const TVector<T>& a, const R d, const std::true_type&)
 {
     const T tmin = (std::numeric_limits<T>::min)(), tmax = (std::numeric_limits<T>::max)();
@@ -491,11 +481,23 @@ template<typename T, typename R> inline TVector<T> _TVectorDivScalar(const TVect
     return TVector<T>(a.x/dd, a.y/dd, a.z/dd, tt);
 }
 
+/**
+`template<typename T, typename R> inline TVector<T> operator / (const TVector<T> a, const R d)`
+
+スカラーによる除算（エラーの契約を scalar / TVector と揃える）．@n
+浮動小数点型：d が非有限，0，T の範囲外，又は a.t が負・非有限の場合はトレランスを NaN にする（成分は IEEE の除算のまま．d が範囲外なら NaN）．
+公称値が T で表せない（±Inf）場合もトレランスは NaN．それ以外は a.t/|d|（T の最大値を超えれば +Inf，正の値が 0 になれば最小の正の値）．@n
+整数型：d が T で表せない（浮動小数点の d は切り捨てた値が T の範囲外，又は非有限），d が 0（浮動小数点の d は切り捨てて 0），
+又は符号付きの最小値 / -1（桁あふれ）の場合は失敗とし，零ベクトル，トレランスを T の最大値にする（従来は未定義動作）．
+成功の場合は従来どおり整数の除算（0 方向への切り捨て）で，トレランスは a.t/|d|（d が符号付きの最小値でも桁あふれしない）．@n
+整数型の失敗は「トレランスが T の最大値」で判定できる（成功でトレランスが T の最大値になるのは a.t が T の最大値で |d|=1 の場合だけ）．
+呼出し側は，整数型の結果を使う前にトレランスを確かめること．整数型の演算の契約の全体は未確定（今後整理する）．
+*/
 template<typename T, typename R> inline TVector<T> operator / (const TVector<T> a, const R d)
 { return _TVectorDivScalar(a, d, std::integral_constant<bool, std::numeric_limits<T>::is_integer>()); }
 
 
-// 浮動小数点の値 v を浮動小数点型 T に変換できるか（範囲外の有限値の変換は未定義動作なので，変換の前に確かめる）．
+/// 浮動小数点の値 v を浮動小数点型 T に変換できるか（範囲外の有限値の変換は未定義動作なので，変換の前に確かめる）．
 template<typename T, typename R> inline bool _TVectorFloatInRange(R v, const std::false_type&)
 {
     if (!std::isfinite(v)) return true;     // NaN と ±Inf は変換できる
@@ -503,12 +505,12 @@ template<typename T, typename R> inline bool _TVectorFloatInRange(R v, const std
 }
 
 
-// 整数の値は浮動小数点型に変換できる（丸めは生じ得る）．
+/// 整数の値は浮動小数点型に変換できる（丸めは生じ得る）．
 template<typename T, typename R> inline bool _TVectorFloatInRange(R, const std::true_type&) { return true; }
 
 
 /**
-template<typename T> inline T _TVectorErrorToT(double e)
+`template<typename T> inline T _TVectorErrorToT(double e)`
 
 double で求めた誤差上界 e を浮動小数点型 T に変換する．@n
 NaN と +Inf はそのまま．T の最大値を超える場合は +Inf．正の値が T で 0 になる場合は T の最小の正の値（非正規化数）にする（0 は上界ではないため）．
@@ -524,7 +526,7 @@ template<typename T> inline T _TVectorErrorToT(double e)
 
 
 /**
-template<typename T, typename R> inline TVector<T> operator / (const R d, const TVector<T> a)
+`template<typename T, typename R> inline TVector<T> operator / (const R d, const TVector<T> a)`
 
 成分ごとの逆数演算 (d/a.x, d/a.y, d/a.z)．浮動小数点型の T だけで使用できる．@n
 a の誤差（ユークリッドノルム）が a.t 以下なら各成分の誤差も a.t 以下なので，|a_i|>a.t のとき
@@ -595,7 +597,7 @@ template<typename T, typename R> inline TVector<T> operator / (const R d, const 
 }
 
 
-// 浮動小数点型の近接判定
+/// 浮動小数点型の近接判定
 template <typename T> inline bool _TVectorNear(const TVector<T>& v1, const TVector<T>& v2, const std::false_type&)
 {
     T x1 = v1.x, y1 = v1.y, z1 = v1.z, t1 = v1.t;
@@ -620,12 +622,12 @@ template <typename T> inline bool _TVectorNear(const TVector<T>& v1, const TVect
 }
 
 
-// 負かどうか（符号なし型では比較しない．-Wtype-limits の警告を避ける）
+/// 負かどうか（符号なし型では比較しない．-Wtype-limits の警告を避ける）
 template <typename T> inline bool _TVectorIsNegative(T v, const std::true_type&)  { return v<(T)0; }
 template <typename T> inline bool _TVectorIsNegative(T,   const std::false_type&) { return false; }
 
 
-// 整数型の近接判定．差とトレランスの和は対応する符号なし型で正確に求める（符号付きオーバーフローをしない）．
+/// 整数型の近接判定．差とトレランスの和は対応する符号なし型で正確に求める（符号付きオーバーフローをしない）．
 template <typename T> inline bool _TVectorNear(const TVector<T>& v1, const TVector<T>& v2, const std::true_type&)
 {
     typedef typename std::make_unsigned<T>::type  U;
@@ -652,7 +654,7 @@ template <typename T> inline bool _TVectorNear(const TVector<T>& v1, const TVect
 
 
 /**
-template <typename T> inline bool operator == (const TVector<T> v1, const TVector<T> v2)
+`template <typename T> inline bool operator == (const TVector<T> v1, const TVector<T> v2)`
 
 近接判定．v1 と v2 の距離（ユークリッド）がトレランスの和 v1.t + v2.t 以下（境界を含む）なら true．@n
 浮動小数点型：二乗のオーバーフロー／アンダーフローを避けるため，2のべき乗でスケーリングして比べる．
@@ -673,16 +675,7 @@ template <typename T> inline bool operator != (const TVector<T> v1, const TVecto
 { return !(v1==v2); }
 
 
-/**
-template<typename T> inline T _TVectorMultiToleranceT(const TVector<T>& a, const TVector<T>& b)
-
-内積（符号付きスカラー）と外積（ベクトルのユークリッドノルム）の誤差の上界 ||a||*tb + ||b||*ta + ta*tb．@n
-a, b の誤差のノルムがそれぞれ ta, tb 以下なら，どちらの誤差もこの値以下になる（幾何上の上界．浮動小数点の丸め誤差は含まない）．@n
-ノルムはキャッシュ n ではなく座標から計算する．座標が非有限，トレランスが非有限・負の場合は NaN（無効）．@n
-有限の座標のノルムが double の範囲を超える場合も，ノルムと誤差の積は仮数と指数に分けて計算する（結果が表現できれば Inf にしない．
-誤差 0 の項は 0 で，Inf*0 を計算しない）．正の上界が 0 に丸められる場合は最小の正の値．@n
-浮動小数点型：T の範囲を超える場合は +Inf．整数型：T の最大値で飽和する（NaN も T の最大値．切り捨ては従来どおり）．
-*/
+/// _TVectorMultiToleranceT() の誤差の上界を double で計算する．
 template<typename T> inline double _TVectorMultiToleranceD(const TVector<T>& a, const TVector<T>& b)
 {
     double ta = (double)a.t, tb = (double)b.t;
@@ -719,6 +712,16 @@ template<typename T> inline T _TVectorMultiToleranceT(const TVector<T>& a, const
     return (T)e;
 }
 
+/**
+`template<typename T> inline T _TVectorMultiToleranceT(const TVector<T>& a, const TVector<T>& b)`
+
+内積（符号付きスカラー）と外積（ベクトルのユークリッドノルム）の誤差の上界 ||a||*tb + ||b||*ta + ta*tb．@n
+a, b の誤差のノルムがそれぞれ ta, tb 以下なら，どちらの誤差もこの値以下になる（幾何上の上界．浮動小数点の丸め誤差は含まない）．@n
+ノルムはキャッシュ n ではなく座標から計算する．座標が非有限，トレランスが非有限・負の場合は NaN（無効）．@n
+有限の座標のノルムが double の範囲を超える場合も，ノルムと誤差の積は仮数と指数に分けて計算する（結果が表現できれば Inf にしない．
+誤差 0 の項は 0 で，Inf*0 を計算しない）．正の上界が 0 に丸められる場合は最小の正の値．@n
+浮動小数点型：T の範囲を超える場合は +Inf．整数型：T の最大値で飽和する（NaN も T の最大値．切り捨ては従来どおり）．
+*/
 template<typename T> inline T _TVectorMultiToleranceT(const TVector<T>& a, const TVector<T>& b)
 { return _TVectorMultiToleranceT(a, b, std::integral_constant<bool, std::numeric_limits<T>::is_integer>()); }
 

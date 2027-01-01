@@ -1,6 +1,6 @@
 ﻿/**
 @brief   グラフィック用ワールド座標系サポート
-@file    window.c
+@file
 @version 2.1
 @author  Fumi.Iseki (C)
 */
@@ -12,7 +12,7 @@ JBXL_THREAD_LOCAL double  X_Dx = 0.0, X_Dy = 0.0, X_Wx = 0.0, X_Wy = 0.0;
 JBXL_THREAD_LOCAL double  X_Now = 0.0, Y_Now = 0.0;
 
 
-// ワールド座標をスクリーン座標に変換する．int の範囲外 (NaN を含む) にならないように丸める．
+/// ワールド座標をスクリーン座標に変換する．int の範囲外 (NaN を含む) にならないように丸める．
 static int  window_coord(double v)
 {
     if (!(v>-(double)(INT_MAX/4))) return -(INT_MAX/4);

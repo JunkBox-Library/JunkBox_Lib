@@ -1,6 +1,6 @@
 ﻿/**
 @brief   汎用ツールプログラム
-@file    tools.c
+@file
 @author  Fumi.Iseki (C)
 @date    2005/10/10
 */
@@ -378,7 +378,7 @@ unsigned short ushort_from_big_endian(void* ptr)
 //char  _Local_Time[64];      ///< 作業用（ローカルタイム）
 
 
-/**
+/*
 char*  get_localtime(char c1, char c2, char c3, char c4)
 
 非推奨．use get_local_timestamp(time(0), "%Y/%m/%dT%H:%M:%SZ")
@@ -412,7 +412,7 @@ char*  get_localtime(char c1, char c2, char c3, char c4)
 */
 
 
-/**
+/*
 char*  get_localtime_ts(char c1, char c2, char c3, char c4)
 
 非推奨．use get_local_timestamp(time(0), "%Y/%m/%dT%H:%M:%SZ")
@@ -533,8 +533,8 @@ char*  get_seq_data(char* buf, int* ptr)
 返されたデータは free() する必要がある．
 
 @param[in]   buf  操作対象文の字列型データ(含む改行)
-@param[in]   ptr  読み込みを開始するデータの位置（バイト）． 
-@param[out]  ptr  次のデータが始まる位置（バイト）． 
+@param[in,out]   ptr  読み込みを開始するデータの位置（バイト）． 
+@n                次のデータが始まる位置（バイト）． 
 @return      指定されたポインタ以下の一行分の文字列．改行は含まない．要 free
 */
 char*  get_seq_data(char* buf, int* ptr)
@@ -785,9 +785,9 @@ int  ex_strncmp(const char* dat, const char* key, int len)
 @param  dat   比べる文字列1．
 @param  key   比べる文字列2．
 @param  len    1以上 一致させる長さ．
-@param  len    0     完全一致．
-@param  len   -1     dat の長さに合わせる．
-@param  len   -2     key の長さに合わせる．
+@n             0     完全一致．
+@n            -1     dat の長さに合わせる．
+@n            -2     key の長さに合わせる．
   
 @retval TRUE  一致した
 @retval FALSE 一致しなかった
@@ -821,9 +821,9 @@ int  ex_strncasecmp(const char* dat, const char* key, int len)
 @param  dat   比べる文字列1．
 @param  key   比べる文字列2．
 @param  len    1以上 一致させる長さ．
-@param  len    0     完全一致．
-@param  len   -1     dat の長さに合わせる．
-@param  len   -2     key の長さに合わせる．
+@n             0     完全一致．
+@n            -1     dat の長さに合わせる．
+@n            -2     key の長さに合わせる．
   
 @retval TRUE  一致した
 @retval FALSE 一致しなかった
@@ -857,9 +857,9 @@ int  ex_strnrvscmp(const char* dat, const char* key, int len)
 @param  dat   比べる文字列1．
 @param  key   比べる文字列2．
 @param  len    1以上 一致させる長さ．
-@param  len    0     完全一致．
-@param  len   -1     dat の長さに合わせる．
-@param  len   -2     key の長さに合わせる．
+@n             0     完全一致．
+@n            -1     dat の長さに合わせる．
+@n            -2     key の長さに合わせる．
    
 @retval TRUE  一致した
 @retval FALSE 一致しなかった
@@ -886,16 +886,16 @@ int  ex_strnrvscmp(const char* dat, const char* key, int len)
 
 
 /**
-int  ex_strncaervscmp(const char* dat, const char* key, int len) 
+int  ex_strncaservscmp(const char* dat, const char* key, int len) 
 
 拡張文字比較．後ろから比べる．ケース無視．
 
 @param  dat   比べる文字列1．
 @param  key   比べる文字列2．
 @param  len    1以上 一致させる長さ．
-@param  len    0     完全一致．
-@param  len   -1     dat の長さに合わせる．
-@param  len   -2     key の長さに合わせる．
+@n             0     完全一致．
+@n            -1     dat の長さに合わせる．
+@n            -2     key の長さに合わせる．
 
 @retval TRUE  一致した
 @retval FALSE 一致しなかった
@@ -1125,7 +1125,7 @@ char*  pack_head_tail_char(char* mesg, char cc)
 }
 
 
-/**
+/*
 char*  pack_char(char* mesg, char cc)
 
 文字列中及び，先頭のcc(複数)，終わりのcc(複数)，CR, LF を削除
@@ -1253,12 +1253,12 @@ char*  change_esc(char* mesg)
 /**
 void   replace_char(unsigned char* buf, int len, unsigned char frm, unsigned char toc)
 
-buf中の frm (char) を tosで置き換える．
+buf中の frm (char) を tocで置き換える．
 
 @param      buf  操作対象のデータ．バイナリも可．
 @param      len  bufの領域の大きさ（長さ）'@\0'を含む．<= 0 の場合は buf を文字列として扱う．
 @param      frm  変換するバイトデータ
-@param      tos  変換後の倍とデータ
+@param      toc  変換後のバイトデータ
 */
 void   replace_char(unsigned char* buf, int len, unsigned char frm, unsigned char toc)
 {
@@ -1282,8 +1282,8 @@ buf中の文字列 frmを tosで置き換える．
 bufには十分な領域がなければならない．frmは bufとメモリ領域が重なってはいけない．@n
 失敗した場合は NULLを返し，bufの内容は変化しない．
 
-@param[in]  buf  操作対象の文字列
-@param[out] buf  変換された文字列
+@param[in,out]  buf  操作対象の文字列
+@n               変換された文字列
 @param      len  buf中の変換対象のbufの領域の大きさ（長さ）
 @param      frm  変換する文字列
 @param      tos  変換後の文字列
@@ -1399,9 +1399,9 @@ char*  dup_str(char* buf)
 /**
 int   is_number(unsigned char* str)
 
-文字列が数字かどうか反転する．
+文字列が数字かどうか判定する．
 
-@param  検査する文字列
+@param  str  検査する文字列
 @return 0: 数字でない．1: 整数．2: 小数点付き数字．
 */
 int   is_number(unsigned char* str)
@@ -1927,8 +1927,8 @@ unsigned char*  randbit(int n)
 
 ///////////////////////////////////////////////////////////////////////////////
 
-//
-// 64bit 変換
+///
+/// 64bit 変換
 unsigned long long int ntohull(unsigned long long int s)
 {
     if (is_little_endian()) {
@@ -2233,7 +2233,7 @@ char* del_file_name(const char* str)
 }
 
 
-/**
+/*
 char* make_file_path(const char* str)
 
 フルパスからパスを生成する．strは変化しない．要 free．
@@ -2296,7 +2296,7 @@ char* get_file_path(const char* str)
 ファイルパスからパス部分のみを得る．strは変化しない．要 free．
 
 @param  str  ファイルのパス
-@return ファイルのパス（ファイル名を含まない）．最後の '/' まはた '\' 付き
+@return ファイルのパス（ファイル名を含まない）．最後の '/' または '@\' 付き
 */
 char* get_file_path(const char* str)
 {
@@ -3892,8 +3892,8 @@ int  put_ringBuffer(ringBuffer* rb, unsigned char* pp, int sz)
 
 リングバッファ rb へデータを szバイト格納する．
 
-@param[in]  rb  リングバッファへのポインタ
-@param[out] rb  @b state  JBXL_NORMAL: バッファは正常状態．JBXL_ERROR: バッファは異常な状態にある．
+@param[in,out]  rb  リングバッファへのポインタ
+@n              @b state  JBXL_NORMAL: バッファは正常状態．JBXL_ERROR: バッファは異常な状態にある．
 @param      pp  格納するデータへのポインタ．
 @param      sz  格納するデータのサイズ（Byte）
 
@@ -3936,8 +3936,8 @@ unsigned char*  get_ringBuffer(ringBuffer* rb, int sz)
 リングバッファ rb から szバイトのデータを取り出す．@n
 返されたデータは free()する必要がある．
 
-@param[in]  rb   リングバッファへのポインタ
-@param[out] rb   @b state JBXL_NORMAL: バッファは正常状態．JBXL_ERROR: バッファは異常な状態にある．
+@param[in,out]  rb   リングバッファへのポインタ
+@n               @b state JBXL_NORMAL: バッファは正常状態．JBXL_ERROR: バッファは異常な状態にある．
 @param      sz   取り出すバイト数．
 
 @retval NULL以外 取り出したデータへのポインタ．データサイズは sz + 1．要  free
@@ -4045,8 +4045,8 @@ int  put_mstream(mstream* sb, unsigned char* mesg)
 mesg の最後の @\r は，その時点でメッセージの区切りとみなす．次の mesg が @\n で始まる場合は，@\r@\n が分かれて届いたものとして
 扱う（余分な空行にしない）．
 
-@param[in]  sb    メッセージストリームへのポインタ
-@param[out] sb    @b state  JBXL_NORMAL: ストリームは正常状態．JBXL_ERROR: ストリームは異常な状態にある．
+@param[in,out]  sb    メッセージストリームへのポインタ
+@n                @b state  JBXL_NORMAL: ストリームは正常状態．JBXL_ERROR: ストリームは異常な状態にある．
 @param      mesg  格納するメッセージ，またはその一部
 
 @retval 0以上  書き込んだバイト数（CRLFを含む．捨てた @\n も数える）
@@ -4104,8 +4104,8 @@ unsigned char*  get_mstream(mstream* sb)
 メッセージ（文字列）ストリーム sb から次のメッセージを取り出す．改行コードは削除される．@n
 ここで，メッセージとは @\r@\n, @\r または @\n で区切られている文字列でのことである．
 
-@param[in]  sb   メッセージストリームへのポインタ
-@param[out] sb   @b state  JBXL_NORMAL: ストリームは正常状態．JBXL_ERROR: ストリームは異常な状態にある．（未実装）
+@param[in,out]  sb   メッセージストリームへのポインタ
+@n               @b state  JBXL_NORMAL: ストリームは正常状態．JBXL_ERROR: ストリームは異常な状態にある．（未実装）
 
 @retval NULL以外 取り出したストリームデータへのポインタ．要 free
 @retval NULL     データ取得失敗．現在有効なメッセージデータは無い．または単に失敗した．
@@ -4166,10 +4166,10 @@ unsigned char*  fgets_mstream(unsigned char* mesg, mstream* sb)
 この関数を呼び出さばければならない．そうで無い場合は受信データの整合性は保証されない．
 
 @param      mesg  バッファに一旦格納されるメッセージ．NULLでも可．
-@param[in]  sb    ストリームバッファ（リングバッファ型のストリームバッファ）．
-@param[out] sb    @b sb->buf バッファ部が確保さえていなければ，自動的に確保される．
-@param[out] sb    @b sb->state JBXL_ERROR:  メッセージストリーム操作中は異常な状態にある．
-@param[out] sb    @b sb->state JBXL_NODATA: メッセージストリーム中に有効なデータがない．return は NULL
+@param[in,out]  sb    ストリームバッファ（リングバッファ型のストリームバッファ）．
+@n                @b sb->buf バッファ部が確保さえていなければ，自動的に確保される．
+@n                @b sb->state JBXL_ERROR:  メッセージストリーム操作中は異常な状態にある．
+@n                @b sb->state JBXL_NODATA: メッセージストリーム中に有効なデータがない．return は NULL
 
 @return 取り出した文字列へのポインタ
 */
@@ -4300,7 +4300,7 @@ int  is_uuid_string(const char* str)
 }
 
 
-/*
+/**
 前後の空白（' '，'\\t'，'\\r'，'\\n'）を除いた範囲 [*b, *e) を求める．
 */
 static void  _strict_trim_range(const char* str, const char** b, const char** e)
@@ -4413,7 +4413,7 @@ static locale_t  _get_c_numeric_locale(void)
 #endif
 
 
-// 変換しない場合の戻り値の設定 (*endptr=str，errno は原因．不明な場合は ENOMEM)
+/// 変換しない場合の戻り値の設定 (*endptr=str，errno は原因．不明な場合は ENOMEM)
 static void  _strto_c_fail(const char* str, char** endptr, int err, int save, int* fail)
 {
     if (endptr!=NULL) *endptr = (char*)str;
@@ -4422,7 +4422,7 @@ static void  _strto_c_fail(const char* str, char** endptr, int err, int save, in
 }
 
 
-// fail: ロケールに依存しない変換ができなかった場合 TRUE (数値でない文字列は FALSE．strtod() と同じく endptr==str)
+/// fail: ロケールに依存しない変換ができなかった場合 TRUE (数値でない文字列は FALSE．strtod() と同じく endptr==str)
 static double  _strtod_c_impl(const char* str, char** endptr, int* fail)
 {
     *fail = FALSE;
@@ -4637,12 +4637,19 @@ unsigned long int get_free_memory(void)
 }
 
 
+/// memory_check() の基準となる，現在のメモリの使用量を記録する．Windows では使えない．
 void  memory_check_start(void)
 {
     UsedMemoryBase = get_used_memory();
 }
 
 
+/**
+unsigned long int  memory_check(void)
+
+memory_check_start() を呼んだ時からのメモリの使用量の増加を返す．単位は get_used_memory() と同じ．Windows では使えない．
+符号なしなので，使用量が減った場合は非常に大きい値になる．
+*/
 unsigned long int  memory_check(void)
 {
     return get_used_memory() - UsedMemoryBase;
@@ -5111,6 +5118,14 @@ void  print_16x(FILE* fp, unsigned char* mesg, int n)
 
 static  char  _GraphicFileExtension[L_OCT];
 
+/**
+char*    get_graphic_extension(uWord tex)
+
+テクスチャの種別 JBXL_TEXTURE_* から，画像ファイルの拡張子（"." を含む）を得る．
+
+@param  tex  テクスチャの種別．ファイル形式を示すビット（0x00f0）だけを見る
+@return 拡張子．該当する形式が無い場合は空文字列．関数内の静的な領域なので，free() しないこと．次の呼出しで上書きされる．
+*/
 char*    get_graphic_extension(uWord tex)
 {
     memset(_GraphicFileExtension, 0, L_OCT);

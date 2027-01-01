@@ -24,6 +24,7 @@ namespace jbxl {
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 
+/// TGA の画像データ．デストラクタは解放しない．free() で解放する．
 class TGAImage 
 {
 public:
@@ -35,7 +36,7 @@ public:
 
     uByte   hd[TGA_HEADER_SIZE];
     uByte   ft[TGA_FOOTER_SIZE];
-    uByte*  gp;                 // BGRA, BGR, MONO, MA
+    uByte*  gp;                 ///< BGRA, BGR, MONO, MA
 
 public:
     TGAImage(void)  { init();}
@@ -47,7 +48,7 @@ public:
     void    fill(uByte v=(uByte)0);                         ///< 全空間を画素値 v にする
     void    free(void);                                     ///< グラフィックデータを開放する
 
-    uByte&  point(int x, int y, int c) { return gp[col*(y*xs + x) + c];}
+    uByte&  point(int x, int y, int c) { return gp[col*(y*xs + x) + c];}   ///< 座標 (x, y)，成分 c の画素の参照．範囲は検査しない
     void    getm(int x, int y, int c);
     void    setzero(int x, int y, int c);
 };
@@ -70,7 +71,7 @@ int         setupTGAData(TGAImage* tga, bool rle);
 
 
 /**
-template <typename T>  MSGraph<T> TGAImage2MSGraph(TGAImage tga)
+`template <typename T>  MSGraph<T> TGAImage2MSGraph(TGAImage tga)`
 
 TGAイメージデータを MSGraph型イメージデータに変換する
 
@@ -159,7 +160,7 @@ template <typename T>  MSGraph<T> TGAImage2MSGraph(TGAImage tga)
 
 
 /**
-template <typename T>  TGAImage  MSGraph2TGAImage(MSGraph<T> vp, bool rle)
+`template <typename T>  TGAImage  MSGraph2TGAImage(MSGraph<T> vp, bool rle)`
 
 MSGraph型イメージデータを TGAイメージデータに変換する
 ヘッダ情報は変換しない（別途変換する）．

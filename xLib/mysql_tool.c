@@ -11,6 +11,18 @@
 #include "mysql_tool.h"
 
 
+/**
+MYSQL*  sql_open(char* hostname, char* dbname, char* username, char* passwd, unsigned int tmot)
+
+MySQL のサーバに接続する．設定ファイル SQL_CONF_FILE があれば，その設定も使う．
+
+@param  hostname  サーバ名．"サーバ名:ポート番号" の形式も可
+@param  dbname    データベース名
+@param  username  ユーザ名
+@param  passwd    パスワード
+@param  tmot      接続のタイムアウト（秒）．0 なら SQL_DEFAULT_TIMEOUT
+@return MySQL の接続．要 sql_close()．失敗した場合は NULL
+*/
 MYSQL*  sql_open(char* hostname, char* dbname, char* username, char* passwd, unsigned int tmot)
 {
     MYSQL* mysql;
@@ -51,6 +63,7 @@ MYSQL*  sql_open(char* hostname, char* dbname, char* username, char* passwd, uns
 }
 
 
+/// MySQL の接続を閉じる．NULL なら何もしない．
 void  sql_close(MYSQL* mysql)
 {
     if (mysql!=NULL) mysql_close(mysql);

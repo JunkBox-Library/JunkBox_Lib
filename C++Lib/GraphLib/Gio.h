@@ -128,7 +128,7 @@ int        dicomHeader()            dicom_header()   for C
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
 // ファイル名によるI/Oサポート
 /**
-template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* chd=NULL, bool cnt=false)
+`template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* chd=NULL, bool cnt=false)`
 
 色々なグラフィックファイルを読み込んで，MSGraph<T>に格納．@n
 
@@ -145,8 +145,8 @@ template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* ch
 ただし，UN_KNOWN_DATAの場合は CmnHaedの hd->kind, hd->lsize, hd->gptr のみ有効．
 
 @param      fname  読み込むを行うファイル名．
-@param[in]  chd    USERSET_DATA指定の場合，ファイルのヘッダ情報を入れた CmnHead
-@param[out] chd    CmnHeadにも格納したい場合は，そのアドレスを指定．            
+@param[in,out]  chd    USERSET_DATA指定の場合，ファイルのヘッダ情報を入れた CmnHead
+@n                 CmnHeadにも格納したい場合は，そのアドレスを指定．            
 @param      cnt    カウンタ（プログレスバー）を使用するかどうか？
             
 @return 読み込んだグラフィックデータと，それを記述する共通ヘッダ．
@@ -229,7 +229,7 @@ template <typename T>  MSGraph<T> readGraphicFile(const char* fname, CmnHead* ch
 
 
 /**
-template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, int fnd, CmnHead* chd=NULL, bool cnt=false)
+`template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, int fnd, CmnHead* chd=NULL, bool cnt=false)`
 
 色々なグラフィックファイルをスライスデータとして読み込んで，3D画像として
 MSGraph<T>に格納．また，chd!=NULL ならCommon(CmnHead)形式にも変換する．
@@ -432,7 +432,7 @@ template <typename T>  MSGraph<T>  readGraphicSlices(const char* fmt, int fst, i
 
 
 /**
-template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, int kind=0, int mlt=FALSE, int fnum=0, int tnum=0, bool cnt=false)
+`template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, int kind=0, int mlt=FALSE, int fnum=0, int tnum=0, bool cnt=false)`
 
 グラフィックデータvpをファイルとして書き出す．
 
@@ -570,7 +570,12 @@ template <typename T>  int  writeGraphicFile(const char *fname, MSGraph<T> vp, i
 
 
 /**
-template <typename T>  int  writeRasFile(const char *fname, MSGraph<T> vp)
+`template <typename T>  int  writeRasFile(const char *fname, MSGraph<T> vp)`
+
+画像 vp を SUN ラスタ形式のファイル fname に書き出す．
+
+@retval JBXL_NORMAL 成功
+@retval 負数        エラー．JBXL_GRAPH_IVDARG_ERROR（fname が NULL），JBXL_GRAPH_OPFILE_ERROR，JBXL_FILE_WRITE_ERROR など
 */
 template <typename T>  int  writeRasFile(const char *fname, MSGraph<T> vp)
 {
@@ -590,7 +595,7 @@ template <typename T>  int  writeRasFile(const char *fname, MSGraph<T> vp)
 
 
 /**
-template <typename T>  MSGraph<T>  readRasFile(const char *fname)
+`template <typename T>  MSGraph<T>  readRasFile(const char *fname)`
 */
 template <typename T>  MSGraph<T>  readRasFile(const char *fname)
 {

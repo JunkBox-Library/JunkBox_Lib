@@ -1,6 +1,6 @@
 ﻿/**
 @brief   SSL暗号用ライブラリ
-@file    ssl_tool.c
+@file
 @author  Fumi.Iseki (C)
 
 @par ライブラリ
@@ -114,6 +114,21 @@ int  gen_CRYPT_SharedKey(int keyex, Buffer spki, Buffer* shdkey, void* ptr)
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
 
+/**
+int   udp_send_crypt_Buffer_sockaddr_in(int sock, Buffer* data,  struct sockaddr_in* sv, Buffer* key, EVP_CIPHER* cipher)
+
+データを共通鍵で暗号化し，UDP で送信する（IPv4 の sockaddr_in 用）．
+
+@param  sock    ソケット記述子
+@param  data    送信するデータ
+@param  sv      送信先
+@param  key     共通鍵
+@param  cipher  暗号方式
+@attention key または cipher が NULL の場合は，暗号化せずに平文のまま送信する．
+@retval 0以上            udp_send_Buffer_sockaddr_in() の戻り値（暗号化した場合は暗号文のバイト数）
+@retval JBXL_ARGS_ERROR  data が NULL
+@retval JBXL_SSL_ERROR   暗号化に失敗した．何も送信しない
+*/
 int   udp_send_crypt_Buffer_sockaddr_in(int sock, Buffer* data,  struct sockaddr_in* sv, Buffer* key, EVP_CIPHER* cipher)
 {
     int  cc = 0;
@@ -135,6 +150,21 @@ int   udp_send_crypt_Buffer_sockaddr_in(int sock, Buffer* data,  struct sockaddr
 }
 
 
+/**
+int  udp_recv_crypt_Buffer_sockaddr_in(int sock, Buffer* data, struct sockaddr_in* sv, Buffer* key, EVP_CIPHER* cipher)
+
+UDP で受信したデータを共通鍵で復号する（IPv4 の sockaddr_in 用）．
+
+@param       sock    ソケット記述子
+@param[out]  data    復号したデータ．予め init_Buffer() または make_Buffer() で初期化しておく
+@param[out]  sv      送信元
+@param       key     共通鍵
+@param       cipher  暗号方式
+@attention key または cipher が NULL の場合は，受信したデータをそのまま data に入れる．
+@retval 1以上            復号したデータの長さ
+@retval JBXL_SSL_ERROR   復号に失敗した．data は変更しない
+@retval その他の 0以下   切断，受信エラー，引数の誤り
+*/
 int  udp_recv_crypt_Buffer_sockaddr_in(int sock, Buffer* data, struct sockaddr_in* sv, Buffer* key, EVP_CIPHER* cipher)
 {  
     Buffer  buf;
@@ -167,6 +197,21 @@ int  udp_recv_crypt_Buffer_sockaddr_in(int sock, Buffer* data, struct sockaddr_i
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
 
+/**
+int   udp_send_crypt_Buffer(int sock, Buffer* data,  struct addrinfo* sv, Buffer* key, EVP_CIPHER* cipher)
+
+データを共通鍵で暗号化し，UDP で送信する（addrinfo 用．IPv4/IPv6）．
+
+@param  sock    ソケット記述子
+@param  data    送信するデータ
+@param  sv      送信先
+@param  key     共通鍵
+@param  cipher  暗号方式
+@attention key または cipher が NULL の場合は，暗号化せずに平文のまま送信する．
+@retval 0以上            udp_send_Buffer() の戻り値（暗号化した場合は暗号文のバイト数）
+@retval JBXL_ARGS_ERROR  data が NULL
+@retval JBXL_SSL_ERROR   暗号化に失敗した．何も送信しない
+*/
 int   udp_send_crypt_Buffer(int sock, Buffer* data,  struct addrinfo* sv, Buffer* key, EVP_CIPHER* cipher)
 {
     int  cc = 0;
@@ -188,6 +233,21 @@ int   udp_send_crypt_Buffer(int sock, Buffer* data,  struct addrinfo* sv, Buffer
 }
 
 
+/**
+int  udp_recv_crypt_Buffer(int sock, Buffer* data, struct addrinfo* sv, Buffer* key, EVP_CIPHER* cipher)
+
+UDP で受信したデータを共通鍵で復号する（addrinfo 用．IPv4/IPv6）．
+
+@param       sock    ソケット記述子
+@param[out]  data    復号したデータ．予め init_Buffer() または make_Buffer() で初期化しておく
+@param       sv      udp_recv_Buffer() に渡す相手の情報
+@param       key     共通鍵
+@param       cipher  暗号方式
+@attention key または cipher が NULL の場合は，受信したデータをそのまま data に入れる．
+@retval 1以上            復号したデータの長さ
+@retval JBXL_SSL_ERROR   復号に失敗した．data は変更しない
+@retval その他の 0以下   切断，受信エラー，引数の誤り
+*/
 int  udp_recv_crypt_Buffer(int sock, Buffer* data, struct addrinfo* sv, Buffer* key, EVP_CIPHER* cipher)
 {  
     Buffer  buf;
@@ -252,7 +312,7 @@ static int  _tcp_send_all(int sock, const unsigned char* data, int size)
 }
 
 
-/*
+/**
 size バイトを受信するまで待つ．
 
 @retval size  受信した
@@ -401,6 +461,16 @@ int  tcp_recv_crypt_Buffer(int sock, Buffer* data, Buffer* key, EVP_CIPHER* ciph
 }
 
 
+/**
+Buffer  get_plain_Buffer(Buffer data, Buffer* key, EVP_CIPHER* cipher)
+
+共通鍵で暗号化されたデータを復号する．
+
+@param  data    暗号化されたデータ
+@param  key     共通鍵
+@param  cipher  暗号方式
+@return 復号したデータ．要 free_Buffer()．復号の失敗，key または cipher が NULL の場合は buf==NULL の Buffer．
+*/
 Buffer  get_plain_Buffer(Buffer data, Buffer* key, EVP_CIPHER* cipher)
 {
     Buffer buf = init_Buffer();
@@ -411,6 +481,16 @@ Buffer  get_plain_Buffer(Buffer data, Buffer* key, EVP_CIPHER* cipher)
 }
 
 
+/**
+Buffer  get_crypt_Buffer(Buffer data, Buffer* key, EVP_CIPHER* cipher)
+
+データを共通鍵で暗号化する．
+
+@param  data    暗号化するデータ
+@param  key     共通鍵
+@param  cipher  暗号方式
+@return 暗号化したデータ．要 free_Buffer()．暗号化の失敗，key または cipher が NULL の場合は buf==NULL の Buffer．
+*/
 Buffer  get_crypt_Buffer(Buffer data, Buffer* key, EVP_CIPHER* cipher)
 {
     Buffer buf = init_Buffer();
@@ -816,7 +896,7 @@ EVP_CIPHER* init_EVPAPI_Buffer(int type)
 }
 
 
-/*
+/**
 共通鍵暗号のデータ形式（2026年12月以降）
 
     暗号文 = VER(1Byte, SSL_EVP_FORMAT_VERSION) || IV(iv_size Byte, 乱数) || CBC暗号文 || MAC(32Byte)
@@ -829,8 +909,8 @@ EVP_CIPHER* init_EVPAPI_Buffer(int type)
 （または ISNET_LEGACY_KEY）を定義してコンパイルした場合だけ使う．2つの形式に互換性は無い．
 */
 #define  SSL_EVP_FORMAT_VERSION  0x01
-#define  SSL_EVP_MAC_SIZE        32          // HMAC-SHA256
-#define  SSL_EVP_KEY_SIZE        32          // 導出する鍵の長さ（SHA256 の出力長）
+#define  SSL_EVP_MAC_SIZE        32          ///< HMAC-SHA256
+#define  SSL_EVP_KEY_SIZE        32          ///< 導出する鍵の長さ（SHA256 の出力長）
 
 
 #ifdef SSL_LEGACY_EVP_FORMAT
@@ -901,7 +981,7 @@ static Buffer  _encode_EVPAPI_Buffer_legacy(Buffer buf, Buffer shdkey, EVP_CIPHE
 
 #else
 
-/*
+/**
 共有鍵から暗号鍵と MAC鍵を導出する．
 */
 static int  _evp_derive_keys(Buffer shdkey, unsigned char* enckey, unsigned char* mackey)
@@ -1124,23 +1204,13 @@ SSL_CTX*  ssl_client_setup(char* ca)
 
 
 /**
-SSL*  ssl_client_socket(int sock, SSL_CTX* ssl_ctx, int mode)
+ssl_client_socket() と ssl_client_socket_named() の共通処理．SSL を作成してソケットに付け，SSL_connect() を行う．
 
-SSL/TLS のストリームを作成し，ソケットと関連付ける．@n
-これにより相手（SSLをしゃべるサーバ）とSSL/TLS通信が可能になる．
-
-@param  sock     SSL通信を行うソケット．
-@param  ssl_ctx  SSLコンテキストへのポインタ．
-@param  mode     サーバ証明書のチェックを行うか？
-@param  mode     @b ON:  SSL_CTX に設定した接続先ホスト名と証明書を照合する．ホスト名が設定されていなければ NULL を返す．
-                         OpenSSL 1.1 系では設定済みのホスト名を確かめられないので，常に NULL を返す．
-                         接続先を明示する ssl_client_socket_named() を使うこと（1.1.0 以降で使える）．
-@param  mode     @b OFF: この関数では検証を追加しない．
-
-@retval NULL以外 SSL用ストリームへのポインタ．
-@retval NULL     エラー．
-
-@attention この関数によって取得した SSL* 変数は，必ず ssl_close() でクローズすること．
+@param  sock      SSL通信を行うソケット．この関数では閉じない．
+@param  ctx       SSLコンテキスト．
+@param  verify    真ならサーバ証明書と接続先を検証する．
+@param  hostname  接続先（ホスト名または IP アドレス）．NULL なら ctx に設定済みのホスト名を使う（OpenSSL 3.0 以降のみ）．
+@return SSL用ストリーム．エラー（検証の失敗を含む）なら NULL．
 */
 static SSL* connect_ssl_client(int sock, SSL_CTX* ctx, int verify, const char* hostname)
 {
@@ -1182,6 +1252,25 @@ fail:
 }
 
 
+/**
+SSL*  ssl_client_socket(int sock, SSL_CTX* ssl_ctx, int mode)
+
+SSL/TLS のストリームを作成し，ソケットと関連付ける．@n
+これにより相手（SSLをしゃべるサーバ）とSSL/TLS通信が可能になる．
+
+@param  sock     SSL通信を行うソケット．
+@param  ssl_ctx  SSLコンテキストへのポインタ．
+@param  mode     サーバ証明書のチェックを行うか？
+@n               @b ON:  SSL_CTX に設定した接続先ホスト名と証明書を照合する．ホスト名が設定されていなければ NULL を返す．
+                         OpenSSL 1.1 系では設定済みのホスト名を確かめられないので，常に NULL を返す．
+                         接続先を明示する ssl_client_socket_named() を使うこと（1.1.0 以降で使える）．
+@n               @b OFF: この関数では検証を追加しない．
+
+@retval NULL以外 SSL用ストリームへのポインタ．
+@retval NULL     エラー．
+
+@attention この関数によって取得した SSL* 変数は，必ず ssl_close() でクローズすること．
+*/
 SSL* ssl_client_socket(int sock, SSL_CTX* ssl_ctx, int mode)
 {
     return connect_ssl_client(sock, ssl_ctx, mode==ON, NULL);
@@ -1470,32 +1559,32 @@ tList*  ssl_get_cert_info(SSL* ssl)
 #endif
 
 
-/*
+/**
 SSL_read() の間だけ BIO に付けるコールバックのデータ
 */
 typedef struct _ssl_bio_guard
 {
-    BIO*        bio;            // コールバックを付けた BIO．NULL の場合は付けていない
-    int         fd;             // BIO のソケット
-    int         blocked;        // 待たなければ読み書きできないので中断した
-    int         ios;            // BIO が読み書きしようとした回数
-    int         nowait;         // 待ち時間が 0
-    int         eof;            // nowait の場合に，切断を調べるための読込みをした
-    long long   deadline;       // 期限
-    long long   budget;         // nowait の場合に，読んでもよい残りのバイト数（開始時に届いていた分）
+    BIO*        bio;            ///< コールバックを付けた BIO．NULL の場合は付けていない
+    int         fd;             ///< BIO のソケット
+    int         blocked;        ///< 待たなければ読み書きできないので中断した
+    int         ios;            ///< BIO が読み書きしようとした回数
+    int         nowait;         ///< 待ち時間が 0
+    int         eof;            ///< nowait の場合に，切断を調べるための読込みをした
+    long long   deadline;       ///< 期限
+    long long   budget;         ///< nowait の場合に，読んでもよい残りのバイト数（開始時に届いていた分）
 #ifndef WIN32
-    int         flags;          // 元のファイル状態フラグ
-    int         restore;        // ファイル状態フラグを元に戻す必要がある
+    int         flags;          ///< 元のファイル状態フラグ
+    int         restore;        ///< ファイル状態フラグを元に戻す必要がある
 #endif
-    _ssl_bio_callback  func;    // 元のコールバック
+    _ssl_bio_callback  func;    ///< 元のコールバック
 #ifdef JBXL_BIO_OLD_CALLBACK
     _ssl_bio_old_callback  old; // 元のコールバック（旧形式）．func がある場合は使わない（OpenSSL と同じ）
 #endif
-    char*       arg;            // 元のコールバックの引数
+    char*       arg;            ///< 元のコールバックの引数
 } ssl_bio_guard;
 
 
-/*
+/**
 単調時計の現在値（ミリ秒）．network.c の _monotonic_msec() と同じ．取得できない場合は -1 を返す．
 */
 static long long  _ssl_msec(void)
@@ -1510,7 +1599,7 @@ static long long  _ssl_msec(void)
 }
 
 
-/*
+/**
 static int  _ssl_poll(int fd, int wr, long long msec)
 
 ソケットが読み込み可能（wr が TRUE の場合は書き込み可能）になるまで，最大 msec ミリ秒待つ．
@@ -1543,7 +1632,7 @@ static int  _ssl_poll(int fd, int wr, long long msec)
 }
 
 
-/*
+/**
 届いているデータのバイト数を返す．分からない場合は -1 を返す．
 */
 static long long  _ssl_available(int fd)
@@ -1559,7 +1648,7 @@ static long long  _ssl_available(int fd)
 }
 
 
-/*
+/**
 static int  _ssl_guard_ready(ssl_bio_guard* guard, int wr)
 
 読み書きしてよいかどうかを調べる．
@@ -1594,7 +1683,7 @@ static int  _ssl_guard_ready(ssl_bio_guard* guard, int wr)
 }
 
 
-/*
+/**
 ソケットのファイル状態フラグを元に戻す．失敗した場合は数回繰り返す．errno は変えない．
 
 @retval 0   成功，または戻す必要が無い
@@ -1726,7 +1815,7 @@ static long  _ssl_guard_callback(BIO* bio, int oper, const char* argp, int argi,
 }
 
 
-/*
+/**
 bio にコールバックを付ける．ソケットに直接つながる標準の BIO でない場合（メモリ BIO，フィルタ BIO 等）は，中の読み書きを
 制御できないので付けない．
 */
@@ -1766,7 +1855,7 @@ static void  _ssl_set_guard(ssl_bio_guard* guard, BIO* bio, int fd, long long de
 }
 
 
-/*
+/**
 コールバックを元に戻す．
 
 @retval 0   成功
@@ -1786,7 +1875,7 @@ static int  _ssl_reset_guard(ssl_bio_guard* guard)
 }
 
 
-/*
+/**
 OS のエラー番号（ソケット）の消去と取得．古いエラーを SSL_read() のエラーと間違えないようにする．
 */
 static void  _ssl_clear_oserr(void)
@@ -1809,7 +1898,7 @@ static int  _ssl_get_oserr(void)
 }
 
 
-/*
+/**
 static int  _ssl_read_result(SSL* ssl, int cc, int err, int oserr)
 
 SSL_read() が 0以下の cc を返した場合の戻り値を決める．err は直後の SSL_get_error() の値，oserr は直後の OS のエラー番号．
@@ -1837,7 +1926,7 @@ static int  _ssl_read_result(SSL* ssl, int cc, int err, int oserr)
 }
 
 
-/*
+/**
 SSL_read() を呼び出し，0以下の場合は戻り値を変換する．待ち時間は指定しない．
 */
 static int  _ssl_read(SSL* ssl, void* buf, int size)
@@ -1976,7 +2065,7 @@ int  ssl_recv(SSL* ssl, char* rmsg, int size)
 }
 
 
-/*
+/**
 文字列の長さを int で返す．SSL_write() の長さは int なので，int に収まらない場合は -1 を返す．
 */
 static int  _ssl_strlen(const char* str)
@@ -1988,7 +2077,7 @@ static int  _ssl_strlen(const char* str)
 }
 
 
-/*
+/**
 Buffer の文字列の長さを返す．バッファ部 (bufsz) を超えて '\0' を探さない．bufsz が負の場合は -1 を返す．
 */
 static int  _ssl_buffer_strlen(Buffer* str)
@@ -2003,9 +2092,10 @@ static int  _ssl_buffer_strlen(Buffer* str)
 }
 
 
-/*
+/**
 Buffer の文字列に改行 (CR+LF) を付けたものを作る．要 free
 
+@param      str  元の文字列
 @param[out] len  改行を含む長さ．失敗した場合はエラー番号
 */
 static char*  _ssl_make_line(Buffer* str, int* len)
@@ -2455,9 +2545,8 @@ SSL経由でメッセージを受信する．複数行分（\nで終わること
 
 @retval 1以上  受信されたバイト数．
 @retval 0      おそらくは相手側がセッションをクローズした．
-@retval JBXL_ARGS_ERROR        引数に NULLのデータがある．
+@retval JBXL_ARGS_ERROR        引数に NULLのデータがある，または buf がNULL．
 @retval JBXL_SSL_RECV_ERROR    受信エラー．
-@retval JBXL_ARGS_ERROR        buf がNULL
 @retval JBXL_NET_RECV_TIMEOUT  タイムアウト．
 
 @bug 受信データが必ずLFで終わることが保障されている場合にしか使用できない．つまり汎用的には「使えない」

@@ -349,12 +349,12 @@ KEYEXコマンドを処理する．サーバ側処理．
 @param  operand  @b DH:      パスワード情報を暗号化するための，暗号化鍵の交換アルゴリズムとして 
                              Diffie-Hellman を指定する．サーバは続いて，自己のSPKIとして Diffie-Hellnan 
                              の SPKI(Base64_DHspki) をクラインとに転送する．
-@param  operand  @b RSA:     鍵交換アルゴリズムに RSA を設定し，サーバはSPKIとして RSAの SPKI(Base64_RSAspki)
+@n               @b RSA:     鍵交換アルゴリズムに RSA を設定し，サーバはSPKIとして RSAの SPKI(Base64_RSAspki)
                              をクライアントに転送する．未実装なので，常にエラー 162 を返す．
-@param  operand  @b SPKI:    クライアントは，続いて自己のSPKIをサーバへ転送する．サーバはそれを受け取り，
+@n               @b SPKI:    クライアントは，続いて自己のSPKIをサーバへ転送する．サーバはそれを受け取り，
                              直前に指定された鍵交換のアルゴリズムに従って，共有鍵を生成する．
-@param  operand  @b CHLNG:   パスワードの交換にチャレンジキーを使用する．デフォルト．
-@param  operand  @b NOCHLNG: パスワードの交換にチャレンジキーを使用しない．この場合は必ず鍵交換
+@n               @b CHLNG:   パスワードの交換にチャレンジキーを使用する．デフォルト．
+@n               @b NOCHLNG: パスワードの交換にチャレンジキーを使用しない．この場合は必ず鍵交換
                              アルゴリズムを指定して暗号化鍵を交換し，通信を暗号化しなければならない．
 @param  comment  コマンドのコメント
 @param  sock     クライアントへのソケット
