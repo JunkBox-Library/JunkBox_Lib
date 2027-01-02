@@ -6,6 +6,12 @@
 rewrite configure.ac, doxygen.conf
 
 working now ..... v2.0.0
+	Lib/tools.c, tools.h
+		MS Windows でも PRINT_MESG()，PRINT_ESC()，PRINT_INFO()，PRINT_WARN()，PRINT_ERROR() を使えるようにする．
+		set_message_callback() で登録した関数に，整形済みの文字列を渡す．解除は clear_message_callback()，捨てた数は get_message_dropped()．
+		登録していない場合は，以前と同じく何もしない (引数も評価しない)．Linux での動作は変更していない．2027/01/02
+	C++Lib/GraphLib/Gio.cpp
+		readXHead() のデバッグ出力で，size_t の値を %d で表示していたのを %zu に直す．2027/01/02
 	doxygen.conf, C++Lib/doxygen.conf，各ヘッダとソースのコメント
 		Doxygen を整備する (プログラムの動作は変更しない)．Doxygen 1.19 に合わせて廃止された設定を除き，条件付きコンパイルのマクロ名を
 		直す (SSL，JPEG，PNG，OpenJPEG 等の関数が文書に載っていなかった)．mainpage.dox (機能とファイルの索引) と

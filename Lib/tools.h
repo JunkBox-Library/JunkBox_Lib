@@ -491,12 +491,23 @@ void    fprint_message(FILE*, const char*, ...);            ///< バッファリ
 
 // 環境依存用の出力関数
 //      空のマクロは ((void)0) とする．{} だと if (...) PRINT_MESG(...); else ... が構文エラーになる．
+//      MS Windows では，set_message_callback() で登録した関数に，整形済みの文字列を渡す．
+//      登録していない場合は何もしない（引数も評価しない）．
 #ifdef WIN32
-    #define  PRINT_MESG(...)    ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
-    #define  PRINT_ESC(...)     ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
-    #define  PRINT_INFO(...)    ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
-    #define  PRINT_WARN(...)    ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
-    #define  PRINT_ERROR(...)   ((void)0)                   ///< 環境依存用の出力関数．MS Windows用は未実装
+    /// メッセージを受け取る関数の型．mesg は整形済みの文字列，len はそのバイト数（終端の NUL を除く）．捨てた場合は負数を返す．
+    typedef  int  (*MESG_CALLBACK)(const char* mesg, int len, void* ctx);
+
+    int      set_message_callback  (MESG_CALLBACK func, void* ctx, int maxlen);             ///< PRINT_* の出力先の関数を登録する（MS Windows用）
+    int      clear_message_callback(MESG_CALLBACK func, void* ctx, unsigned int timeout);   ///< PRINT_* の出力先の関数を解除する（MS Windows用）
+    int      is_message_output(void);                       ///< PRINT_* の出力先の関数が登録されているか検査する（MS Windows用）
+    unsigned int get_message_dropped(void);                 ///< 出力できずに捨てたメッセージの数を得る（MS Windows用）
+    void     output_message(const char*, ...);              ///< 登録された関数へのメッセージ出力（MS Windows用）
+
+    #define  PRINT_MESG(...)    (is_message_output() ? output_message(__VA_ARGS__) : (void)0)   ///< 環境依存用の出力関数．output_message()
+    #define  PRINT_ESC(...)     (is_message_output() ? print_escape(__VA_ARGS__) : (void)0)     ///< 環境依存用の出力関数．print_escape()
+    #define  PRINT_INFO(...)    (is_message_output() ? output_message(__VA_ARGS__) : (void)0)   ///< 環境依存用の出力関数．output_message()
+    #define  PRINT_WARN(...)    (is_message_output() ? output_message(__VA_ARGS__) : (void)0)   ///< 環境依存用の出力関数．output_message()
+    #define  PRINT_ERROR(...)   (is_message_output() ? output_message(__VA_ARGS__) : (void)0)   ///< 環境依存用の出力関数．output_message()
 #else 
     #define  PRINT_MESG         print_message               ///< 環境依存用の出力関数．print_message()
     #define  PRINT_ESC          print_escape                ///< 環境依存用の出力関数．print_escape()

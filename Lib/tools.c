@@ -5044,10 +5044,372 @@ void  fprint_message(FILE* fp, const char* fmt, ...)
 }
 
 
+#ifdef WIN32
+
+// 出力先の関数の登録状態
+#define  _MESG_CB_NONE      0       // 登録されていない
+#define  _MESG_CB_ACTIVE    1       // 登録されている
+#define  _MESG_CB_CHANGING  2       // 登録，解除の処理中
+#define  _MESG_CB_DRAINING  3       // 解除したが，使用中のスレッドが残っている
+
+// _mesg_func，_mesg_ctx は，_MESG_CB_CHANGING で，かつ _mesg_using が 0 の場合だけ変更する．
+// 出力側は _mesg_using を増やした後で _MESG_CB_ACTIVE を確認してから参照する（Interlocked 関数はメモリバリアを兼ねる）．
+static volatile LONG  _mesg_state   = _MESG_CB_NONE;
+static volatile LONG  _mesg_using   = 0;            // 出力処理中のスレッドの数
+static volatile LONG  _mesg_dropped = 0;
+static volatile LONG  _mesg_maxlen  = 0;
+static MESG_CALLBACK  _mesg_func    = NULL;
+static void*          _mesg_ctx     = NULL;
+
+static __declspec(thread) int  _mesg_in_output = 0;  // このスレッドが出力処理中（再帰の防止）
+
+
+/**
+int  set_message_callback(MESG_CALLBACK func, void* ctx, int maxlen)
+
+PRINT_MESG()，PRINT_ESC()，PRINT_INFO()，PRINT_WARN()，PRINT_ERROR() の出力先の関数を登録する（MS Windows用）．
+
+登録できる関数は，プロセスに一つだけである．登録していない場合，PRINT_*() は引数も評価せず，何もしない．@n
+func には，整形済みの文字列とバイト数が渡される．種別，改行，時刻などは付加しない．
+
+func は，出力したスレッドから直接呼び出され，複数のスレッドから同時に呼び出されることがある．
+渡される文字列は，func から戻るまでの間だけ有効である．func の中で使用した PRINT_*() の出力は捨てられる．@n
+func は，例外を投げたり，長時間待ったりしてはならない．捨てた場合は負数を返す（get_message_dropped() で数える）．
+
+@param  func    出力先の関数．
+@param  ctx     func にそのまま渡されるポインタ．NULL 可．所有権は呼出し側に残る．clear_message_callback() が成功するまで有効であること．
+@param  maxlen  一つのメッセージの最大のバイト数（終端の NUL を除く）．これより長いメッセージは，一部ではなく全体を捨てる．
+
+@retval JBXL_NORMAL       登録した．捨てたメッセージの数は 0 に戻る．
+@retval JBXL_ARGS_ERROR   func が NULL，または maxlen が不正．
+@retval JBXL_ERROR        既に登録されている．または，解除が完了していない．
+
+@attention スレッドセーフである．
+@see clear_message_callback(), get_message_dropped()
+*/
+int  set_message_callback(MESG_CALLBACK func, void* ctx, int maxlen)
+{
+    if (func==NULL || maxlen<=0 || maxlen>INT_MAX-2) return JBXL_ARGS_ERROR;
+    if (InterlockedCompareExchange(&_mesg_state, _MESG_CB_CHANGING, _MESG_CB_NONE)!=_MESG_CB_NONE) return JBXL_ERROR;
+
+    _mesg_func = func;
+    _mesg_ctx  = ctx;
+    InterlockedExchange(&_mesg_maxlen, (LONG)maxlen);
+    InterlockedExchange(&_mesg_dropped, 0);
+    InterlockedExchange(&_mesg_state, _MESG_CB_ACTIVE);
+
+    return JBXL_NORMAL;
+}
+
+
+/**
+int  clear_message_callback(MESG_CALLBACK func, void* ctx, unsigned int timeout)
+
+set_message_callback() で登録した関数を解除する（MS Windows用）．
+
+func と ctx の両方が登録時と同じ場合だけ解除する（他で登録された関数は解除しない）．@n
+解除後は，新しい出力は行われない．出力処理中のスレッドがある場合は，終わるまで最大 timeout ミリ秒待つ．
+JBXL_NORMAL を返した後は func が呼び出されることは無いので，ctx を解放してよい．
+
+@param  func     登録した関数．
+@param  ctx      登録したポインタ．
+@param  timeout  待つ時間の最大値（ミリ秒）．
+
+@retval JBXL_NORMAL  解除した．
+@retval JBXL_NONE    登録されていない．
+@retval JBXL_CANCEL  時間内に出力処理が終わらなかった．新しい出力は止まっているが，ctx はまだ使用中なので解放してはならない．
+                     もう一度この関数を呼び出して，完了を確認すること．それまで新しい登録はできない．
+@retval JBXL_ERROR   func または ctx が登録時と異なる．他のスレッドが登録または解除の処理中である．または，func の中から呼び出した．
+
+@attention スレッドセーフである．
+@see set_message_callback()
+*/
+int  clear_message_callback(MESG_CALLBACK func, void* ctx, unsigned int timeout)
+{
+    LONG  prev;
+    ULONGLONG  start;
+
+    if (_mesg_in_output) return JBXL_ERROR;         // 自分自身の終了を待つことになる
+
+    prev = InterlockedCompareExchange(&_mesg_state, _MESG_CB_CHANGING, _MESG_CB_ACTIVE);
+    if (prev!=_MESG_CB_ACTIVE) {
+        if (prev==_MESG_CB_NONE) return JBXL_NONE;
+        prev = InterlockedCompareExchange(&_mesg_state, _MESG_CB_CHANGING, _MESG_CB_DRAINING);
+        if (prev==_MESG_CB_NONE) return JBXL_NONE;
+        if (prev!=_MESG_CB_DRAINING) return JBXL_ERROR;
+    }
+
+    if (_mesg_func!=func || _mesg_ctx!=ctx) {
+        InterlockedExchange(&_mesg_state, prev);
+        return JBXL_ERROR;
+    }
+
+    start = GetTickCount64();
+    while (InterlockedCompareExchange(&_mesg_using, 0, 0)!=0) {
+        if (GetTickCount64()-start>=timeout) {
+            InterlockedExchange(&_mesg_state, _MESG_CB_DRAINING);
+            return JBXL_CANCEL;
+        }
+        Sleep(1);
+    }
+
+    _mesg_func = NULL;
+    _mesg_ctx  = NULL;
+    InterlockedExchange(&_mesg_state, _MESG_CB_NONE);
+
+    return JBXL_NORMAL;
+}
+
+
+/**
+int  is_message_output(void)
+
+PRINT_*() の出力先の関数が登録されているかどうかを検査する（MS Windows用）．PRINT_*() のマクロで使用する．
+
+@retval TRUE   登録されている．
+@retval FALSE  登録されていない．または，登録，解除の処理中である．
+@see set_message_callback()
+*/
+int  is_message_output(void)
+{
+    return _mesg_state==_MESG_CB_ACTIVE ? TRUE : FALSE;
+}
+
+
+/**
+unsigned int  get_message_dropped(void)
+
+出力できずに捨てたメッセージの数を得る（MS Windows用）．最後に set_message_callback() が成功してからの数である．
+
+長すぎる，整形またはメモリの確保に失敗した，出力先の関数が負数を返した，出力先の関数の中で出力した，のいずれかの場合に数える．
+
+@return 捨てたメッセージの数．
+@see set_message_callback()
+*/
+unsigned int  get_message_dropped(void)
+{
+    return (unsigned int)InterlockedCompareExchange(&_mesg_dropped, 0, 0);
+}
+
+
+// 書式が不正な場合に，CRT がプロセスを終了させないようにする．整形関数は負数を返す．
+static void  _mesg_invalid_parameter(const wchar_t* expr, const wchar_t* func, const wchar_t* file, unsigned int line, uintptr_t rsv)
+{
+    (void)expr; (void)func; (void)file; (void)line; (void)rsv;
+}
+
+
+/**
+static _locale_t  _get_mesg_locale(void)
+
+メッセージの整形に使用するロケール (LC_CTYPE が UTF-8，その他は "C") のオブジェクトを得る．
+
+アプリケーションが setlocale() で設定したロケールに，出力が左右されないようにする．例えば，日本語 (CP932) のロケールで整形すると，
+%ls の文字列は UTF-8 ではなく CP932 で出力される．@n
+作成と共有の方法は _get_c_numeric_locale() と同じである．作成できない場合は "C" ロケールを使用する．
+*/
+static _locale_t volatile _mesg_locale = NULL;
+
+static _locale_t  _get_mesg_locale(void)
+{
+    _locale_t old;
+    _locale_t loc = (_locale_t)InterlockedCompareExchangePointer((PVOID volatile*)&_mesg_locale, NULL, NULL);
+    if (loc!=NULL) return loc;
+
+    loc = _create_locale(LC_CTYPE, ".UTF8");
+    if (loc==NULL) return _get_c_numeric_locale();
+    old = (_locale_t)InterlockedCompareExchangePointer((PVOID volatile*)&_mesg_locale, (PVOID)loc, NULL);
+    if (old!=NULL) {            // 他のスレッドが先に登録した
+        _free_locale(loc);
+        loc = old;
+    }
+    return loc;
+}
+
+
+/**
+static int  _begin_message(DWORD* lsterr, int* svderr)
+
+出力処理を始める．登録された関数の使用権を得る．TRUE を返した場合は，必ず _end_message() を呼び出すこと．
+
+使用権がある間は，登録の解除は完了せず，新しい登録もできないので，_mesg_func，_mesg_ctx，_mesg_maxlen は変化しない．
+
+@param[out]  lsterr  GetLastError() の値．
+@param[out]  svderr  errno の値．
+
+@retval TRUE   使用権を得た．
+@retval FALSE  登録されていない．または，出力先の関数の中から呼び出された．
+*/
+static int  _begin_message(DWORD* lsterr, int* svderr)
+{
+    *lsterr = GetLastError();
+    *svderr = errno;
+
+    if (!is_message_output()) return FALSE;
+    if (_mesg_in_output) {
+        InterlockedIncrement(&_mesg_dropped);
+        return FALSE;
+    }
+
+    _mesg_in_output = 1;
+    InterlockedIncrement(&_mesg_using);
+    if (InterlockedCompareExchange(&_mesg_state, 0, 0)==_MESG_CB_ACTIVE) return TRUE;
+
+    InterlockedDecrement(&_mesg_using);
+    _mesg_in_output = 0;
+    return FALSE;
+}
+
+
+// 出力処理を終わる．使用権を返し，errno と GetLastError() の値を元に戻す．
+static void  _end_message(DWORD lsterr, int svderr)
+{
+    InterlockedDecrement(&_mesg_using);
+    _mesg_in_output = 0;
+
+    errno = svderr;
+    SetLastError(lsterr);
+}
+
+
+#define  _MESG_BUF_SIZE     4097    // 最初に確保する整形用の領域の最大値
+
+
+/**
+static void  _put_message(const char* fmt, va_list args)
+
+メッセージを整形し，登録された関数に渡す．_begin_message() で使用権を得てから呼び出す．
+
+領域は，最初は _MESG_BUF_SIZE バイトまでとし，足りない場合だけ必要な大きさを調べて確保し直す．
+*/
+static void  _put_message(const char* fmt, va_list args)
+{
+    int    len = -1;
+    int    max = (int)_mesg_maxlen;
+    size_t sz  = (size_t)max + 1;
+    char*  mesg;
+    va_list  cargs;
+    _locale_t loc = _get_mesg_locale();
+
+    if (sz>_MESG_BUF_SIZE) sz = _MESG_BUF_SIZE;
+    mesg = (loc!=NULL) ? (char*)malloc(sz) : NULL;
+    if (mesg!=NULL) {
+        _invalid_parameter_handler hndl = _set_thread_local_invalid_parameter_handler(_mesg_invalid_parameter);
+        va_copy(cargs, args);
+        len = _vsnprintf_l(mesg, sz, fmt, loc, cargs);          // 領域が足りない場合は負数，または sz
+        va_end(cargs);
+        if ((len<0 || (size_t)len>=sz) && (size_t)max>=sz) {
+            free(mesg);
+            mesg = NULL;
+            va_copy(cargs, args);
+            len = _vscprintf_l(fmt, loc, cargs);                // 必要なバイト数（終端の NUL を除く）．書式が不正なら負数
+            va_end(cargs);
+            if (len>=0 && len<=max) mesg = (char*)malloc((size_t)len + 1);
+            if (mesg!=NULL) {
+                int need = len;
+                len = _vsnprintf_l(mesg, (size_t)need + 1, fmt, loc, args);
+                if (len>need) len = -1;
+            }
+        }
+        else if (len>=0 && (size_t)len>=sz) len = -1;
+        _set_thread_local_invalid_parameter_handler(hndl);
+    }
+
+    if (mesg==NULL || len<0) {
+        InterlockedIncrement(&_mesg_dropped);
+    }
+    else if (len>0) {
+        mesg[len] = '\0';
+        if (_mesg_func(mesg, len, _mesg_ctx)<0) InterlockedIncrement(&_mesg_dropped);
+    }
+    if (mesg!=NULL) free(mesg);
+}
+
+
+static void  _put_format(const char* fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    _put_message(fmt, args);
+    va_end(args);
+}
+
+
+/**
+void  output_message(const char* fmt, ...)
+
+set_message_callback() で登録した関数へメッセージを出力する（MS Windows用）．通常は PRINT_*() を使用する．
+
+登録されていない場合は何もしない．出力できないメッセージは，全体を捨てる．errno と GetLastError() の値は変更しない．
+
+@param  fmt  出力フォーマット．printf() に準拠．文字列は UTF-8 とみなす．
+
+@attention スレッドセーフである．
+@attention 書式と引数の型は，printf() と同じく，呼出し側が一致させる必要がある．一致しない場合（数値に対する %s など）の動作は
+           保証できない．不正な書式の一部は捨てられるが，全ての誤りを検出できるわけではない．
+           Debug 版の CRT では，不正な書式（%n など）を指定すると，CRT の診断の表示が行われる．
+@see set_message_callback(), printf()
+*/
+void  output_message(const char* fmt, ...)
+{
+    DWORD lsterr;
+    int   svderr;
+    va_list args;
+
+    if (fmt==NULL || !_begin_message(&lsterr, &svderr)) return;
+
+    va_start(args, fmt);
+    _put_message(fmt, args);
+    va_end(args);
+
+    _end_message(lsterr, svderr);
+    return;
+}
+
+
+/**
+static size_t  _escape_limit(const char* mesg, size_t max, char* out, size_t outsz)
+
+change_esc() と同じ変換を，変換後の長さが max を超えた所まで行う．変換後の長さ（終端の NUL を除く）を返す．
+
+戻り値が max 以下の場合は全体を変換しており，max を超える場合（max + 1 または max + 2）は途中で止めている．@n
+最大 max バイトの出力に必要なのは，先頭の max + 1 バイトまでなので，途中で止めても書式の結果は変わらない．
+
+@param  mesg   変換する文字列．
+@param  max    出力の最大のバイト数．SIZE_MAX - 3 以下であること．
+@param  out    変換結果を格納する領域．NULL の場合は，長さだけを計算する．
+@param  outsz  out の大きさ（終端の NUL を含む）．超える部分は書き込まない．
+*/
+static size_t  _escape_limit(const char* mesg, size_t max, char* out, size_t outsz)
+{
+    size_t len = 0;
+
+    while (*mesg!='\0' && len<=max) {
+        size_t n = (*mesg==CHAR_CR || *mesg==CHAR_LF) ? 2 : 1;
+        if (out!=NULL) {
+            if (len+n>=outsz) break;
+            if (n==2) {
+                out[len]   = '\\';
+                out[len+1] = (*mesg==CHAR_CR) ? 'r' : 'n';
+            }
+            else out[len] = *mesg;
+        }
+        len += n;
+        mesg++;
+    }
+    if (out!=NULL && outsz>0) out[len] = '\0';
+
+    return len;
+}
+
+#endif
+
+
 /**
 void  print_escape(const char* fmt, const char* mesg)
 
 エスケープ文字を含むメッセージの出力．(stderr)
+MS Windows では，stderr ではなく set_message_callback() で登録した関数へ出力する．登録していない場合は何もしない．
 
 現在は CR, LF のみ @\r, @\n に変換する．see change_esc()
 
@@ -5057,6 +5419,28 @@ void  print_escape(const char* fmt, const char* mesg)
 */
 void  print_escape(const char* fmt, char* mesg)
 {
+#ifdef WIN32
+    DWORD  lsterr;
+    int    svderr;
+
+    if (fmt==NULL || mesg==NULL) return;
+    if (!_begin_message(&lsterr, &svderr)) return;
+
+    // 変換から出力までを，同じ登録の使用権の中で行う
+    {
+        size_t max = (size_t)_mesg_maxlen;
+        size_t sz  = _escape_limit(mesg, max, NULL, 0) + 1;
+        char*  pp  = (char*)malloc(sz);
+        if (pp!=NULL) {
+            _escape_limit(mesg, max, pp, sz);
+            _put_format(fmt, pp);
+            free(pp);
+        }
+        else InterlockedIncrement(&_mesg_dropped);
+    }
+
+    _end_message(lsterr, svderr);
+#else
     char* pp;
 
     if (fmt==NULL || mesg==NULL) return;
@@ -5066,6 +5450,7 @@ void  print_escape(const char* fmt, char* mesg)
 
     PRINT_MESG(fmt, pp);
     free(pp);
+#endif
 }
 
 

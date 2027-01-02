@@ -901,7 +901,7 @@ CmnHead  jbxl::readXHead(const char* fn, CmnHead* chd)
             PRINT_MESG("JBXL::readXHead: CT ファイル\n");
             PRINT_MESG("JBXL::readXHead: ヘッダ種別     kind  = %d\n", hd.kind);
             PRINT_MESG("JBXL::readXHead: ファイルサイズ fsz   = %d\n", fsz);
-            PRINT_MESG("JBXL::readXHead: ヘッダサイズ   hsz   = %d\n", sizeof(CmnHead_Entry));
+            PRINT_MESG("JBXL::readXHead: ヘッダサイズ   hsz   = %zu\n", sizeof(CmnHead_Entry));
             PRINT_MESG("JBXL::readXHead: ヘッダバッファ bsize = %d\n", hd.bsize);
             PRINT_MESG("JBXL::readXHead: データサイズ   lsize = %d\n", hd.lsize);
             PRINT_MESG("JBXL::readXHead: サイズ         %dx%dx%d %d\n", hd.xsize, hd.ysize, hd.zsize, hd.depth);
